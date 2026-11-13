@@ -1,0 +1,59 @@
+{
+  "name": "moge",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev --webpack --hostname 127.0.0.1",
+    "build": "next build --webpack",
+    "start": "next start --hostname 127.0.0.1",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:e2e": "playwright test"
+  },
+  "dependencies": {
+    "@heroui/react": "3",
+    "@heroui/styles": "3",
+    "@hookform/resolvers": "^7.0.6",
+    "@tailwindcss/postcss": "^4.3.5",
+    "@tanstack/react-query": "^5.107.1",
+    "@tanstack/react-store": "^0.11.2",
+    "@tanstack/react-table": "^8.21.3",
+    "@tanstack/store": "^0.11.2",
+    "@tiptap/core": "^3.33.1",
+    "@tiptap/extension-highlight": "^3.33.1",
+    "@tiptap/extension-image": "^3.33.1",
+    "@tiptap/extension-table": "^3.33.1",
+    "@tiptap/extension-underline": "^3.33.1",
+    "@tiptap/markdown": "^3.33.1",
+    "@tiptap/pm": "^3.33.1",
+    "@tiptap/react": "^3.33.1",
+    "@tiptap/starter-kit": "^3.33.1",
+    "dayjs": "^1.11.23",
+    "html-to-image": "^1.11.13",
+    "jspdf": "^4.2.1",
+    "lucide-react": "^1.72.0",
+    "motion": "^14.13.0",
+    "next": "16",
+    "postcss": "^8.5.32",
+    "react": "19",
+    "react-dom": "19",
+    "react-hook-form": "^7.92.0",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1",
+    "tailwind-variants": "^4.0.2",
+    "tailwindcss": "4",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.0",
+    "@types/node": "22",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "prettier": "^3.10.1",
+    "typescript": "^5.9.3",
+    "vitest": "3"
+  },
+  "engines": {
+    "node": ">=22.13.0"
+  }
+}

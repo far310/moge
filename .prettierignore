@@ -1,0 +1,8 @@
+node_modules
+.next
+pnpm-lock.yaml
+moge-brand-identity-package
+.agents
+work
+outputs
+test-results

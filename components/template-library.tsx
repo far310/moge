@@ -1,0 +1,255 @@
+"use client";
+import { useQuery } from "@tanstack/react-query";
+import { useState, useEffect } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Button } from "@heroui/react";
+import {
+  Search,
+  ArrowUpRight,
+  Check,
+  Download,
+  Code2,
+  Eye,
+  LayoutGrid,
+  RefreshCw,
+} from "lucide-react";
+import { WorkspaceShell } from "./shell";
+import { Dialog } from "./dialog";
+import { ResumePaper } from "./resume-paper";
+import { categories, styles, type ResumeTemplate } from "@/lib/templates";
+import { createResume, defaultAppearance, fileName } from "@/lib/model";
+import { insertResume, downloadFile } from "@/lib/store";
+export function TemplateLibrary() {
+  const router = useRouter();
+  const params = useSearchParams();
+  const [category, setCategory] = useState("全部");
+  const [style, setStyle] = useState("全部风格");
+  const [search, setSearch] = useState("");
+  const [selected, setSelected] = useState<ResumeTemplate | null>(null);
+  const [source, setSource] = useState(false);
+  const {
+    data: templates = [],
+    isPending,
+    isError,
+    refetch,
+  } = useQuery<ResumeTemplate[]>({
+    queryKey: ["templates"],
+    queryFn: async () => {
+      const response = await fetch("/api/templates");
+      if (!response.ok) throw Error("模板加载失败");
+      return response.json();
+    },
+  });
+  useEffect(() => {
+    const id = params.get("template");
+    if (id && templates.length)
+      setSelected(templates.find((t) => t.id === id) || null);
+  }, [params, templates]);
+  const filtered = templates.filter(
+    (t) =>
+      (category === "全部" || t.category === category) &&
+      (style === "全部风格" || t.style === style) &&
+      t.name.toLowerCase().includes(search.toLowerCase()),
+  );
+  function useTemplate(t: ResumeTemplate) {
+    const r = createResume(`${t.name} · 我的简历`, t.markdown, {
+      theme: t.theme,
+      color: t.color,
+      fit: t.style === "一页纸",
+    });
+    insertResume(r);
+    router.push(`/editor/${r.id}`);
+  }
+  return (
+    <WorkspaceShell>
+      <div className="page-content template-library">
+        <div className="page-heading">
+          <div>
+            <div className="eyebrow">FIND YOUR STARTING POINT</div>
+            <h1>让好的模板，为你开个好头。</h1>
+            <p>有序的版式，恰好的留白。找到适合你的表达方式。</p>
+          </div>
+          <span className="template-total">
+            <LayoutGrid size={16} />
+            {templates.length} 个精选模板
+          </span>
+        </div>
+        <div className="filter-panel">
+          <div className="filter-row">
+            <span>求职方向</span>
+            <div>
+              {categories.map((c) => (
+                <button
+                  key={c}
+                  className={category === c ? "active" : ""}
+                  onClick={() => setCategory(c)}
+                >
+                  {c}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="filter-row">
+            <span>版式风格</span>
+            <div>
+              {styles.map((s) => (
+                <button
+                  key={s}
+                  className={style === s ? "active" : ""}
+                  onClick={() => setStyle(s)}
+                >
+                  {s}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+        <div className="template-toolbar">
+          <b>
+            精选模板 <small>{filtered.length}</small>
+          </b>
+          <label className="search-field">
+            <Search size={16} />
+            <input
+              aria-label="搜索模板"
+              placeholder="搜索岗位或模板…"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </label>
+        </div>
+        {isPending ? (
+          <div className="empty-state">正在准备模板…</div>
+        ) : isError ? (
+          <div className="empty-state">
+            模板加载失败，请重试。
+            <Button variant="outline" onPress={() => refetch()}>
+              <RefreshCw size={15} /> 重新加载
+            </Button>
+          </div>
+        ) : !filtered.length ? (
+          <div className="empty-state">
+            没有匹配的模板。
+            <button
+              className="text-btn"
+              onClick={() => {
+                setSearch("");
+                setCategory("全部");
+                setStyle("全部风格");
+              }}
+            >
+              清除筛选
+            </button>
+          </div>
+        ) : (
+          <div className="template-grid">
+            {filtered.map((t, i) => (
+              <button
+                className="template-card"
+                key={t.id}
+                onClick={() => {
+                  setSelected(t);
+                  setSource(false);
+                }}
+              >
+                <div className={`template-stage stage-${i % 4}`}>
+                  <span className="template-format">A4 · {t.style}</span>
+                  <div className="template-paper-scale">
+                    <ResumePaper
+                      markdown={t.markdown}
+                      appearance={{
+                        ...defaultAppearance,
+                        theme: t.theme,
+                        color: t.color,
+                      }}
+                      compact
+                    />
+                  </div>
+                  <div className="template-hover">
+                    预览并使用 <ArrowUpRight size={17} />
+                  </div>
+                </div>
+                <div className="template-info">
+                  <h3>
+                    {t.name}
+                    <ArrowUpRight size={17} />
+                  </h3>
+                  <p>
+                    <span>{t.category}</span>
+                    <span>{t.style}</span>
+                    <i style={{ background: t.color }} />
+                  </p>
+                </div>
+              </button>
+            ))}
+          </div>
+        )}
+        <p className="dashboard-bottom">
+          <Check size={14} /> 所有模板均可免费使用与导出，内容随心修改。
+        </p>
+      </div>
+      <Dialog
+        open={!!selected}
+        onClose={() => setSelected(null)}
+        title={selected?.name || "模板预览"}
+        description={selected?.description}
+        wide
+      >
+        {selected && (
+          <>
+            <div className="template-detail-actions">
+              <div className="segmented">
+                <button
+                  className={!source ? "active" : ""}
+                  onClick={() => setSource(false)}
+                >
+                  <Eye size={14} /> 版式预览
+                </button>
+                <button
+                  className={source ? "active" : ""}
+                  onClick={() => setSource(true)}
+                >
+                  <Code2 size={14} /> Markdown 源码
+                </button>
+              </div>
+              <Button
+                variant="outline"
+                onPress={() =>
+                  downloadFile(
+                    selected.markdown,
+                    `${fileName(selected.name)}.md`,
+                  )
+                }
+              >
+                <Download size={14} /> 下载 MD
+              </Button>
+            </div>
+            <div className="template-detail-preview">
+              {source ? (
+                <pre>{selected.markdown}</pre>
+              ) : (
+                <ResumePaper
+                  markdown={selected.markdown}
+                  appearance={{
+                    ...defaultAppearance,
+                    theme: selected.theme,
+                    color: selected.color,
+                  }}
+                />
+              )}
+            </div>
+            <div className="dialog-actions">
+              <span className="muted">新建简历，不会覆盖已有内容。</span>
+              <Button
+                className="primary-btn"
+                onPress={() => useTemplate(selected)}
+              >
+                使用此模板 <ArrowUpRight size={16} />
+              </Button>
+            </div>
+          </>
+        )}
+      </Dialog>
+    </WorkspaceShell>
+  );
+}
