@@ -2,11 +2,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { api, useSession } from "@/lib/platform-client";
 import { useNotice } from "./providers";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef, type CSSProperties } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@heroui/react";
+import { LibrarySearch } from "./ui/library-search";
 import {
-  Search,
   ArrowUpRight,
   Check,
   Download,
@@ -31,6 +31,28 @@ export function TemplateLibrary() {
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<ResumeTemplate | null>(null);
   const [source, setSource] = useState(false);
+  const previewRef = useRef<HTMLDivElement>(null);
+  const [previewScale, setPreviewScale] = useState(0.3);
+  useEffect(() => {
+    const preview = previewRef.current;
+    if (!preview || source) return;
+    const measure = () => {
+      const paper = preview.querySelector<HTMLElement>(".resume-paper");
+      if (!paper) return;
+      const styles = getComputedStyle(preview);
+      const available =
+        preview.clientWidth -
+        parseFloat(styles.paddingLeft) -
+        parseFloat(styles.paddingRight);
+      setPreviewScale(
+        Math.min(1, Math.max(0.1, available / paper.offsetWidth)),
+      );
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(preview);
+    measure();
+    return () => observer.disconnect();
+  }, [selected, source]);
   const {
     data: templates = [],
     isPending,
@@ -102,13 +124,15 @@ export function TemplateLibrary() {
               {Array.from(
                 new Set([...categories, ...templates.map((t) => t.category)]),
               ).map((c) => (
-                <button
+                <Button
+                  variant="ghost"
+                  size="sm"
                   key={c}
-                  className={category === c ? "active" : ""}
-                  onClick={() => setCategory(c)}
+                  aria-pressed={category === c}
+                  onPress={() => setCategory(c)}
                 >
                   {c}
-                </button>
+                </Button>
               ))}
             </div>
           </div>
@@ -118,13 +142,15 @@ export function TemplateLibrary() {
               {Array.from(
                 new Set([...styles, ...templates.map((t) => t.style)]),
               ).map((s) => (
-                <button
+                <Button
+                  variant="ghost"
+                  size="sm"
                   key={s}
-                  className={style === s ? "active" : ""}
-                  onClick={() => setStyle(s)}
+                  aria-pressed={style === s}
+                  onPress={() => setStyle(s)}
                 >
                   {s}
-                </button>
+                </Button>
               ))}
             </div>
           </div>
@@ -133,15 +159,12 @@ export function TemplateLibrary() {
           <b>
             精选模板 <small>{filtered.length}</small>
           </b>
-          <label className="search-field">
-            <Search size={16} />
-            <input
-              aria-label="搜索模板"
-              placeholder="搜索岗位或模板…"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-          </label>
+          <LibrarySearch
+            label="搜索模板"
+            placeholder="搜索岗位或模板…"
+            value={search}
+            onChange={setSearch}
+          />
         </div>
         {isPending ? (
           <div className="empty-state">正在准备模板…</div>
@@ -263,7 +286,11 @@ export function TemplateLibrary() {
                 <Download size={14} /> 下载 MD
               </Button>
             </div>
-            <div className="template-detail-preview">
+            <div
+              className="template-detail-preview"
+              ref={previewRef}
+              style={{ "--preview-zoom": previewScale } as CSSProperties}
+            >
               {source ? (
                 <pre>{selected.markdown}</pre>
               ) : (

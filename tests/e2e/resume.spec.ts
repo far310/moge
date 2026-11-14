@@ -1,5 +1,66 @@
 import { test, expect, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
+
+test("工作台首访引导、最近编辑、搜索与卡片菜单", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto("/resumes");
+  await expect(
+    page.getByRole("region", { name: "开始准备简历" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "开始写第一份" }).click();
+  await page
+    .getByRole("textbox", { name: "简历名称（可选）" })
+    .fill("产品设计师");
+  await page.getByRole("button", { name: "创建并开始编辑" }).click();
+  await expect(page.getByTestId("markdown-source")).toBeVisible();
+  await page.getByRole("link", { name: "返回我的简历" }).click();
+  await expect(page.getByRole("region", { name: "最近编辑" })).toContainText(
+    "产品设计师",
+  );
+  await expect(page.getByRole("region", { name: "开始准备简历" })).toHaveCount(
+    0,
+  );
+  await page.getByRole("button", { name: "产品设计师的更多操作" }).click();
+  await page.getByRole("menuitem", { name: "复制简历" }).click();
+  await expect(page.locator(".resume-card")).toHaveCount(2);
+  const search = page.getByRole("searchbox", { name: "搜索简历" });
+  await search.fill("不存在的简历");
+  await expect(page.locator(".empty-search")).toContainText("不存在的简历");
+  await expect(page.locator(".new-resume-card")).toHaveCount(0);
+  await page.getByRole("button", { name: "清除搜索简历" }).click();
+  await expect(page.locator(".resume-card")).toHaveCount(2);
+  await page.getByRole("button", { name: "列表视图" }).click();
+  await expect(page.getByRole("grid", { name: "我的简历列表" })).toBeVisible();
+  await expect(page.getByRole("row")).toHaveCount(3);
+  expect(errors).toEqual([]);
+});
+
+test("手机导航可关闭并跳转，减少动画时页面可直接阅读", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await page.getByRole("button", { name: "打开主导航" }).click();
+  const siteNavigation = page.getByRole("dialog", { name: "探索墨格" });
+  await expect(siteNavigation).toBeVisible();
+  await siteNavigation.getByRole("link", { name: "简历模板" }).click();
+  await expect(page).toHaveURL(/\/templates$/);
+  await expect(siteNavigation).toHaveCount(0);
+  await page.getByRole("button", { name: "打开工作台导航" }).click();
+  const workspaceNavigation = page.getByRole("dialog", {
+    name: "墨格 · 创作空间",
+  });
+  await workspaceNavigation.getByRole("link", { name: "我的简历" }).click();
+  await expect(page).toHaveURL(/\/resumes$/);
+  await expect(workspaceNavigation).toHaveCount(0);
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+});
+
 async function create(page: Page, title = "功能验证简历") {
   await page.goto("/resumes");
   await page.getByRole("button", { name: "新建简历", exact: true }).click();
@@ -106,7 +167,7 @@ test("MD、PNG、PDF 与完整备份可以下载并重新合并", async ({ page 
   });
   await expect(page.locator(".resume-card")).toHaveCount(2);
   await page.getByRole("button", { name: "列表视图" }).click();
-  await expect(page.getByRole("table")).toBeVisible();
+  await expect(page.getByRole("grid", { name: "我的简历列表" })).toBeVisible();
   await expect(page.getByRole("row")).toHaveCount(3);
 });
 test("模板筛选、源码详情与创建", async ({ page }) => {

@@ -1095,7 +1095,7 @@ img {
   gap: 12px;
   align-items: center;
 }
-.search-field {
+label.search-field {
   display: flex;
   gap: 8px;
   align-items: center;
@@ -1105,7 +1105,7 @@ img {
   border-radius: 7px;
   color: #a2aabd;
 }
-.search-field input {
+label.search-field input {
   font-size: 11px;
   border: 0;
   background: transparent;
@@ -1698,7 +1698,7 @@ img {
   overflow: auto;
 }
 .template-detail-preview .resume-paper {
-  zoom: 0.68;
+  zoom: var(--preview-zoom, 0.68);
   margin: auto;
 }
 .template-detail-preview pre {
@@ -1785,7 +1785,8 @@ img {
   margin: 0.3em 0;
   padding-left: 0.15em;
 }
-.resume-paper a {
+.resume-paper a,
+.resume-paper .resume-link {
   color: var(--resume-color);
   text-decoration: none;
 }
@@ -3922,14 +3923,14 @@ img {
   .library-tools {
     gap: 7px;
   }
-  .library-toolbar .search-field {
+  .library-toolbar label.search-field {
     padding: 6px 8px;
   }
-  .library-toolbar .search-field input {
+  .library-toolbar label.search-field input {
     width: 100px;
     font-size: 9px;
   }
-  .library-toolbar .search-field > svg {
+  .library-toolbar label.search-field > svg {
     width: 12px;
   }
   .segmented button {
@@ -4023,7 +4024,7 @@ img {
   .template-toolbar {
     margin-top: 21px;
   }
-  .template-toolbar .search-field input {
+  .template-toolbar label.search-field input {
     width: 120px;
     font-size: 9px;
   }
@@ -4088,7 +4089,7 @@ img {
     overflow: auto;
   }
   .template-detail-preview .resume-paper {
-    zoom: 0.38;
+    zoom: var(--preview-zoom, 0.38);
   }
   .moge-dialog {
     padding: 20px !important;

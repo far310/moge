@@ -3,7 +3,16 @@ import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { Button } from "@heroui/react";
+import {
+  Button,
+  TextField,
+  Label,
+  Input,
+  RadioGroup,
+  Radio,
+  FieldError,
+} from "@heroui/react";
+import { FileText, PenLine, ShieldCheck, ArrowUpRight } from "lucide-react";
 import { Dialog } from "./dialog";
 import { createResume } from "@/lib/model";
 import { insertResume } from "@/lib/store";
@@ -21,7 +30,8 @@ export function CreateDialog({
 }) {
   const router = useRouter();
   const {
-    register,
+    watch,
+    setValue,
     handleSubmit,
     formState: { errors },
   } = useForm<z.infer<typeof schema>>({
@@ -47,40 +57,59 @@ export function CreateDialog({
           router.push(`/editor/${resume.id}`);
           onClose();
         })}
-        className="form-stack"
+        className="mg-create-form"
       >
-        <label>
-          简历名称（可选）
-          <input
-            autoFocus
-            {...register("title")}
-            placeholder="留空，自动从 Markdown 标题获取"
-          />
-          {errors.title && (
-            <small className="error-text">{errors.title.message}</small>
-          )}
-        </label>
-        <fieldset>
-          <legend>从哪里开始</legend>
-          <label className="radio-option">
-            <input type="radio" value="sample" {...register("start")} />
-            <span>
-              <b>使用示例内容</b>
-              <small>一份完整的内容参考，轻松开始</small>
-            </span>
-          </label>
-          <label className="radio-option">
-            <input type="radio" value="blank" {...register("start")} />
-            <span>
-              <b>从空白开始</b>
-              <small>把空间留给自己的表达</small>
-            </span>
-          </label>
-        </fieldset>
+        <TextField
+          name="title"
+          value={watch("title")}
+          onChange={(value) =>
+            setValue("title", value, { shouldValidate: true })
+          }
+          isInvalid={!!errors.title}
+        >
+          <Label>简历名称（可选）</Label>
+          <Input autoFocus placeholder="留空，自动从 Markdown 标题获取" />
+          <FieldError>{errors.title?.message}</FieldError>
+        </TextField>
+        <RadioGroup
+          className="mg-create-options"
+          aria-label="从哪里开始"
+          value={watch("start")}
+          onChange={(value) => setValue("start", value as "sample" | "blank")}
+        >
+          <Label>从哪里开始</Label>
+          <Radio value="sample">
+            <Radio.Content>
+              <FileText />
+              <span className="mg-create-option-copy">
+                <b>使用示例内容</b>
+                <small>完整内容参考，替换成你的经历就好</small>
+              </span>
+              <Radio.Control>
+                <Radio.Indicator />
+              </Radio.Control>
+            </Radio.Content>
+          </Radio>
+          <Radio value="blank">
+            <Radio.Content>
+              <PenLine />
+              <span className="mg-create-option-copy">
+                <b>从空白开始</b>
+                <small>给自己的表达，留一张干净的纸</small>
+              </span>
+              <Radio.Control>
+                <Radio.Indicator />
+              </Radio.Control>
+            </Radio.Content>
+          </Radio>
+        </RadioGroup>
         <Button type="submit" className="primary-btn">
-          创建并开始编辑
+          创建并开始编辑 <ArrowUpRight size={16} />
         </Button>
-        <p className="privacy-note">仅保存在当前浏览器，建议定期下载备份。</p>
+        <p className="privacy-note">
+          <ShieldCheck size={12} />
+          仅保存在当前浏览器，建议定期下载备份。
+        </p>
       </form>
     </Dialog>
   );

@@ -9,6 +9,7 @@
 需要 Node.js 22.13+、pnpm 9+。纯本地编辑不需要外部凭据：
 
 ```sh
+nvm use
 pnpm install
 pnpm dev
 ```

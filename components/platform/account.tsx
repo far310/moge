@@ -152,19 +152,16 @@ export function Account() {
             </Link>
           )}
         </section>
-        <div className="platform-status">
-          <span>
-            <i className={status.data?.database ? "ready" : ""} />
-            数据库 {status.data?.database ? "已连接" : "未配置"}
-          </span>
-          <span>
-            <i className={status.data?.collaboration ? "ready" : ""} />
-            实时协作 {status.data?.collaboration ? "已配置" : "未配置"}
-          </span>
-          <span>
-            <i className={status.data?.storage ? "ready" : ""} />
-            私有附件 {status.data?.storage ? "已配置" : "未配置"}
-          </span>
+        <div
+          className={`mg-cloud-service-note ${status.isError || (status.data && !status.data.database) ? "is-unavailable" : ""}`}
+          role="status"
+        >
+          <ShieldCheck size={15} />
+          {status.isPending
+            ? "正在确认云端服务状态…"
+            : status.isError || !status.data?.database
+              ? "云端暂不可用，你仍可在本地继续编辑与导出。"
+              : "由你选择同步与分享的内容，本地副本继续保留。"}
         </div>
         {!u ? (
           <section className="platform-panel">

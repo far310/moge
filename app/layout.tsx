@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { Providers } from "@/components/providers";
 import "./globals.css";
+import "./product-design.css";
+import "./brand-home.css";
 export const metadata: Metadata = {
   title: {
     default: "墨格 MOGE · 把经历，写成一张能投的纸。",

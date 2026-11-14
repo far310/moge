@@ -44,16 +44,25 @@ function inlineExtras() {
     walk(tree);
   };
 }
-function Markdown({ text }: { text: string }) {
+function Markdown({
+  text,
+  interactive = true,
+}: {
+  text: string;
+  interactive?: boolean;
+}) {
   return (
     <ReactMarkdown
       remarkPlugins={[remarkGfm, inlineExtras]}
       components={{
-        a: ({ children, ...props }) => (
-          <a {...props} target="_blank" rel="noreferrer">
-            {children}
-          </a>
-        ),
+        a: ({ children, href, title }) =>
+          interactive ? (
+            <a href={href} title={title} target="_blank" rel="noreferrer">
+              {children}
+            </a>
+          ) : (
+            <span className="resume-link">{children}</span>
+          ),
         img: ({ src, alt }) =>
           src ? (
             <img
@@ -117,24 +126,24 @@ export function ResumePaper({
           return (
             <div className="resume-row" key={i}>
               <div>
-                <Markdown text={part.content} />
+                <Markdown text={part.content} interactive={!compact} />
               </div>
               <div>
-                <Markdown text={parts[i + 1].content} />
+                <Markdown text={parts[i + 1].content} interactive={!compact} />
               </div>
             </div>
           );
         if (part.kind !== "markdown")
           return (
             <div className={`resume-${part.kind}`} key={i}>
-              <Markdown text={part.content} />
+              <Markdown text={part.content} interactive={!compact} />
             </div>
           );
         return (
           <Fragment key={i}>
             {part.content.split(/(?=^## )/m).map((text, n) => (
               <section className="resume-section" key={n}>
-                <Markdown text={text} />
+                <Markdown text={text} interactive={!compact} />
               </section>
             ))}
           </Fragment>
