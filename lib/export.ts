@@ -5,6 +5,7 @@ export async function exportResume(
   element: HTMLElement,
   title: string,
   format: "png" | "pdf",
+  beforeDownload?: () => Promise<void>,
 ) {
   await document.fonts.ready;
   const { toCanvas } = await import("html-to-image");
@@ -39,6 +40,7 @@ export async function exportResume(
         "image/png",
       ),
     );
+    await beforeDownload?.();
     downloadFile(blob, `${fileName(title)}.png`);
     return;
   }
@@ -73,5 +75,6 @@ export async function exportResume(
     if (index) pdf.addPage();
     pdf.addImage(crop.toDataURL("image/png"), "PNG", 0, 0, 210, 297);
   }
+  await beforeDownload?.();
   pdf.save(`${fileName(title)}.pdf`);
 }

@@ -1,0 +1,63 @@
+name: moge
+
+x-app: &app
+  image: moge-platform:${MOGE_IMAGE_TAG:-local}
+  build:
+    context: .
+    args:
+      NODE_IMAGE: ${MOGE_NODE_IMAGE:-node:24-bookworm-slim}
+      NEXT_PUBLIC_REOWN_PROJECT_ID: ${NEXT_PUBLIC_REOWN_PROJECT_ID:-}
+      NEXT_PUBLIC_APP_ORIGIN: ${NEXT_PUBLIC_APP_ORIGIN:?Set NEXT_PUBLIC_APP_ORIGIN}
+  env_file:
+    - ${MOGE_ENV_FILE:-.env.production}
+  init: true
+  restart: unless-stopped
+  stop_grace_period: 45s
+  security_opt:
+    - no-new-privileges:true
+
+services:
+  migrate:
+    <<: *app
+    command: ["node", "node_modules/tsx/dist/cli.mjs", "scripts/bootstrap.ts"]
+    restart: "no"
+
+  web:
+    <<: *app
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:${MOGE_WEB_PORT:-3000}:3000"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 8s
+      retries: 3
+      start_period: 30s
+
+  collaboration:
+    <<: *app
+    command:
+      ["node", "node_modules/tsx/dist/cli.mjs", "server/collaboration/start.ts"]
+    environment:
+      COLLAB_HOST: 0.0.0.0
+      COLLAB_PORT: 1234
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:${MOGE_COLLAB_PORT:-1234}:1234"
+
+  worker:
+    <<: *app
+    command: ["node", "node_modules/tsx/dist/cli.mjs", "scripts/worker.ts"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully

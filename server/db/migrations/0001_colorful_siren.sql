@@ -1,0 +1,1 @@
+ALTER TABLE "moge"."orders" ADD COLUMN "submittedHash" text;

@@ -1,0 +1,18 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: moge
+      POSTGRES_PASSWORD: ${LOCAL_DB_PASSWORD:?Set LOCAL_DB_PASSWORD in shell}
+      POSTGRES_DB: moge
+    ports:
+      - "127.0.0.1:54329:5432"
+    volumes:
+      - moge-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U moge"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+volumes:
+  moge-postgres:

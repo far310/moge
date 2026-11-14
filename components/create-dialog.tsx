@@ -9,11 +9,7 @@ import { createResume } from "@/lib/model";
 import { insertResume } from "@/lib/store";
 import { sampleMarkdown } from "@/lib/templates";
 const schema = z.object({
-  title: z
-    .string()
-    .trim()
-    .min(1, "请为简历取个名字")
-    .max(80, "名称最多 80 个字"),
+  title: z.string().trim().max(80, "名称最多 80 个字"),
   start: z.enum(["sample", "blank"]),
 });
 export function CreateDialog({
@@ -30,14 +26,14 @@ export function CreateDialog({
     formState: { errors },
   } = useForm<z.infer<typeof schema>>({
     resolver: zodResolver(schema),
-    defaultValues: { title: "我的第一份简历", start: "sample" },
+    defaultValues: { title: "", start: "sample" },
   });
   return (
     <Dialog
       open={open}
       onClose={onClose}
       title="新的经历，新的可能。"
-      description="给这份简历起个名字，开始书写你的下一站。"
+      description="可直接开始，留空名称时自动使用 Markdown 的一级标题。"
     >
       <form
         onSubmit={handleSubmit((values) => {
@@ -54,11 +50,11 @@ export function CreateDialog({
         className="form-stack"
       >
         <label>
-          简历名称
+          简历名称（可选）
           <input
             autoFocus
             {...register("title")}
-            placeholder="例如：前端工程师 · 秋招"
+            placeholder="留空，自动从 Markdown 标题获取"
           />
           {errors.title && (
             <small className="error-text">{errors.title.message}</small>

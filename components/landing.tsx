@@ -14,6 +14,8 @@ import {
   Sparkles,
   Code2,
   LayoutTemplate,
+  Cloud,
+  Crown,
 } from "lucide-react";
 import { Header, Footer } from "./shell";
 import { ResumePaper } from "./resume-paper";
@@ -63,6 +65,15 @@ export function Landing() {
               <span>
                 <Check size={14} /> 本地保存
               </span>
+            </div>
+            <div className="hero-cloud-links" aria-label="云端服务">
+              <Link href="/account">
+                <Cloud size={16} /> 云端空间 <ArrowUpRight size={13} />
+              </Link>
+              <Link href="/vip">
+                <Crown size={16} /> 永久 VIP <ArrowUpRight size={13} />
+              </Link>
+              <p>可选钱包登录，保存多份简历、分享与实时协作。</p>
             </div>
             <div className="hero-bottom-note">
               <span className="mini-avatar">M</span>
@@ -152,7 +163,7 @@ export function Landing() {
               <ShieldCheck size={21} />
               <div>
                 <b>你的经历，只属于你</b>
-                <small>内容始终保存在本地</small>
+                <small>匿名内容本地保存，可选登录同步</small>
               </div>
             </div>
             <div className="art-spark spark-one">✦</div>

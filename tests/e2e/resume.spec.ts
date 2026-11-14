@@ -4,7 +4,7 @@ async function create(page: Page, title = "功能验证简历") {
   await page.goto("/resumes");
   await page.getByRole("button", { name: "新建简历", exact: true }).click();
   await page
-    .getByRole("textbox", { name: "简历名称", exact: true })
+    .getByRole("textbox", { name: "简历名称（可选）", exact: true })
     .fill(title);
   await page.getByRole("button", { name: "创建并开始编辑" }).click();
   await expect(page.getByTestId("markdown-source")).toBeVisible();
@@ -40,9 +40,14 @@ test("新建、自动保存、双模式编辑、主题与历史恢复", async ({
   await expect(page.getByTestId("resume-paper")).toHaveClass(/theme-minimal/);
   await page.getByRole("button", { name: "历史版本", exact: true }).click();
   await page
-    .getByRole("button", { name: /纠错前备份/ })
+    .getByRole("button", { name: /手动保存/ })
     .first()
     .click();
+  // Identical snapshots are deduplicated: the manual save already protects
+  // the same pre-correction text, so a second backup label is not added.
+  await expect(page.locator(".history-preview pre")).toContainText(
+    "熟练撑握 Javascript 和 Typescript",
+  );
   await page.getByRole("button", { name: "恢复此版本" }).click();
   await expect(page.getByTestId("markdown-source")).toHaveValue(
     /熟练撑握 Javascript 和 Typescript/,
@@ -153,4 +158,18 @@ test("手机可编辑与预览，无页面水平溢出", async ({ page }) => {
   await expect(page.getByTestId("markdown-source")).toHaveValue(
     /移动端编辑验证/,
   );
+});
+
+test("名称可留空并从 Markdown 标题获取，后续正文修改不重命名", async ({
+  page,
+}) => {
+  await create(page, "");
+  await expect(
+    page.getByRole("textbox", { name: "简历名称", exact: true }),
+  ).toHaveValue("墨格");
+  await page.getByTestId("markdown-source").fill("# 新标题\n\n新的经历");
+  await page.reload();
+  await expect(
+    page.getByRole("textbox", { name: "简历名称", exact: true }),
+  ).toHaveValue("墨格");
 });

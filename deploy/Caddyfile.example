@@ -1,0 +1,16 @@
+# Run Caddy on the host. Replace both example domains before enabling it.
+resume.example.com {
+	request_body {
+		max_size 4MB
+	}
+	reverse_proxy 127.0.0.1:3000 {
+		# The app's rate limits and anonymous visitor estimates trust this field.
+		header_up X-Forwarded-For {remote_host}
+	}
+}
+
+collab.example.com {
+	reverse_proxy 127.0.0.1:1234 {
+		header_up X-Forwarded-For {remote_host}
+	}
+}

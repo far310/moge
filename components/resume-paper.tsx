@@ -91,7 +91,7 @@ export function ResumePaper({
     <article
       id={id}
       data-testid={compact ? undefined : "resume-paper"}
-      className={`resume-paper theme-${theme.style} ${compact ? "compact" : ""}`}
+      className={`resume-paper theme-${appearance.layout || theme.style} ${compact ? "compact" : ""}`}
       style={
         {
           "--resume-color": appearance.color,

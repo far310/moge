@@ -4,6 +4,8 @@ import { usePathname } from "next/navigation";
 import {
   ArrowUpRight,
   FileText,
+  Cloud,
+  Crown,
   LayoutGrid,
   CircleHelp,
   ShieldCheck,
@@ -12,6 +14,7 @@ import {
   PanelLeftOpen,
 } from "lucide-react";
 import { useState } from "react";
+import { useSession } from "@/lib/platform-client";
 export function Brand() {
   return (
     <Link href="/" className="brand" aria-label="墨格首页">
@@ -37,6 +40,12 @@ export function Header() {
         >
           简历模板
         </Link>
+        <Link className="header-platform-link" href="/account">
+          云端空间
+        </Link>
+        <Link className="header-platform-link" href="/vip">
+          永久 VIP
+        </Link>
         <Link className={path === "/help" ? "active" : ""} href="/help">
           使用指南
         </Link>
@@ -52,13 +61,17 @@ export function Footer() {
     <footer className="site-footer">
       <Brand />
       <span>让每一段经历，都有恰好的表达。</span>
-      <small>© {new Date().getFullYear()} 墨格 · 内容只保存在你的浏览器</small>
+      <small>
+        © {new Date().getFullYear()} 墨格 · 匿名本地编辑 · 可选云端同步
+      </small>
     </footer>
   );
 }
 export function WorkspaceShell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   const [collapsed, setCollapsed] = useState(false);
+  const session = useSession(),
+    user = session.data?.user;
   return (
     <div className={`workspace ${collapsed ? "collapsed" : ""}`}>
       <aside className="workspace-side">
@@ -81,6 +94,8 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
           {[
             [FileText, "我的简历", "/resumes"],
             [LayoutGrid, "模板中心", "/templates"],
+            [Cloud, "云端空间", "/account"],
+            [Crown, "永久 VIP", "/vip"],
             [CircleHelp, "使用指南", "/help"],
           ].map(([Icon, label, href]) => {
             const I = Icon as typeof FileText;
@@ -88,6 +103,8 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
               <Link
                 key={String(href)}
                 href={String(href)}
+                aria-label={String(label)}
+                title={String(label)}
                 className={path === href ? "active" : ""}
               >
                 <I size={18} />
@@ -112,9 +129,18 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
         <div className="local-profile">
           <div className="avatar">M</div>
           <div>
-            <b>我的本地空间</b>
+            <b>
+              {user
+                ? user.wallet.slice(0, 6) + "…" + user.wallet.slice(-4)
+                : "我的本地空间"}
+            </b>
             <small>
-              <ShieldCheck size={11} /> 无需登录 · 隐私优先
+              <ShieldCheck size={11} />{" "}
+              {user
+                ? user.vip
+                  ? "永久 VIP"
+                  : "钱包账号"
+                : "无需登录 · 隐私优先"}
             </small>
           </div>
         </div>
@@ -123,10 +149,17 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
         <div className="workspace-top">
           <span>
             工作空间 <ChevronRight size={13} />
-            <b>{path === "/resumes" ? "我的简历" : "模板中心"}</b>
+            <b>
+              {{
+                "/resumes": "我的简历",
+                "/account": "云端空间",
+                "/vip": "永久 VIP",
+                "/admin": "平台管理",
+              }[path] || "模板中心"}
+            </b>
           </span>
           <span className="local-badge">
-            <span /> 本地模式
+            <span /> {session.data?.user ? "钱包账号" : "本地模式"}
           </span>
         </div>
         {children}

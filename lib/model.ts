@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { resumeTitle } from "./resume-title";
 export const pluginIds = [
   "check",
   "fit",
@@ -12,6 +13,9 @@ export const pluginIds = [
 ] as const;
 export const appearanceSchema = z.object({
   theme: z.string().default("moge"),
+  layout: z
+    .enum(["classic", "minimal", "line", "serif", "bold", "columns"])
+    .optional(),
   color: z
     .string()
     .regex(/^#[0-9a-f]{6}$/i)
@@ -66,14 +70,14 @@ export const emptyLibrary = (): Library => ({
   history: {},
 });
 export function createResume(
-  title: string,
+  title: string | undefined,
   markdown: string,
   appearance: Partial<Appearance> = {},
 ): Resume {
   const now = new Date().toISOString();
   return {
     id: crypto.randomUUID(),
-    title,
+    title: resumeTitle(markdown, title),
     markdown,
     appearance: { ...defaultAppearance, ...appearance },
     plugins: [

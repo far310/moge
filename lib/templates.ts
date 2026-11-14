@@ -115,6 +115,12 @@ icon:github github.com/moge
 - **其他技能**：Python、Node.js、SQL，能够独立推进产品从 0 到 1。
 `;
 export interface ResumeTemplate {
+  publishedTheme?: {
+    style: "classic" | "minimal" | "line" | "serif" | "bold" | "columns";
+    css: string;
+  };
+  premium?: boolean;
+  cover?: string;
   id: string;
   name: string;
   role: string;

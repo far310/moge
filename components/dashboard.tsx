@@ -28,6 +28,8 @@ import {
   ArrowDownUp,
   ShieldCheck,
   FolderOpen,
+  Cloud,
+  Crown,
 } from "lucide-react";
 import { WorkspaceShell } from "./shell";
 import { CreateDialog } from "./create-dialog";
@@ -175,6 +177,21 @@ export function Dashboard() {
             <Sparkle />
           </div>
         </div>
+        <section className="dashboard-cloud-entry" aria-label="云端服务">
+          <Cloud size={23} aria-hidden="true" />
+          <div>
+            <h2>把认真准备，带到云端。</h2>
+            <p>钱包登录后勾选认领本地简历，分享预览，与伙伴实时协作。</p>
+          </div>
+          <div className="dashboard-cloud-actions">
+            <Link href="/account" className="primary-btn">
+              进入云端空间 <ArrowUpRight size={15} />
+            </Link>
+            <Link href="/vip">
+              <Crown size={15} /> 永久 VIP
+            </Link>
+          </div>
+        </section>
         <div className="library-toolbar">
           <div className="library-tabs">
             <button className="active">
@@ -247,10 +264,7 @@ export function Dashboard() {
                 } else {
                   if (raw.length > 150000)
                     throw Error("Markdown 最多 150,000 字符");
-                  const r = createResume(
-                    file.name.replace(/\.(md|markdown)$/i, ""),
-                    raw,
-                  );
+                  const r = createResume(undefined, raw);
                   insertResume(r);
                   router.push(`/editor/${r.id}`);
                 }

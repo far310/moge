@@ -1,0 +1,14 @@
+node_modules
+.next
+.git
+.agents
+.codex
+.aws
+.env*
+outputs
+work
+test-results
+playwright-report
+*.tsbuildinfo
+.DS_Store
+moge-brand-identity-package

@@ -83,6 +83,11 @@ describe("内容解析与纠错", () => {
     expect(css).not.toContain("position:");
     expect(css).not.toContain("url(");
     expect(css).not.toContain("@import");
+    expect(
+      scopeCss("h2 {background-color:u\\72l(https://example.com);color:blue}"),
+    ).not.toContain("example.com");
+    expect(scopeCss("~ .platform-panel {color:red}")).toBe("");
+    expect(scopeCss("h2 {color:blue}")).toContain("color:blue");
   });
 });
 

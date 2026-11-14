@@ -1,0 +1,1172 @@
+import { decrypt } from "../server/core";
+/** Destructive only to its own randomly named, temporary LOCAL database. No production auth bypass. */
+import { config } from "dotenv";
+config({ path: ".env.local" });
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { Pool } from "pg";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { migrate } from "drizzle-orm/node-postgres/migrator";
+import { eq, and } from "drizzle-orm";
+import { privateKeyToAccount, generatePrivateKey } from "viem/accounts";
+import { createSiweMessage } from "viem/siwe";
+import { encodeEventTopics, encodeAbiParameters, erc20Abi, toHex } from "viem";
+import * as Y from "yjs";
+import { HocuspocusProvider } from "@hocuspocus/provider";
+import { GET, POST, PATCH, DELETE } from "../app/api/platform/[...path]/route";
+import { db, closeDatabase } from "../server/db";
+import {
+  users,
+  documents,
+  orders,
+  shares,
+  aiJobs,
+  templateRows,
+  configs,
+  events,
+  eventTotals,
+  audit,
+} from "../server/db/schema";
+import { createResume } from "../lib/model";
+import { startCollaboration } from "../server/collaboration/server";
+import { materialize } from "../server/services/documents";
+import { seedTemplates } from "../server/services/templates";
+import { seedThemes } from "../server/services/themes";
+
+const origin = "http://127.0.0.1:3000";
+const originalURL = new URL(process.env.DATABASE_URL || "");
+assert(
+  ["127.0.0.1", "localhost"].includes(originalURL.hostname),
+  "Integration tests require a local PostgreSQL instance",
+);
+const dbName = "moge_test_" + Date.now();
+const control = new Pool({ connectionString: originalURL.toString() });
+const account = privateKeyToAccount(generatePrivateKey()),
+  peer = privateKeyToAccount(generatePrivateKey()),
+  stranger = privateKeyToAccount(generatePrivateKey());
+let service: Awaited<ReturnType<typeof startCollaboration>> | undefined;
+const providers: HocuspocusProvider[] = [];
+let aiFailure = false,
+  aiCalls = 0,
+  receiptAmount = 1000000n,
+  receiptWallet = account.address;
+const recipient = "0x2222222222222222222222222222222222222222",
+  coin = "0x1111111111111111111111111111111111111111",
+  initialTxHash = ("0x" + "ab".repeat(32)) as "0x";
+let txHash = initialTxHash;
+const fixture = createServer(async (req, res) => {
+  let raw = "";
+  for await (const c of req) raw += c;
+  res.setHeader("Content-Type", "application/json");
+  if (req.url === "/models") {
+    res.end(JSON.stringify({ data: [{ id: "test-model" }] }));
+    return;
+  }
+  if (req.url === "/chat/completions") {
+    aiCalls++;
+    await new Promise((r) => setTimeout(r, 60));
+    if (aiFailure) {
+      res.statusCode = 503;
+      res.end("{}");
+      return;
+    }
+    res.end(
+      JSON.stringify({
+        choices: [{ message: { content: "TEST FIXTURE: suggestion" } }],
+        usage: { prompt_tokens: 30, completion_tokens: 10 },
+      }),
+    );
+    return;
+  }
+  const b = JSON.parse(raw),
+    blockHash = "0x" + "cd".repeat(32);
+  let result: unknown;
+  switch (b.method) {
+    case "eth_chainId":
+      result = "0x2105";
+      break;
+    case "eth_blockNumber":
+      result = "0x80";
+      break;
+    case "eth_call":
+      result = b.params[0].data.startsWith("0x313ce567")
+        ? encodeAbiParameters([{ type: "uint8" }], [6])
+        : encodeAbiParameters([{ type: "string" }], ["USDC"]);
+      break;
+    case "eth_getBlockByNumber":
+      result = {
+        number: "0x64",
+        hash: blockHash,
+        timestamp: toHex(Math.floor(Date.now() / 1000) + 5),
+        transactions: [],
+        parentHash: blockHash,
+        nonce: "0x0000000000000000",
+        sha3Uncles: blockHash,
+        logsBloom: "0x" + "00".repeat(256),
+        transactionsRoot: blockHash,
+        stateRoot: blockHash,
+        receiptsRoot: blockHash,
+        miner: recipient,
+        difficulty: "0x0",
+        totalDifficulty: "0x0",
+        extraData: "0x",
+        size: "0x1",
+        gasLimit: "0x1000000",
+        gasUsed: "0x1",
+        uncles: [],
+      };
+      break;
+    case "eth_getTransactionByHash":
+      result = {
+        hash: txHash,
+        from: receiptWallet,
+        to: coin,
+        value: "0x0",
+        gas: "0x100000",
+        gasPrice: "0x1",
+        input: "0x",
+        nonce: "0x0",
+        blockHash,
+        blockNumber: "0x64",
+        transactionIndex: "0x0",
+        v: "0x1b",
+        r: txHash,
+        s: txHash,
+        type: "0x0",
+      };
+      break;
+    case "eth_getTransactionReceipt":
+      result = {
+        transactionHash: txHash,
+        blockHash,
+        blockNumber: "0x64",
+        transactionIndex: "0x0",
+        from: receiptWallet,
+        to: coin,
+        cumulativeGasUsed: "0x1",
+        gasUsed: "0x1",
+        contractAddress: null,
+        status: "0x1",
+        logsBloom: "0x" + "00".repeat(256),
+        effectiveGasPrice: "0x1",
+        type: "0x0",
+        logs: [
+          {
+            address: coin,
+            data: encodeAbiParameters([{ type: "uint256" }], [receiptAmount]),
+            topics: encodeEventTopics({
+              abi: erc20Abi,
+              eventName: "Transfer",
+              args: { from: receiptWallet, to: recipient },
+            }),
+            blockHash,
+            blockNumber: "0x64",
+            transactionHash: txHash,
+            transactionIndex: "0x0",
+            logIndex: "0x0",
+            removed: false,
+          },
+        ],
+      };
+      break;
+    default:
+      res.end(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: b.id,
+          error: { code: -32601, message: "Unsupported test method" },
+        }),
+      );
+      return;
+  }
+  res.end(JSON.stringify({ jsonrpc: "2.0", id: b.id, result }));
+});
+async function request(
+  path: string,
+  method = "GET",
+  value?: unknown,
+  cookie = "",
+  expected = 200,
+) {
+  const req = new Request(origin + "/api/platform/" + path, {
+    method,
+    headers: { origin, cookie, "Content-Type": "application/json" },
+    body: value === undefined ? undefined : JSON.stringify(value),
+  });
+  const handlers = { GET, POST, PATCH, DELETE };
+  const handler = handlers[method as keyof typeof handlers];
+  const response = await handler(req, {
+    params: Promise.resolve({ path: path.split("?")[0].split("/") }),
+  });
+  const data = await response.json();
+  assert.equal(
+    response.status,
+    expected,
+    method + " " + path + ": " + JSON.stringify(data),
+  );
+  return { response, data };
+}
+async function login(a: typeof account) {
+  const { data: c } = await request("auth/challenge", "POST");
+  const message = createSiweMessage({
+    address: a.address,
+    chainId: 8453,
+    domain: c.domain,
+    uri: c.uri,
+    nonce: c.nonce,
+    version: "1",
+    issuedAt: new Date(c.issuedAt),
+    expirationTime: new Date(c.expirationTime),
+  });
+  const signature = await a.signMessage({ message });
+  const result = await request("auth/verify", "POST", {
+    id: c.id,
+    message,
+    signature,
+  });
+  await request(
+    "auth/verify",
+    "POST",
+    { id: c.id, message, signature },
+    "",
+    401,
+  );
+  return {
+    cookie: result.response.headers.get("set-cookie")!.split(";")[0],
+    user: result.data.user,
+  };
+}
+async function until(
+  predicate: () => boolean | Promise<boolean>,
+  label: string,
+  timeout = 15000,
+) {
+  const start = Date.now();
+  while (!(await predicate())) {
+    if (Date.now() - start > timeout) throw Error("Timed out: " + label);
+    await new Promise((r) => setTimeout(r, 50));
+  }
+}
+async function connect(cookie: string, id: string, share?: string) {
+  const { data: j } = await request(
+    "resumes/" + id + "/join" + (share ? "?share=" + share : ""),
+    "POST",
+    undefined,
+    cookie,
+  );
+  const y = new Y.Doc();
+  const p = new HocuspocusProvider({
+    url: "ws://127.0.0.1:12347",
+    name: j.room,
+    document: y,
+    token: j.token,
+  });
+  providers.push(p);
+  await until(() => p.synced, "provider sync");
+  return { doc: y, provider: p, join: j };
+}
+function firstText(doc: Y.Doc): Y.XmlText {
+  const heading = doc.getXmlFragment("default").toArray()[0] as Y.XmlElement;
+  return heading.toArray()[0] as Y.XmlText;
+}
+async function main() {
+  await control.query("CREATE DATABASE " + dbName);
+  const temp = new URL(originalURL);
+  temp.pathname = "/" + dbName;
+  process.env.DATABASE_URL = temp.toString();
+  process.env.DATABASE_SSL = "false";
+  process.env.ADMIN_WALLET = account.address;
+  process.env.NEXT_PUBLIC_COLLAB_URL = "ws://127.0.0.1:12347";
+  const migrationPool = new Pool({ connectionString: temp.toString() });
+  await migrate(drizzle(migrationPool), {
+    migrationsFolder: "server/db/migrations",
+  });
+  await migrationPool.end();
+  await seedTemplates();
+  await seedThemes();
+  await new Promise<void>((r) => fixture.listen(12348, "127.0.0.1", r));
+  await request("resumes", "GET", undefined, "", 401);
+  const a = await login(account),
+    b = await login(peer),
+    c = await login(stranger);
+  console.log(
+    "PASS signed wallet sessions, nonce replay and anonymous rejection",
+  );
+  const r = createResume(undefined, "# 张三\n\n## 工作经历\n- **真实成果**\n");
+  const { title: _, ...untitled } = r;
+  const { data: created } = await request(
+    "resumes",
+    "POST",
+    { resume: untitled },
+    a.cookie,
+    201,
+  );
+  const id = created.id;
+  const live = await request("resumes/" + id, "GET", undefined, a.cookie);
+  assert.equal(live.data.resume.title, "张三");
+  await request("resumes/" + id, "GET", undefined, b.cookie, 403);
+  const local = createResume(undefined, "# 本地简历\n\n内容\n");
+  assert.equal(
+    (
+      await request(
+        "claims",
+        "POST",
+        { resume: local, choice: "inspect" },
+        a.cookie,
+      )
+    ).data.status,
+    "ready",
+  );
+  assert.deepEqual(
+    (await request("claims", "GET", undefined, b.cookie)).data,
+    [],
+  );
+  const claimed = await request(
+    "claims",
+    "POST",
+    { resume: local, choice: "copy" },
+    a.cookie,
+  );
+  assert.equal(
+    (
+      await request(
+        "claims",
+        "POST",
+        { resume: local, choice: "copy" },
+        a.cookie,
+      )
+    ).data.status,
+    "skipped",
+  );
+  assert.equal(
+    (await request("claims", "GET", undefined, a.cookie)).data[0].localId,
+    local.id,
+  );
+  assert.deepEqual(
+    (await request("claims", "GET", undefined, b.cookie)).data,
+    [],
+  );
+  const changed = { ...local, markdown: "# 新的本地标题\n\n新内容" };
+  assert.equal(
+    (
+      await request(
+        "claims",
+        "POST",
+        { resume: changed, choice: "inspect" },
+        a.cookie,
+      )
+    ).data.status,
+    "conflict",
+  );
+  await request(
+    "claims",
+    "POST",
+    { resume: changed, choice: "replace" },
+    a.cookie,
+  );
+  assert.equal(
+    (
+      await request(
+        "claims",
+        "POST",
+        { resume: changed, choice: "copy" },
+        a.cookie,
+      )
+    ).data.status,
+    "skipped",
+  );
+  assert(
+    (
+      await request(
+        "resumes/" + claimed.data.id + "/history",
+        "GET",
+        undefined,
+        a.cookie,
+      )
+    ).data.length > 0,
+  );
+  console.log(
+    "PASS derived titles, private access, selected claims, conflict backup and retry idempotency",
+  );
+  const template = {
+    id: "premium-test",
+    name: "Test",
+    role: "Test",
+    category: "开发工程",
+    style: "经典",
+    theme: "moge",
+    color: "#4f5ee8",
+    description: "",
+    markdown: "# 高级模板",
+    premium: true,
+    cover: "",
+  };
+  await request(
+    "admin/templates",
+    "POST",
+    { template, position: 99 },
+    a.cookie,
+  );
+  await request(
+    "admin/templates/premium-test",
+    "POST",
+    { active: true },
+    a.cookie,
+  );
+  await request(
+    "resumes",
+    "POST",
+    { templateId: "premium-test" },
+    b.cookie,
+    403,
+  );
+  await request("admin/users", "GET", undefined, b.cookie, 403);
+  const { data: edit } = await request(
+    "resumes/" + id + "/shares",
+    "POST",
+    { mode: "edit", enabled: true, pdf: false },
+    a.cookie,
+  );
+  const { data: view } = await request(
+    "resumes/" + id + "/shares",
+    "POST",
+    { mode: "preview", enabled: true, pdf: false, publish: true },
+    a.cookie,
+  );
+  await request("share/" + view.token + "/pdf", "POST", undefined, "", 403);
+  await request(
+    "resumes/" + id + "/shares?share=" + edit.token,
+    "POST",
+    { mode: "preview", enabled: true, pdf: true },
+    b.cookie,
+    403,
+  );
+  console.log(
+    "PASS premium template and fixed-admin gates, owner-only share controls",
+  );
+  await request("share/" + view.token + "/view", "POST", {
+    source: "https://jobs.example.org/list?private=excluded",
+  });
+  await request("share/" + view.token + "/view", "POST", {
+    source: "https://jobs.example.org/another",
+  });
+  const [visit] = await db()
+    .select()
+    .from(events)
+    .where(eq(events.documentId, id));
+  const [total] = await db()
+    .select()
+    .from(eventTotals)
+    .where(eq(eventTotals.documentId, id));
+  assert.equal(visit.source, "jobs.example.org");
+  assert.equal(total.views, 1);
+  assert.equal(total.visitors, 1);
+  console.log(
+    "PASS deduplicated anonymous analytics stores referrer hostname only",
+  );
+
+  const draftBase = (await materialize(id)).resume;
+  await request(
+    "resumes/" + id + "/draft-apply",
+    "POST",
+    {
+      expected: draftBase,
+      resume: { ...draftBase, markdown: "# 草稿应用\n\n**真实成果**" },
+    },
+    a.cookie,
+  );
+  await request(
+    "resumes/" + id + "/draft-apply",
+    "POST",
+    { expected: draftBase, resume: draftBase },
+    a.cookie,
+    409,
+  );
+  assert((await materialize(id)).resume.markdown.includes("草稿应用"));
+  console.log(
+    "PASS account-scoped claim records and draft compare-and-apply rejects concurrent changes",
+  );
+  service = await startCollaboration(12347);
+  const one = await connect(a.cookie, id),
+    two = await connect(b.cookie, id, edit.token);
+  one.provider.awareness!.setLocalStateField("user", {
+    name: "spoofed identity",
+  });
+  await until(
+    () =>
+      [...two.provider.awareness!.getStates().values()].some(
+        (s) =>
+          s.user?.name ===
+          account.address.toLowerCase().slice(0, 6) +
+            "…" +
+            account.address.toLowerCase().slice(-4),
+      ),
+    "server-normalized realtime presence",
+  );
+  const original = firstText(one.doc).toString();
+  one.provider.disconnect();
+  two.provider.disconnect();
+  await until(
+    () =>
+      one.provider.configuration.websocketProvider.status === "disconnected" &&
+      two.provider.configuration.websocketProvider.status === "disconnected",
+    "offline clients",
+  );
+  firstText(one.doc).insert(original.length, "甲");
+  firstText(two.doc).insert(original.length, "乙");
+  await one.provider.connect();
+  await two.provider.connect();
+  await until(
+    () => one.provider.synced && two.provider.synced,
+    "reconnect synchronized",
+  );
+  await until(async () => {
+    const m = await materialize(id);
+    return m.resume.markdown.includes("甲") && m.resume.markdown.includes("乙");
+  }, "concurrent CRDT content merge");
+  await until(
+    () => firstText(one.doc).toString() === firstText(two.doc).toString(),
+    "peer merged content",
+  );
+  one.doc.getMap("appearance").set("color", "#1688ff");
+  two.doc.getMap("appearance").set("font", "serif");
+  await until(async () => {
+    const m = await materialize(id);
+    return (
+      m.resume.appearance.color === "#1688ff" &&
+      m.resume.appearance.font === "serif"
+    );
+  }, "independent appearance fields");
+  assert(
+    !(
+      await request("share/" + view.token, "GET")
+    ).data.resume.markdown.includes("甲"),
+  );
+  console.log(
+    "PASS two live clients, concurrent text and appearance merge, published-snapshot isolation",
+  );
+  const { data: lease } = await request(
+    "resumes/" + id + "/lease",
+    "POST",
+    undefined,
+    a.cookie,
+  );
+  await until(
+    () => !one.provider.synced && !two.provider.synced,
+    "lease disconnects old sockets",
+  );
+  firstText(two.doc).insert(0, "STALE");
+  await request(
+    "resumes/" + id + "/lease",
+    "PATCH",
+    { token: lease.token },
+    a.cookie,
+  );
+  await request(
+    "resumes/" + id + "/source",
+    "POST",
+    { token: "bad", resume: lease.resume },
+    a.cookie,
+    409,
+  );
+  const readOnly = await connect(b.cookie, id, edit.token);
+  assert.equal(readOnly.join.readonly, true);
+  await request(
+    "resumes/" + id + "/source",
+    "POST",
+    {
+      token: lease.token,
+      resume: { ...lease.resume, markdown: "# 源码新版本\n\n保护并发成果" },
+    },
+    a.cookie,
+  );
+  assert(!(await materialize(id)).resume.markdown.includes("STALE"));
+  const after = await connect(b.cookie, id, edit.token);
+  await request(
+    "resumes/" + id + "/shares",
+    "POST",
+    { mode: "edit", enabled: false, pdf: false },
+    a.cookie,
+  );
+  await until(
+    () => !after.provider.synced,
+    "closed share disconnects existing client",
+  );
+  await request(
+    "resumes/" + id + "?share=" + edit.token,
+    "GET",
+    undefined,
+    b.cookie,
+    403,
+  );
+  const reopen = await request(
+    "resumes/" + id + "/shares",
+    "POST",
+    { mode: "edit", enabled: true, pdf: false },
+    a.cookie,
+  );
+  assert.equal(reopen.data.token, edit.token);
+  console.log(
+    "PASS source lease fencing, stale-write rejection and live share revocation/reopen",
+  );
+  for (const p of providers) p.destroy();
+  providers.length = 0;
+  const beforeRestart = (await materialize(id)).resume.markdown;
+  await service.stop();
+  service = await startCollaboration(12347);
+  const restored = await connect(a.cookie, id);
+  assert.equal(firstText(restored.doc).toString(), "源码新版本");
+  assert.equal((await materialize(id)).resume.markdown, beforeRestart);
+  console.log(
+    "PASS collaborative service restart restores authoritative Yjs content without duplication",
+  );
+  const conf = (await request("admin/config", "GET", undefined, a.cookie)).data
+    .current;
+  const tight = structuredClone(conf);
+  tight.quotas.freeMB = 0.0001;
+  const tightConfig = (
+    await request("admin/config", "POST", tight, a.cookie, 201)
+  ).data;
+  await request(
+    "admin/config/" + tightConfig.id + "/test",
+    "POST",
+    undefined,
+    a.cookie,
+  );
+  await request(
+    "admin/config/" + tightConfig.id + "/publish",
+    "POST",
+    undefined,
+    a.cookie,
+  );
+  const beforeRejected = (await materialize(id)).resume.markdown;
+  firstText(restored.doc).insert(0, "QUOTA_REJECTED_" + "x".repeat(1000));
+  await until(
+    () => !restored.provider.synced,
+    "over-quota client disconnected",
+  );
+  assert.equal((await materialize(id)).resume.markdown, beforeRejected);
+  assert(firstText(restored.doc).toString().includes("QUOTA_REJECTED_"));
+  restored.provider.destroy();
+  console.log(
+    "PASS capacity rejection preserves authoritative cloud state and client draft",
+  );
+  conf.ai.polish = {
+    ...conf.ai.polish,
+    enabled: true,
+    name: "LOCAL TEST FIXTURE",
+    endpoint: "http://127.0.0.1:12348",
+    apiKey: "test-key",
+    model: "test-model",
+  };
+  conf.sharing.pdf = true;
+  conf.payment = {
+    ...conf.payment,
+    enabled: true,
+    rpc: "http://127.0.0.1:12348",
+    chainId: 8453,
+    token: coin,
+    recipient,
+    symbol: "USDC",
+    decimals: 6,
+    amount: "1",
+    confirmations: 2,
+  };
+  const { data: cfg } = await request(
+    "admin/config",
+    "POST",
+    conf,
+    a.cookie,
+    201,
+  );
+  await request(
+    "admin/config/" + cfg.id + "/test",
+    "POST",
+    undefined,
+    a.cookie,
+  );
+  await request(
+    "admin/config/" + cfg.id + "/publish",
+    "POST",
+    undefined,
+    a.cookie,
+  );
+  const sharePath = "resumes/" + id + "/shares";
+  // A new share uses the published default; existing choices survive toggles.
+  await db().delete(shares).where(eq(shares.token, view.token));
+  const defaultShare = (
+    await request(
+      sharePath,
+      "POST",
+      {
+        mode: "preview",
+        enabled: true,
+      },
+      a.cookie,
+    )
+  ).data;
+  assert.equal(defaultShare.pdf, true);
+  await request(
+    sharePath,
+    "POST",
+    {
+      mode: "preview",
+      enabled: true,
+      pdf: false,
+    },
+    a.cookie,
+  );
+  await request(
+    sharePath,
+    "POST",
+    {
+      mode: "preview",
+      enabled: false,
+    },
+    a.cookie,
+  );
+  const reopenedPreview = (
+    await request(
+      sharePath,
+      "POST",
+      {
+        mode: "preview",
+        enabled: true,
+      },
+      a.cookie,
+    )
+  ).data;
+  assert.equal(reopenedPreview.token, defaultShare.token);
+  assert.equal(reopenedPreview.pdf, false);
+  await request(
+    "share/" + defaultShare.token + "/pdf",
+    "POST",
+    undefined,
+    "",
+    403,
+  );
+  console.log(
+    "PASS new-share PDF default and explicit owner choice across close/reopen",
+  );
+  const isolatedDraft = structuredClone(conf);
+  isolatedDraft.ai.polish.apiKey = "draft-only-key";
+  const isolated = (
+    await request("admin/config", "POST", isolatedDraft, a.cookie, 201)
+  ).data;
+  const loaded = (
+    await request("admin/config", "GET", undefined, a.cookie)
+  ).data.versions.find((v: any) => v.id === isolated.id);
+  loaded.value.ai.polish.name = "edited draft";
+  const preserved = (
+    await request(
+      "admin/config",
+      "POST",
+      { config: loaded.value, baseId: isolated.id },
+      a.cookie,
+      201,
+    )
+  ).data;
+  const [savedDraft] = await db()
+    .select()
+    .from(configs)
+    .where(eq(configs.id, preserved.id));
+  assert.equal(
+    decrypt((savedDraft.value as typeof conf).ai.polish.apiKey),
+    "draft-only-key",
+  );
+  // The independent admin console edits one shared, persisted draft across pages.
+  const workspaceBefore = (
+    await request("admin/workspace", "GET", undefined, a.cookie)
+  ).data;
+  await request("admin/workspace", "GET", undefined, b.cookie, 403);
+  const aiSection = structuredClone(
+    workspaceBefore.draft?.value || workspaceBefore.current,
+  );
+  aiSection.ai.diagnose.name = "shared AI draft";
+  aiSection.quotas.freeAI = 7;
+  const aiDraft = (
+    await request(
+      "admin/workspace",
+      "PATCH",
+      {
+        section: "ai",
+        config: aiSection,
+        expectedHead: workspaceBefore.headId,
+      },
+      a.cookie,
+      201,
+    )
+  ).data;
+  await request(
+    "admin/workspace",
+    "PATCH",
+    {
+      section: "billing",
+      config: aiSection,
+      expectedHead: workspaceBefore.headId,
+    },
+    a.cookie,
+    409,
+  );
+  const afterAI = (await request("admin/workspace", "GET", undefined, a.cookie))
+    .data;
+  assert.equal(afterAI.draft.id, aiDraft.id);
+  const billingSection = structuredClone(afterAI.draft.value);
+  billingSection.quotas.freeCount = 4;
+  // Malicious/stale fields outside the edited section must not clobber AI.
+  billingSection.ai.diagnose.name = "must be ignored";
+  billingSection.quotas.freeAI = 999;
+  const billingDraft = (
+    await request(
+      "admin/workspace",
+      "PATCH",
+      {
+        section: "billing",
+        config: billingSection,
+        expectedHead: afterAI.headId,
+      },
+      a.cookie,
+      201,
+    )
+  ).data;
+  const afterBilling = (
+    await request("admin/workspace", "GET", undefined, a.cookie)
+  ).data;
+  assert.equal(afterBilling.draft.value.ai.diagnose.name, "shared AI draft");
+  assert.equal(afterBilling.draft.value.quotas.freeAI, 7);
+  assert.equal(afterBilling.draft.value.quotas.freeCount, 4);
+  assert.equal(afterBilling.draft.tested, false);
+  const [sectionStored] = await db()
+    .select()
+    .from(configs)
+    .where(eq(configs.id, billingDraft.id));
+  assert.equal(
+    decrypt((sectionStored.value as typeof conf).ai.polish.apiKey),
+    "draft-only-key",
+  );
+  assert.equal(
+    afterBilling.current.quotas.freeAI,
+    workspaceBefore.current.quotas.freeAI,
+  );
+  assert(!JSON.stringify(afterBilling).includes("draft-only-key"));
+  await request(
+    "admin/config/" + billingDraft.id + "/publish",
+    "POST",
+    { expectedHead: billingDraft.id },
+    a.cookie,
+    400,
+  );
+  const pageOne = (
+    await request(
+      "admin/templates?page=1&q=工程&filter=all",
+      "GET",
+      undefined,
+      a.cookie,
+    )
+  ).data;
+  assert(pageOne.total >= pageOne.rows.length);
+  assert(pageOne.rows.every((r: any) => r.draft.name.includes("工程")));
+  const vipPage = (
+    await request("admin/users?page=1&filter=vip", "GET", undefined, a.cookie)
+  ).data;
+  assert(vipPage.rows.every((r: any) => r.vip));
+  await request("admin/templates/fullstack", "GET", undefined, a.cookie);
+  await request("admin/templates/fullstack", "GET", undefined, b.cookie, 403);
+  console.log(
+    "PASS admin shared draft persistence, section isolation, stale-save conflict, encrypted key preservation, unpublished settings and server list filters",
+  );
+  const { saveConfigSection, configWorkspace } =
+    await import("../server/config");
+  const concurrentConfig = await Promise.allSettled([
+    saveConfigSection(
+      "ai",
+      afterBilling.draft.value,
+      afterBilling.headId,
+      account.address,
+    ),
+    saveConfigSection(
+      "billing",
+      afterBilling.draft.value,
+      afterBilling.headId,
+      account.address,
+    ),
+  ]);
+  assert.equal(
+    concurrentConfig.filter((r) => r.status === "fulfilled").length,
+    1,
+  );
+  const rejectedConfig = concurrentConfig.find(
+    (r) => r.status === "rejected",
+  ) as PromiseRejectedResult;
+  assert.equal(rejectedConfig.reason.status, 409);
+  const concurrentWinner = concurrentConfig.find(
+    (r) => r.status === "fulfilled",
+  ) as PromiseFulfilledResult<string>;
+  assert.equal((await configWorkspace()).headId, concurrentWinner.value);
+  await request(
+    "admin/config/" + billingDraft.id + "/publish",
+    "POST",
+    { expectedHead: billingDraft.id },
+    a.cookie,
+    409,
+  );
+  await db()
+    .insert(audit)
+    .values(
+      Array.from({ length: 17 }, (_, i) => ({
+        actor: account.address,
+        action: "acceptance.pagination",
+        target: "pagination-fixture-" + i,
+      })),
+    );
+  const auditOne = (
+    await request(
+      "admin/audit?page=1&q=pagination-fixture-",
+      "GET",
+      undefined,
+      a.cookie,
+    )
+  ).data;
+  const auditTwo = (
+    await request(
+      "admin/audit?page=2&q=pagination-fixture-",
+      "GET",
+      undefined,
+      a.cookie,
+    )
+  ).data;
+  assert.equal(auditOne.total, 17);
+  assert.equal(auditOne.rows.length, 15);
+  assert.equal(auditTwo.rows.length, 2);
+  const sizedAudit = (
+    await request(
+      "admin/audit?page=1&size=30&q=pagination-fixture-&sort=target&direction=asc",
+      "GET",
+      undefined,
+      a.cookie,
+    )
+  ).data;
+  assert.equal(sizedAudit.size, 30);
+  assert.equal(sizedAudit.rows.length, 17);
+  assert.deepEqual(
+    sizedAudit.rows.map((r: any) => r.target),
+    [...sizedAudit.rows.map((r: any) => r.target)].sort(),
+  );
+  const reverseAudit = (
+    await request(
+      "admin/audit?page=1&size=30&q=pagination-fixture-&sort=target&direction=desc",
+      "GET",
+      undefined,
+      a.cookie,
+    )
+  ).data;
+  assert.deepEqual(
+    reverseAudit.rows.map((r: any) => r.target),
+    [...sizedAudit.rows.map((r: any) => r.target)].reverse(),
+  );
+  const invalidSort = (
+    await request(
+      "admin/audit?page=1&size=999&sort=invalid",
+      "GET",
+      undefined,
+      a.cookie,
+    )
+  ).data;
+  assert.equal(invalidSort.size, 15);
+  for (const sort of ["__proto__", "constructor", "toString"]) {
+    const fallbackSort = await request(
+      `admin/audit?page=1&sort=${sort}`,
+      "GET",
+      undefined,
+      a.cookie,
+    );
+    assert.equal(fallbackSort.response.status, 200);
+    assert.deepEqual(fallbackSort.data.rows, invalidSort.rows);
+  }
+
+  assert(
+    auditTwo.rows.every(
+      (r: any) => !auditOne.rows.some((x: any) => x.id === r.id),
+    ),
+  );
+  assert.equal(
+    (await request("admin/audit?page=1.5", "GET", undefined, a.cookie)).data
+      .page,
+    1,
+  );
+  console.log(
+    "PASS concurrent config saves have one winner, monotonic workspace head and complete server pagination",
+  );
+  const publicSettings = (await request("status")).data;
+  assert(!JSON.stringify(publicSettings).includes("test-key"));
+  assert(!JSON.stringify(publicSettings).includes("apiKey"));
+  assert.equal(publicSettings.config.payment.rpc, undefined);
+  await request(
+    "ai",
+    "POST",
+    { task: "polish", text: "test", consent: true, revision: "0".repeat(64) },
+    c.cookie,
+    409,
+  );
+  const requests = await Promise.all(
+    Array.from({ length: 5 }, () =>
+      request(
+        "ai",
+        "POST",
+        {
+          task: "polish",
+          text: "测试内容",
+          consent: true,
+          revision: publicSettings.config.ai.polish.revision,
+        },
+        b.cookie,
+      ).catch((e) => e),
+    ),
+  );
+  assert.equal(requests.filter((r) => !(r instanceof Error)).length, 3);
+  const failedJobs = await db()
+    .select()
+    .from(aiJobs)
+    .where(eq(aiJobs.userId, b.user.id));
+  assert.equal(failedJobs.filter((j) => j.status === "success").length, 3);
+  aiFailure = true;
+  await request(
+    "ai",
+    "POST",
+    {
+      task: "polish",
+      text: "test",
+      consent: true,
+      revision: publicSettings.config.ai.polish.revision,
+    },
+    c.cookie,
+    502,
+  );
+  aiFailure = false;
+  await request(
+    "ai",
+    "POST",
+    {
+      task: "polish",
+      text: "test",
+      consent: true,
+      revision: publicSettings.config.ai.polish.revision,
+    },
+    c.cookie,
+  );
+  await request(
+    "resumes/" + id + "/ai-apply",
+    "POST",
+    {
+      expected: "old",
+      original: "old",
+      replacement: "overwrite",
+      scope: "all",
+    },
+    a.cookie,
+    409,
+  );
+  assert.equal((await materialize(id)).resume.markdown, beforeRestart);
+  console.log(
+    "PASS encrypted configuration, actual compatibility probes, concurrent AI reservations, failure release and replacement conflicts",
+  );
+  const order = (await request("orders", "POST", undefined, a.cookie, 201))
+    .data;
+  assert.equal(
+    (await request("orders", "POST", undefined, a.cookie, 201)).data.id,
+    order.id,
+  );
+  const altered = {
+    ...conf,
+    payment: { ...conf.payment, recipient: stranger.address },
+  };
+  const newer = (await request("admin/config", "POST", altered, a.cookie, 201))
+    .data;
+  await request(
+    "admin/config/" + newer.id + "/test",
+    "POST",
+    undefined,
+    a.cookie,
+  );
+  await request(
+    "admin/config/" + newer.id + "/publish",
+    "POST",
+    undefined,
+    a.cookie,
+  );
+  const [locked] = await db()
+    .select()
+    .from(orders)
+    .where(eq(orders.id, order.id));
+  assert.equal((locked.payment as typeof conf.payment).recipient, recipient);
+  const paid = await request(
+    "orders/" + order.id,
+    "POST",
+    { hash: txHash },
+    a.cookie,
+  );
+  assert.equal(paid.data.status, "confirmed");
+  assert.equal(
+    (await request("orders/" + order.id, "POST", { hash: txHash }, a.cookie))
+      .data.status,
+    "confirmed",
+  );
+  assert.equal(
+    (await request("auth/session", "GET", undefined, a.cookie)).data.user.vip,
+    true,
+  );
+  const second = (await request("orders", "POST", undefined, b.cookie, 201))
+    .data;
+  receiptWallet = peer.address;
+  receiptAmount = 999999n;
+  await request("orders/" + second.id, "POST", { hash: txHash }, b.cookie, 409);
+  txHash = ("0x" + "ef".repeat(32)) as "0x";
+  const mismatch = await request(
+    "orders/" + second.id,
+    "POST",
+    { hash: txHash },
+    b.cookie,
+  );
+  assert.equal(mismatch.data.status, "review");
+  await request("orders/" + second.id, "DELETE", undefined, b.cookie, 409);
+  const cancellable = (
+    await request("orders", "POST", undefined, c.cookie, 201)
+  ).data;
+  await request("orders/" + cancellable.id, "DELETE", undefined, c.cookie);
+  assert.equal(
+    (await request("auth/session", "GET", undefined, b.cookie)).data.user.vip,
+    false,
+  );
+  console.log(
+    "PASS permanent VIP, one pending order, immutable payment snapshot, single-use transaction and cancellation",
+  );
+  const shutdownClient = await connect(a.cookie, id);
+  await service.stop();
+  service = undefined;
+  await until(
+    () => !shutdownClient.provider.synced,
+    "graceful shutdown with active client",
+  );
+  shutdownClient.provider.destroy();
+  console.log(
+    "PASS graceful shutdown rejects reconnects and drains active clients",
+  );
+  console.log(
+    "ALL INTEGRATION CHECKS PASSED (local PostgreSQL + actual WebSockets; RPC/AI are explicit local fixtures)",
+  );
+}
+main()
+  .catch((e) => {
+    console.error(e);
+    process.exitCode = 1;
+  })
+  .finally(async () => {
+    for (const p of providers) p.destroy();
+    await service?.stop();
+    fixture.closeAllConnections();
+    await new Promise<void>((r) => fixture.close(() => r()));
+    await closeDatabase();
+    await control.query("DROP DATABASE IF EXISTS " + dbName + " WITH (FORCE)");
+    await control.end();
+    process.exit(process.exitCode || 0);
+  });

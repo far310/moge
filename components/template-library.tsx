@@ -1,5 +1,7 @@
 "use client";
 import { useQuery } from "@tanstack/react-query";
+import { api, useSession } from "@/lib/platform-client";
+import { useNotice } from "./providers";
 import { useState, useEffect } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@heroui/react";
@@ -21,6 +23,8 @@ import { createResume, defaultAppearance, fileName } from "@/lib/model";
 import { insertResume, downloadFile } from "@/lib/store";
 export function TemplateLibrary() {
   const router = useRouter();
+  const session = useSession(),
+    notice = useNotice();
   const params = useSearchParams();
   const [category, setCategory] = useState("全部");
   const [style, setStyle] = useState("全部风格");
@@ -51,11 +55,28 @@ export function TemplateLibrary() {
       (style === "全部风格" || t.style === style) &&
       t.name.toLowerCase().includes(search.toLowerCase()),
   );
-  function useTemplate(t: ResumeTemplate) {
+  async function useTemplate(t: ResumeTemplate) {
+    if (t.premium) {
+      if (!session.data?.user?.vip) {
+        router.push("/vip");
+        return;
+      }
+      try {
+        const r = await api<{ id: string }>("resumes", "POST", {
+          templateId: t.id,
+        });
+        router.push("/cloud/" + r.id);
+      } catch (e) {
+        notice((e as Error).message);
+      }
+      return;
+    }
     const r = createResume(`${t.name} · 我的简历`, t.markdown, {
       theme: t.theme,
       color: t.color,
       fit: t.style === "一页纸",
+      layout: t.publishedTheme?.style,
+      css: t.publishedTheme?.css || "",
     });
     insertResume(r);
     router.push(`/editor/${r.id}`);
@@ -78,7 +99,9 @@ export function TemplateLibrary() {
           <div className="filter-row">
             <span>求职方向</span>
             <div>
-              {categories.map((c) => (
+              {Array.from(
+                new Set([...categories, ...templates.map((t) => t.category)]),
+              ).map((c) => (
                 <button
                   key={c}
                   className={category === c ? "active" : ""}
@@ -92,7 +115,9 @@ export function TemplateLibrary() {
           <div className="filter-row">
             <span>版式风格</span>
             <div>
-              {styles.map((s) => (
+              {Array.from(
+                new Set([...styles, ...templates.map((t) => t.style)]),
+              ).map((s) => (
                 <button
                   key={s}
                   className={style === s ? "active" : ""}
@@ -154,24 +179,37 @@ export function TemplateLibrary() {
               >
                 <div className={`template-stage stage-${i % 4}`}>
                   <span className="template-format">A4 · {t.style}</span>
-                  <div className="template-paper-scale">
-                    <ResumePaper
-                      markdown={t.markdown}
-                      appearance={{
-                        ...defaultAppearance,
-                        theme: t.theme,
-                        color: t.color,
-                      }}
-                      compact
+                  {t.cover ? (
+                    <img
+                      className="template-cover"
+                      src={t.cover}
+                      alt={t.name + "模板封面"}
+                      referrerPolicy="no-referrer"
+                      loading="lazy"
                     />
-                  </div>
+                  ) : (
+                    <div className="template-paper-scale">
+                      <ResumePaper
+                        markdown={t.markdown}
+                        appearance={{
+                          ...defaultAppearance,
+                          theme: t.theme,
+                          layout: t.publishedTheme?.style,
+                          css: t.publishedTheme?.css || "",
+                          color: t.color,
+                        }}
+                        compact
+                      />
+                    </div>
+                  )}
                   <div className="template-hover">
                     预览并使用 <ArrowUpRight size={17} />
                   </div>
                 </div>
                 <div className="template-info">
                   <h3>
-                    {t.name}
+                    {t.name}{" "}
+                    {t.premium && <small className="vip-badge">VIP</small>}
                     <ArrowUpRight size={17} />
                   </h3>
                   <p>
@@ -185,7 +223,8 @@ export function TemplateLibrary() {
           </div>
         )}
         <p className="dashboard-bottom">
-          <Check size={14} /> 所有模板均可免费使用与导出，内容随心修改。
+          <Check size={14} /> 免费模板可直接使用，高级模板由永久 VIP
+          解锁。已有简历可继续编辑导出。
         </p>
       </div>
       <Dialog
@@ -233,6 +272,8 @@ export function TemplateLibrary() {
                   appearance={{
                     ...defaultAppearance,
                     theme: selected.theme,
+                    layout: selected.publishedTheme?.style,
+                    css: selected.publishedTheme?.css || "",
                     color: selected.color,
                   }}
                 />
@@ -244,7 +285,10 @@ export function TemplateLibrary() {
                 className="primary-btn"
                 onPress={() => useTemplate(selected)}
               >
-                使用此模板 <ArrowUpRight size={16} />
+                {selected.premium && !session.data?.user?.vip
+                  ? "解锁永久 VIP"
+                  : "使用此模板"}{" "}
+                <ArrowUpRight size={16} />
               </Button>
             </div>
           </>
