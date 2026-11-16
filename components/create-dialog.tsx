@@ -1,5 +1,7 @@
 "use client";
 import { useRouter } from "next/navigation";
+import { useEffect } from "react";
+import { useNotice } from "./providers";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -29,7 +31,9 @@ export function CreateDialog({
   onClose: () => void;
 }) {
   const router = useRouter();
+  const notice = useNotice();
   const {
+    reset,
     watch,
     setValue,
     handleSubmit,
@@ -38,11 +42,14 @@ export function CreateDialog({
     resolver: zodResolver(schema),
     defaultValues: { title: "", start: "sample" },
   });
+  useEffect(() => {
+    if (open) reset({ title: "", start: "sample" });
+  }, [open, reset]);
   return (
     <Dialog
       open={open}
       onClose={onClose}
-      title="新的经历，新的可能。"
+      title="新建简历"
       description="可直接开始，留空名称时自动使用 Markdown 的一级标题。"
     >
       <form
@@ -53,7 +60,10 @@ export function CreateDialog({
               ? sampleMarkdown
               : "# 你的姓名\n求职意向\n\n## 个人简介\n写一段简短而有力量的自我介绍。\n",
           );
-          insertResume(resume);
+          if (!insertResume(resume)) {
+            notice("简历暂存于内存，浏览器保存失败，请下载备份后重试");
+            return;
+          }
           router.push(`/editor/${resume.id}`);
           onClose();
         })}
@@ -103,9 +113,14 @@ export function CreateDialog({
             </Radio.Content>
           </Radio>
         </RadioGroup>
-        <Button type="submit" className="primary-btn">
-          创建并开始编辑 <ArrowUpRight size={16} />
-        </Button>
+        <div className="dialog-actions">
+          <Button variant="outline" onPress={onClose}>
+            取消
+          </Button>
+          <Button type="submit" className="primary-btn">
+            创建并开始编辑 <ArrowUpRight size={16} />
+          </Button>
+        </div>
         <p className="privacy-note">
           <ShieldCheck size={12} />
           仅保存在当前浏览器，建议定期下载备份。

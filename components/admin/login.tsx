@@ -1,32 +1,98 @@
 "use client";
+
 import Link from "next/link";
-import { ArrowLeft, ArrowUpRight, Fingerprint, LockKeyhole, ShieldCheck, Wallet } from "lucide-react";
+import { Alert, Card, Chip, Separator, buttonVariants } from "@heroui/react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  Fingerprint,
+  ShieldCheck,
+  Wallet,
+} from "lucide-react";
 import { WalletControl } from "../platform/wallet";
 
 export function AdminLogin({ denied }: { denied: boolean }) {
-  return <div className="adm-root adm-auth adm-login-layout">
-    <aside className="adm-login-story" aria-label="墨格平台管理">
-      <div className="adm-login-brand"><img src="/brand/mark.png" alt="墨格" /><span>墨格 <b>MOGE</b></span><small>平台管理</small></div>
-      <div className="adm-login-editorial"><span className="adm-eyebrow">MOGE · PLATFORM CONSOLE</span><h2>内容有秩序，<br />运营有章法。</h2><p>专注每一份简历背后的产品体验。</p></div>
-      <img className="adm-login-art" src="/brand/paper-sculpture.webp" alt="" width={960} height={1200} fetchPriority="high" />
-      <div className="adm-login-caption"><span>01 / 折页之间，自有章法</span><span>CONTENT. CRAFT. CLARITY.</span></div>
-    </aside>
-    <div className="adm-login-access">
-      <Link href="/" className="adm-auth-back"><ArrowLeft size={15} />返回墨格<ArrowUpRight size={13} /></Link>
-      <section className="adm-login-card">
-        <div className="adm-login-symbol"><Fingerprint size={27} strokeWidth={1.5} /></div>
-        <div className="adm-login-kicker">管理员入口</div>
-        <h1>平台管理登录</h1>
-        <p>连接指定的管理员钱包，<br />安全进入墨格管理控制台。</p>
-        {denied && <div className="adm-inline-error" role="alert">当前钱包没有平台管理权限。请退出并切换到指定管理员钱包。</div>}
-        <div className="adm-login-wallet"><WalletControl /></div>
-        <ol className="adm-login-steps" aria-label="认证流程">
-          <li><Wallet size={16} /><span>连接钱包</span><b>01</b></li><li><Fingerprint size={16} /><span>签名验证</span><b>02</b></li><li><ShieldCheck size={16} /><span>进入后台</span><b>03</b></li>
-        </ol>
-        <div className="adm-login-security"><LockKeyhole size={17} /><div><b>签名验证，安心登录</b><p>签名仅用于身份验证，不发起交易、不收取费用。</p></div></div>
-        <footer><ShieldCheck size={14} />仅对平台管理员开放</footer>
-      </section>
-      <div className="adm-auth-foot"><span>© 墨格 MOGE</span><span>把经历，写成一张能投的纸。</span></div>
+  return (
+    <div className="adm-root adm-theme adm-login-page">
+      <header className="adm-login-top">
+        <Link href="/" className="adm-brand" aria-label="墨格首页">
+          <img src="/brand/mark.svg" alt="" width={34} height={34} />
+          <strong>
+            墨格 <span>MOGE</span>
+          </strong>
+          <Separator orientation="vertical" />
+          <span>管理控制台</span>
+        </Link>
+        <Link
+          href="/"
+          className={buttonVariants({ variant: "ghost", size: "sm" })}
+        >
+          <ArrowLeft size={15} /> 返回首页
+        </Link>
+      </header>
+      <main className="adm-login-main">
+        <div className="adm-login-intro">
+          <Chip size="sm" variant="soft" color="accent">
+            <ShieldCheck size={13} /> 管理员工作空间
+          </Chip>
+          <h1>平台管理登录</h1>
+          <p>管理内容、服务与运营，让每一处细节井然有序。</p>
+        </div>
+        <Card className="adm-login-card">
+          <Card.Header>
+            <div className="adm-login-icon">
+              <Wallet size={25} strokeWidth={1.7} />
+            </div>
+            <Card.Title>使用钱包安全登录</Card.Title>
+            <Card.Description>
+              点击下方按钮，连接管理员钱包并确认登录签名。
+            </Card.Description>
+          </Card.Header>
+          <Card.Content>
+            {denied && (
+              <Alert status="warning" role="alert">
+                <Alert.Indicator />
+                <Alert.Content>
+                  <Alert.Title>当前钱包没有平台管理权限</Alert.Title>
+                  <Alert.Description>
+                    请退出账号并切换到指定的管理员钱包。
+                  </Alert.Description>
+                </Alert.Content>
+              </Alert>
+            )}
+            <div className="adm-login-wallet">
+              <WalletControl />
+            </div>
+            <div className="adm-login-flow" aria-label="登录步骤">
+              <span>
+                <i>1</i>连接钱包
+              </span>
+              <ArrowRight size={14} />
+              <span>
+                <i>2</i>签名验证
+              </span>
+            </div>
+            <Separator />
+            <div className="adm-login-assurance">
+              <Fingerprint size={20} />
+              <div>
+                <strong>你的资产始终由你掌控</strong>
+                <p>签名仅用于身份验证，不发起交易或收取费用。</p>
+              </div>
+            </div>
+          </Card.Content>
+          <Card.Footer>
+            <ShieldCheck size={14} /> 仅对指定管理员开放，关键操作会记录审计。
+          </Card.Footer>
+        </Card>
+        <p className="adm-login-hint">
+          连接成功后会自动请求登录签名，请在钱包中确认。
+        </p>
+      </main>
+      <footer className="adm-login-bottom">
+        <span>© 墨格 MOGE</span>
+        <span>平台管理控制台</span>
+      </footer>
     </div>
-  </div>;
+  );
 }

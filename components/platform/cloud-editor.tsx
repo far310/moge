@@ -6,10 +6,11 @@ import { useQuery } from "@tanstack/react-query";
 import { api, useSession, useStatus } from "@/lib/platform-client";
 import { WalletControl } from "./wallet";
 import { Brand } from "../shell";
+import { BrandLoading } from "../brand/folded-paper-loader";
 import type { Resume } from "@/lib/model";
 const Canvas = dynamic(() => import("./collaborative-canvas"), {
   ssr: false,
-  loading: () => <div className="empty-state">正在载入协作编辑器…</div>,
+  loading: () => <BrandLoading label="正在载入协作编辑器…" />,
 });
 export type Join = {
   token: string;

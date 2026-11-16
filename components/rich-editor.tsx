@@ -30,22 +30,36 @@ import {
   Highlighter,
   WrapText,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
   LayoutBlock,
   MarkdownUnderline,
   RawHtml,
 } from "@/lib/tiptap-extensions";
+import { ResumeIconNode } from "./resume-icon-node";
 import { Dialog } from "./dialog";
-import { Button } from "@heroui/react";
+import {
+  Button,
+  Tooltip,
+  TextField,
+  Label,
+  Input,
+  FieldError,
+} from "@heroui/react";
 export function RichEditor({
   markdown,
   onChange,
   onReady,
+  onActiveSectionChange,
+  toolbarEnd,
+  toolbarTools,
 }: {
   markdown: string;
   onChange: (value: string) => void;
   onReady?: (editor: Editor | null) => void;
+  onActiveSectionChange?: (index: number) => void;
+  toolbarEnd?: ReactNode;
+  toolbarTools?: ReactNode;
 }) {
   const [insert, setInsert] = useState<"link" | "image" | null>(null);
   const [url, setUrl] = useState("");
@@ -57,6 +71,7 @@ export function RichEditor({
       MarkdownUnderline,
       LayoutBlock,
       RawHtml,
+      ResumeIconNode,
       Image.configure({ allowBase64: true }),
       TableKit.configure({ table: { resizable: true } }),
       Highlight,
@@ -68,6 +83,18 @@ export function RichEditor({
       attributes: { class: "rich-content", "aria-label": "可视化简历编辑区" },
     },
     onUpdate: ({ editor }) => onChange(editor.getMarkdown()),
+    onSelectionUpdate: ({ editor }) => {
+      let index = -1;
+      editor.state.doc.forEach((node, position) => {
+        if (
+          position <= editor.state.selection.from &&
+          node.type.name === "heading" &&
+          node.attrs.level <= 2
+        )
+          index++;
+      });
+      onActiveSectionChange?.(Math.max(0, index));
+    },
   });
   useEditorState({ editor, selector: (ctx) => ctx.editor?.state });
   useEffect(() => {
@@ -184,45 +211,74 @@ export function RichEditor({
   return (
     <>
       <div className="rich-toolbar">
-        {tools.map(([Icon, label, action, active]) => (
-          <button
-            key={label}
-            title={label}
-            aria-label={label}
-            aria-pressed={active ? editor?.isActive(active) : undefined}
-            className={active && editor?.isActive(active) ? "active" : ""}
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={action}
-            disabled={
-              label === "撤销"
-                ? !editor?.can().undo()
-                : label === "重做"
-                  ? !editor?.can().redo()
-                  : false
-            }
-          >
-            <Icon size={15} />
-          </button>
-        ))}
+        <div className="rich-toolbar-tools">
+          {tools.map(([Icon, label, action, active]) => (
+            <Tooltip key={label} delay={500} closeDelay={80}>
+              <Button
+                variant="ghost"
+                size="sm"
+                isIconOnly
+                aria-label={label}
+                aria-pressed={active ? editor?.isActive(active) : undefined}
+                className={active && editor?.isActive(active) ? "active" : ""}
+                onPress={action}
+                isDisabled={
+                  label === "撤销"
+                    ? !editor?.can().undo()
+                    : label === "重做"
+                      ? !editor?.can().redo()
+                      : false
+                }
+              >
+                <Icon size={15} />
+              </Button>
+              <Tooltip.Content className="studio-tooltip">
+                {label}
+              </Tooltip.Content>
+            </Tooltip>
+          ))}
+          {toolbarTools}
+        </div>
+        {toolbarEnd}
       </div>
       <EditorContent editor={editor} />
       {editor?.isActive("table") && (
         <div className="table-actions">
-          <button onClick={() => editor.chain().focus().addRowAfter().run()}>
+          <Button
+            size="sm"
+            variant="ghost"
+            onPress={() => editor.chain().focus().addRowAfter().run()}
+          >
             添加行
-          </button>
-          <button onClick={() => editor.chain().focus().addColumnAfter().run()}>
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            onPress={() => editor.chain().focus().addColumnAfter().run()}
+          >
             添加列
-          </button>
-          <button onClick={() => editor.chain().focus().deleteRow().run()}>
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            onPress={() => editor.chain().focus().deleteRow().run()}
+          >
             删除行
-          </button>
-          <button onClick={() => editor.chain().focus().deleteColumn().run()}>
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            onPress={() => editor.chain().focus().deleteColumn().run()}
+          >
             删除列
-          </button>
-          <button onClick={() => editor.chain().focus().deleteTable().run()}>
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            onPress={() => editor.chain().focus().deleteTable().run()}
+          >
             删除表格
-          </button>
+          </Button>
         </div>
       )}
       <Dialog
@@ -267,16 +323,18 @@ export function RichEditor({
             }
           }}
         >
-          <label>
-            链接地址
-            <input
-              autoFocus
-              value={url}
-              onChange={(e) => setUrl(e.target.value)}
-              placeholder="https://…"
-            />
-            {urlError && <small className="error-text">{urlError}</small>}
-          </label>
+          <TextField
+            value={url}
+            onChange={(value) => {
+              setUrl(value);
+              setUrlError("");
+            }}
+            isInvalid={!!urlError}
+          >
+            <Label>链接地址</Label>
+            <Input autoFocus placeholder="https://…" />
+            <FieldError>{urlError}</FieldError>
+          </TextField>
           <Button type="submit" className="primary-btn">
             插入
           </Button>

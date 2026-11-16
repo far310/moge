@@ -2,7 +2,39 @@
 import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import Link from "next/link";
 import dynamic from "next/dynamic";
-import { Button } from "@heroui/react";
+import {
+  Button,
+  ColorArea,
+  ColorField,
+  ColorPicker,
+  ColorSlider,
+  ColorSwatch,
+  ColorSwatchPicker,
+  Dropdown,
+  Drawer,
+  Header,
+  Label,
+  parseColor,
+  Separator,
+  Switch,
+  Popover,
+  Tooltip,
+  RadioGroup,
+  Radio,
+  TextField,
+  Input,
+  TextArea,
+  type Color,
+} from "@heroui/react";
+import {
+  StudioSelect,
+  StudioSegments,
+  SettingSlider,
+  ToolButton,
+} from "./ui/studio-controls";
+import { LibrarySearch } from "./ui/library-search";
+import { PhotoUploadDialog } from "./photo-upload";
+import { ResumeShare } from "./resume-share";
 import type { Editor as TiptapEditor } from "@tiptap/react";
 import dayjs from "dayjs";
 import {
@@ -18,10 +50,13 @@ import {
   SlidersHorizontal,
   Puzzle,
   Plus,
+  Shapes,
   Upload,
   FileText,
   ShieldCheck,
   ImagePlus,
+  IdCard,
+  PaintBucket,
   Trash2,
   Undo2,
   Search,
@@ -30,8 +65,6 @@ import {
   CheckCircle2,
   AlertCircle,
   ArrowUpRight,
-  PanelRightClose,
-  PanelRightOpen,
   Printer,
   Maximize2,
   Type,
@@ -39,10 +72,21 @@ import {
   ScanLine,
   RefreshCw,
   Columns2,
+  ArrowLeftRight,
+  Minus,
+  Focus,
+  AlignLeft,
+  Shuffle,
+  Languages,
+  SquareCode,
+  CaseSensitive,
 } from "lucide-react";
 import { Brand } from "./shell";
+import { BrandLoading } from "./brand/folded-paper-loader";
 import { Dialog } from "./dialog";
 import { ResumePaper } from "./resume-paper";
+import { EditorSections } from "./editor-sections";
+import { ResumeTranslation } from "./resume-translation";
 import {
   useLibrary,
   updateResume,
@@ -60,18 +104,28 @@ import {
 } from "@/lib/model";
 import { themes } from "@/lib/templates";
 import { checkMarkdown, fixIssues, writingHints } from "@/lib/checker";
-import { iconSymbols } from "@/lib/markdown";
+import {
+  resumeIconDefinitions,
+  type ResumeIconCategory,
+} from "@/lib/resume-icons";
+import { getPaperSize, paperSizes, paperColors } from "@/lib/paper";
+import { getPaperPages } from "@/lib/paper-layout";
+import {
+  getResumeSections,
+  moveResumeSection,
+  addResumeSection,
+} from "@/lib/resume-sections";
 import { useNotice } from "./providers";
 const RichEditor = dynamic(
   () => import("./rich-editor").then((m) => m.RichEditor),
   {
     ssr: false,
-    loading: () => <div className="loading-editor">正在准备可视化编辑器…</div>,
+    loading: () => <BrandLoading label="正在准备可视化编辑器…" />,
   },
 );
 const pluginInfo = [
   ["check", "规则纠错", "检查常见错字、重复词与技术名词"],
-  ["fit", "智能一页", "调整字号，尽量容纳到一张 A4"],
+  ["fit", "智能一页", "调整字号，尽量容纳到一张当前尺寸的纸张"],
   ["sync", "滚动跟随", "编辑时同步滚动右侧预览"],
   ["font", "更换字体", "选择适合内容的字体"],
   ["color", "主题配色", "自由调整主题强调色"],
@@ -80,44 +134,290 @@ const pluginInfo = [
   ["size", "字体大小", "让内容保持舒适的阅读密度"],
   ["css", "自定义 CSS", "为简历内容添加额外样式"],
 ] as const;
-type ModalName = "export" | "history" | "icons" | "check" | null;
+type ModalName =
+  | "export"
+  | "history"
+  | "icons"
+  | "check"
+  | "section"
+  | "css"
+  | "translate"
+  | null;
+const resumeFontOptions = [
+  { id: "sans", label: "清晰 · 无衬线" },
+  { id: "serif", label: "雅致 · 宋体" },
+  { id: "mono", label: "理性 · 等宽" },
+];
+const densityPresets = [
+  { name: "紧凑", fontSize: 11, lineHeight: 1.45, pagePadding: 36 },
+  { name: "标准", fontSize: 12, lineHeight: 1.65, pagePadding: 44 },
+  { name: "舒展", fontSize: 13, lineHeight: 1.85, pagePadding: 52 },
+] as const;
+const themeColors = [
+  "#ef4444",
+  "#f97316",
+  "#eab308",
+  "#22c55e",
+  "#06b6d4",
+  "#3b82f6",
+  "#8b5cf6",
+  "#ec4899",
+  "#f43f5e",
+] as const;
+
+function ThemeColorPicker({
+  value,
+  onChange,
+  compact = false,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  compact?: boolean;
+}) {
+  const color = useMemo(() => {
+    try {
+      return parseColor(value);
+    } catch {
+      return parseColor(defaultAppearance.color);
+    }
+  }, [value]);
+
+  function handleChange(next: Color) {
+    onChange(next.toString("hex").toLowerCase());
+  }
+
+  function shuffleColor() {
+    const hue = Math.floor(Math.random() * 360);
+    const saturation = 50 + Math.floor(Math.random() * 50);
+    const lightness = 40 + Math.floor(Math.random() * 30);
+    handleChange(parseColor(`hsl(${hue}, ${saturation}%, ${lightness}%)`));
+  }
+
+  return (
+    <ColorPicker value={color} onChange={handleChange}>
+      {compact ? (
+        <Tooltip delay={450} closeDelay={80}>
+          <Tooltip.Trigger<"button">
+            render={(triggerProps) => (
+              <ColorPicker.Trigger
+                {...(triggerProps as React.ComponentProps<
+                  typeof ColorPicker.Trigger
+                >)}
+                className="preview-theme-trigger"
+                aria-label="主题色快捷设置"
+              >
+                <span
+                  className="preview-theme-swatch"
+                  style={{ backgroundColor: value }}
+                  aria-hidden="true"
+                >
+                  <PaintBucket size={14} strokeWidth={2.2} />
+                </span>
+              </ColorPicker.Trigger>
+            )}
+          />
+          <Tooltip.Content className="studio-tooltip">主题色</Tooltip.Content>
+        </Tooltip>
+      ) : (
+        <ColorPicker.Trigger
+          className="studio-theme-trigger"
+          aria-label="编辑主题颜色"
+        >
+          <ColorSwatch size="md" />
+          <span>编辑主题颜色</span>
+          <ChevronDown size={13} />
+        </ColorPicker.Trigger>
+      )}
+      <ColorPicker.Popover
+        placement="bottom start"
+        className="studio-theme-popover"
+      >
+        <ColorSwatchPicker
+          aria-label="主题颜色预设"
+          className="studio-theme-presets"
+          size="xs"
+          variant="square"
+        >
+          {themeColors.map((preset) => (
+            <ColorSwatchPicker.Item
+              key={preset}
+              color={preset}
+              aria-label={`使用颜色 ${preset}`}
+            >
+              <ColorSwatchPicker.Swatch />
+            </ColorSwatchPicker.Item>
+          ))}
+        </ColorSwatchPicker>
+        <ColorArea
+          aria-label="主题颜色区域"
+          className="studio-theme-area"
+          colorSpace="hsb"
+          xChannel="saturation"
+          yChannel="brightness"
+        >
+          <ColorArea.Thumb />
+        </ColorArea>
+        <div className="studio-theme-controls">
+          <ColorSlider
+            aria-label="主题色相"
+            channel="hue"
+            className="studio-theme-slider"
+            colorSpace="hsb"
+          >
+            <ColorSlider.Track>
+              <ColorSlider.Thumb />
+            </ColorSlider.Track>
+          </ColorSlider>
+          <Button
+            isIconOnly
+            aria-label="随机生成主题色"
+            className="studio-theme-shuffle"
+            size="sm"
+            variant="tertiary"
+            onPress={shuffleColor}
+          >
+            <Shuffle size={16} />
+          </Button>
+        </div>
+        <ColorField aria-label="主题颜色值" className="studio-theme-field">
+          <ColorField.Group variant="secondary">
+            <ColorField.Prefix>
+              <ColorSwatch size="xs" />
+            </ColorField.Prefix>
+            <ColorField.Input />
+          </ColorField.Group>
+        </ColorField>
+      </ColorPicker.Popover>
+    </ColorPicker>
+  );
+}
+
 export function Editor({ id }: { id: string }) {
   const { library, ready, saveState } = useLibrary();
   const resume = library.resumes.find((r) => r.id === id);
   const notice = useNotice();
   const [mode, setMode] = useState<"source" | "visual">("source");
-  const [tab, setTab] = useState<"theme" | "style" | "plugins">("theme");
+  const [tab, setTab] = useState<"theme" | "style" | "plugins">("style");
   const [modal, setModal] = useState<ModalName>(null);
-  const [settings, setSettings] = useState(true);
+  const [settings, setSettings] = useState(false);
   const [mobile, setMobile] = useState<"edit" | "preview">("edit");
   const [format, setFormat] = useState<"pdf" | "png" | "md">("pdf");
   const [busy, setBusy] = useState(false);
+  const [focusMode, setFocusMode] = useState(false);
+  const [editorSplit, setEditorSplit] = useState(50);
+  const [panesReversed, setPanesReversed] = useState(false);
+  const [zoom, setZoom] = useState<number | null>(null);
   const [scale, setScale] = useState(0.65);
-  const [paperHeight, setPaperHeight] = useState(1123);
+  const [paperHeight, setPaperHeight] = useState(getPaperSize().height);
+  const [pageCount, setPageCount] = useState(1);
   const [fitScale, setFitScale] = useState(1);
   const [iconSearch, setIconSearch] = useState("");
-  const [showFile, setShowFile] = useState(false);
+  const [iconCategory, setIconCategory] = useState<"全部" | ResumeIconCategory>(
+    "全部",
+  );
+  const [cssDraft, setCssDraft] = useState("");
+  const [narrow, setNarrow] = useState(false);
+  const [pendingImport, setPendingImport] = useState<{
+    name: string;
+    text: string;
+  } | null>(null);
+  const [resetStyle, setResetStyle] = useState(false);
   const [snapshotId, setSnapshotId] = useState("");
   const [sourceHistory, setSourceHistory] = useState<string[]>([]);
   const [sourceFuture, setSourceFuture] = useState<string[]>([]);
   const [titleDraft, setTitleDraft] = useState<string | null>(null);
+  const [currentSection, setCurrentSection] = useState(0);
+  const [sectionTitle, setSectionTitle] = useState("");
   useEffect(() => {
-    if (window.matchMedia("(max-width: 850px)").matches) setSettings(false);
+    const media = window.matchMedia("(max-width: 1100px)");
+    setNarrow(media.matches);
+    const changed = () => {
+      setNarrow(media.matches);
+    };
+    media.addEventListener("change", changed);
+    return () => media.removeEventListener("change", changed);
   }, []);
   const paperZone = useRef<HTMLDivElement>(null);
+  const editorBody = useRef<HTMLDivElement>(null);
+  const resizeStart = useRef<{ x: number; split: number } | null>(null);
   const sourceRef = useRef<HTMLTextAreaElement>(null);
   const previewRef = useRef<HTMLDivElement>(null);
   const importRef = useRef<HTMLInputElement>(null);
-  const photoRef = useRef<HTMLInputElement>(null);
+  const [photoOpen, setPhotoOpen] = useState(false);
   const rich = useRef<TiptapEditor | null>(null);
+  useEffect(() => {
+    const savedSplit = Number(window.localStorage.getItem("moge-editor-split"));
+    if (Number.isFinite(savedSplit) && savedSplit >= 30 && savedSplit <= 70) {
+      setEditorSplit(savedSplit);
+    }
+    setPanesReversed(
+      window.localStorage.getItem("moge-editor-reversed") === "true",
+    );
+  }, []);
+  const togglePanesReversed = () => {
+    setPanesReversed((current) => {
+      const next = !current;
+      window.localStorage.setItem("moge-editor-reversed", String(next));
+      return next;
+    });
+  };
+  const updateEditorSplit = useCallback((value: number, persist = true) => {
+    const next = Math.min(70, Math.max(30, value));
+    setEditorSplit(next);
+    if (persist) window.localStorage.setItem("moge-editor-split", String(next));
+  }, []);
+  const startEditorResize = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    resizeStart.current = { x: event.clientX, split: editorSplit };
+    event.currentTarget.setPointerCapture(event.pointerId);
+    document.body.style.cursor = "col-resize";
+    document.body.style.userSelect = "none";
+  };
+  const moveEditorResize = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!resizeStart.current || !editorBody.current) return;
+    const width = editorBody.current.getBoundingClientRect().width;
+    if (!width) return;
+    const delta = ((event.clientX - resizeStart.current.x) / width) * 100;
+    updateEditorSplit(resizeStart.current.split + delta, false);
+  };
+  const endEditorResize = () => {
+    resizeStart.current = null;
+    window.localStorage.setItem("moge-editor-split", String(editorSplit));
+    document.body.style.cursor = "";
+    document.body.style.userSelect = "";
+  };
   const onRichReady = useCallback((editor: TiptapEditor | null) => {
     rich.current = editor;
   }, []);
   const appearance = resume?.appearance || defaultAppearance;
+  const paper = getPaperSize(appearance.paperSize);
+  const density = densityPresets.find(
+    (preset) =>
+      appearance.fontSize === preset.fontSize &&
+      Math.abs(appearance.lineHeight - preset.lineHeight) < 0.001 &&
+      appearance.pagePadding === preset.pagePadding,
+  );
   const markdown = resume?.markdown || "";
+  const outline = useMemo(() => getResumeSections(markdown), [markdown]);
+  const activeSection = Math.min(
+    currentSection,
+    Math.max(0, outline.length - 1),
+  );
   const issues = useMemo(() => checkMarkdown(markdown), [markdown]);
   const hints = useMemo(() => writingHints(markdown), [markdown]);
   const history = library.history[id] || [];
+  const iconCategories = ["全部", "联系", "经历", "社交", "成就"] as const;
+  const filteredResumeIcons = useMemo(
+    () =>
+      resumeIconDefinitions.filter(
+        ({ name, label, category }) =>
+          (iconCategory === "全部" || category === iconCategory) &&
+          `${name} ${label}`
+            .toLowerCase()
+            .includes(iconSearch.trim().toLowerCase()),
+      ),
+    [iconCategory, iconSearch],
+  );
   const selectedSnapshot = history.find((s) => s.id === snapshotId);
   const change = useCallback(
     (text: string) => {
@@ -148,8 +448,113 @@ export function Editor({ id }: { id: string }) {
     setSourceFuture((h) => h.slice(0, -1));
     change(last);
   }
+  function trackSourceSelection(area: HTMLTextAreaElement) {
+    const index = outline.findLastIndex(
+      (section) => section.start <= area.selectionStart,
+    );
+    setCurrentSection(Math.max(0, index));
+  }
+  function selectSection(
+    index: number,
+    text = markdown,
+    cursor?: number,
+    focus = true,
+  ) {
+    const section = getResumeSections(text)[index];
+    if (!section) return;
+    setCurrentSection(index);
+    if (mode === "visual" && rich.current) {
+      const editor = rich.current;
+      let ordinal = -1;
+      editor.state.doc.forEach((node, position) => {
+        if (node.type.name !== "heading" || node.attrs.level > 2) return;
+        ordinal++;
+        if (ordinal !== index) return;
+        const chain = editor.chain();
+        if (focus) chain.focus();
+        if (cursor !== undefined) {
+          const paragraphPosition = position + node.nodeSize;
+          chain
+            .insertContentAt(paragraphPosition, { type: "paragraph" })
+            .setTextSelection(paragraphPosition + 1)
+            .scrollIntoView()
+            .run();
+          return;
+        }
+        chain
+          .setTextSelection({
+            from: position + 1,
+            to: position + node.nodeSize - 1,
+          })
+          .scrollIntoView()
+          .run();
+      });
+      return;
+    }
+    const area = sourceRef.current;
+    if (!area) return;
+    if (focus) area.focus({ preventScroll: true });
+    area.setSelectionRange(
+      cursor ?? section.start,
+      cursor ?? section.headingEnd,
+    );
+    const line =
+      cursor === undefined
+        ? section.line
+        : text.slice(0, cursor).split("\n").length - 1;
+    const styles = getComputedStyle(area);
+    area.scrollTop =
+      line * parseFloat(styles.lineHeight) +
+      parseFloat(styles.paddingTop) -
+      area.clientHeight / 3;
+  }
+  function commitSectionChange(text: string) {
+    if (mode === "visual" && rich.current)
+      rich.current.commands.setContent(text, { contentType: "markdown" });
+    else sourceChange(text);
+  }
+  function moveSection(from: number, to: number) {
+    const result = moveResumeSection(markdown, from, to);
+    if (!result) return;
+    if (result.markdown.length > 150000) {
+      notice("简历内容最多 150,000 字符");
+      return;
+    }
+    saveVersion(id, "调整章节顺序前备份");
+    commitSectionChange(result.markdown);
+    requestAnimationFrame(() =>
+      selectSection(to, result.markdown, undefined, false),
+    );
+  }
+  function addSection(title: string) {
+    const result = addResumeSection(markdown, title, activeSection);
+    if (result.markdown.length > 150000) {
+      notice("简历内容最多 150,000 字符");
+      return;
+    }
+    saveVersion(id, "添加章节前备份");
+    commitSectionChange(result.markdown);
+    setModal(null);
+    const index = getResumeSections(result.markdown).findIndex(
+      (section) => section.start === result.start,
+    );
+    setCurrentSection(index);
+    // Wait for the dialog to return focus before placing the writing cursor.
+    setTimeout(() => selectSection(index, result.markdown, result.cursor), 0);
+  }
   function setAppearance(patch: Partial<Appearance>) {
     updateResume(id, { appearance: { ...appearance, ...patch } });
+  }
+  function setPluginEnabled(
+    plugin: (typeof pluginIds)[number],
+    enabled: boolean,
+  ) {
+    if (!resume) return;
+    updateResume(id, {
+      plugins: enabled
+        ? [...new Set([...resume.plugins, plugin])]
+        : resume.plugins.filter((item) => item !== plugin),
+    });
   }
   useEffect(() => {
     setFitScale(1);
@@ -159,6 +564,7 @@ export function Editor({ id }: { id: string }) {
     appearance.font,
     appearance.lineHeight,
     appearance.pagePadding,
+    appearance.paperSize,
     appearance.theme,
     appearance.fit,
     appearance.photo,
@@ -168,23 +574,28 @@ export function Editor({ id }: { id: string }) {
     const zone = paperZone.current;
     if (!zone) return;
     const resize = new ResizeObserver(() =>
-      setScale(Math.min(0.94, Math.max(0.2, (zone.clientWidth - 48) / 794))),
+      setScale(
+        zoom ??
+          Math.min(0.94, Math.max(0.2, (zone.clientWidth - 64) / paper.width)),
+      ),
     );
     resize.observe(zone);
     return () => resize.disconnect();
-  }, [ready, resume?.id, settings, mobile]);
+  }, [ready, resume?.id, settings, mobile, zoom, focusMode, paper.width]);
   useEffect(() => {
-    const paper = document.getElementById("editor-paper");
-    if (!paper) return;
+    const paperElement = document.getElementById("editor-paper");
+    if (!paperElement) return;
     const resize = new ResizeObserver(() => {
-      const height = paper.scrollHeight;
+      const height = paperElement.scrollHeight;
       setPaperHeight(height);
-      if (appearance.fit && height > 1124 && fitScale > 0.75)
-        setFitScale((s) => Math.max(0.75, s * (1085 / height)));
+      if (paperElement.offsetWidth)
+        setPageCount(Math.max(1, getPaperPages(paperElement).length));
+      if (appearance.fit && height > paper.height + 1 && fitScale > 0.75)
+        setFitScale((s) => Math.max(0.75, s * ((paper.height - 38) / height)));
     });
-    resize.observe(paper);
+    resize.observe(paperElement);
     return () => resize.disconnect();
-  }, [ready, resume?.id, appearance.fit, fitScale]);
+  }, [ready, resume?.id, appearance.fit, fitScale, paper.height]);
   useEffect(() => {
     if (!resume) return;
     const timer = setTimeout(() => saveVersion(id, "自动快照"), 15000);
@@ -194,8 +605,11 @@ export function Editor({ id }: { id: string }) {
     function shortcut(e: KeyboardEvent) {
       if ((e.metaKey || e.ctrlKey) && e.key === "s") {
         e.preventDefault();
-        saveVersion(id);
-        notice("已保存到本地并创建历史版本");
+        notice(
+          saveVersion(id)
+            ? "已保存到本地并创建历史版本"
+            : "保存失败，请下载备份保护修改",
+        );
       }
     }
     window.addEventListener("keydown", shortcut);
@@ -224,6 +638,27 @@ export function Editor({ id }: { id: string }) {
       area?.setSelectionRange(start + text.length, start + text.length);
     });
   }
+  function wrapSelection(before: string, after: string, fallback: string) {
+    const area = sourceRef.current;
+    if (!area) return;
+    const start = area.selectionStart,
+      end = area.selectionEnd;
+    const selected = markdown.slice(start, end) || fallback;
+    sourceChange(
+      markdown.slice(0, start) +
+        before +
+        selected +
+        after +
+        markdown.slice(end),
+    );
+    requestAnimationFrame(() => {
+      area.focus();
+      area.setSelectionRange(
+        start + before.length,
+        start + before.length + selected.length,
+      );
+    });
+  }
   async function doExport() {
     if (!resume) return;
     if (format === "md") {
@@ -245,7 +680,7 @@ export function Editor({ id }: { id: string }) {
       setBusy(false);
     }
   }
-  if (!ready) return <div className="loading-page">正在打开你的简历…</div>;
+  if (!ready) return <BrandLoading label="正在打开你的简历…" />;
   if (!resume)
     return (
       <div className="not-found">
@@ -258,8 +693,364 @@ export function Editor({ id }: { id: string }) {
         </Link>
       </div>
     );
+  const settingsContent = (
+    <div className="studio-settings">
+      <StudioSegments
+        label="简历设置"
+        value={tab}
+        onChange={setTab}
+        className="settings-tabs"
+        options={[
+          { id: "theme", label: "模板", icon: <Palette size={16} /> },
+          { id: "style", label: "排版", icon: <SlidersHorizontal size={16} /> },
+          { id: "plugins", label: "偏好", icon: <Puzzle size={16} /> },
+        ]}
+      />
+      <div className="settings-scroll" key={tab}>
+        {tab === "theme" ? (
+          <>
+            <div className="settings-section-title">
+              <h3>选择模板</h3>
+            </div>
+            <div className="theme-options">
+              {themes.map((t) => (
+                <Button
+                  variant="ghost"
+                  key={t.id}
+                  aria-label={t.name}
+                  aria-pressed={appearance.theme === t.id}
+                  className={`theme-option ${appearance.theme === t.id ? "active" : ""}`}
+                  onPress={() =>
+                    setAppearance({
+                      theme: t.id,
+                      layout: t.style,
+                      color: t.color,
+                      font: t.style === "serif" ? "serif" : appearance.font,
+                    })
+                  }
+                >
+                  <div
+                    className={`theme-mini theme-mini-${t.style}`}
+                    style={{ "--mini-color": t.color } as React.CSSProperties}
+                    aria-hidden="true"
+                  >
+                    <b />
+                    <i />
+                    <i />
+                    <strong />
+                    <i />
+                    <i />
+                  </div>
+                  <div className="studio-template-copy">
+                    <span>{t.name}</span>
+                    <small className="theme-description">{t.subtitle}</small>
+                  </div>
+                  {appearance.theme === t.id && (
+                    <span className="theme-check">
+                      <Check size={11} />
+                    </span>
+                  )}
+                </Button>
+              ))}
+            </div>
+          </>
+        ) : tab === "style" ? (
+          <>
+            <section className="studio-settings-group" aria-label="快速排版">
+              <fieldset className="studio-density studio-setting-field">
+                <legend>
+                  排版密度
+                  {!density && <small>自定义</small>}
+                </legend>
+                <div>
+                  {densityPresets.map(({ name, ...preset }) => (
+                    <Button
+                      variant="outline"
+                      key={name}
+                      aria-pressed={density?.name === name}
+                      onPress={() => {
+                        if (density?.name === name) return;
+                        saveVersion(id, "调整密度前备份");
+                        setAppearance(preset);
+                      }}
+                    >
+                      <AlignLeft size={16} />
+                      <span>{name}</span>
+                    </Button>
+                  ))}
+                </div>
+              </fieldset>
+            </section>
+
+            <section
+              className="studio-settings-group studio-paper-settings"
+              aria-label="纸张设置"
+            >
+              <div className="settings-section-title">
+                <h3>纸张</h3>
+              </div>
+              <StudioSelect
+                label="纸张大小"
+                showLabel
+                value={paper.id}
+                options={paperSizes.map((size) => ({
+                  id: size.id,
+                  label: `${size.label} · ${size.widthMm} × ${size.heightMm} mm`,
+                }))}
+                onChange={(paperSize) => {
+                  setZoom(null);
+                  setAppearance({
+                    paperSize: paperSize as Appearance["paperSize"],
+                  });
+                }}
+              />
+              <RadioGroup
+                className="studio-paper-colors"
+                value={appearance.paperColor.toLowerCase()}
+                onChange={(paperColor) => setAppearance({ paperColor })}
+              >
+                <Label>纸张底色</Label>
+                <div>
+                  {paperColors.map(({ label, value }) => (
+                    <Radio
+                      key={value}
+                      value={value}
+                      aria-label={label}
+                      className="studio-paper-color"
+                    >
+                      <Radio.Content>
+                        <i style={{ backgroundColor: value }}>
+                          {appearance.paperColor.toLowerCase() === value && (
+                            <Check size={13} />
+                          )}
+                        </i>
+                        <small>{label}</small>
+                      </Radio.Content>
+                    </Radio>
+                  ))}
+                </div>
+                <p>预览与导出会保留所选底色。</p>
+              </RadioGroup>
+            </section>
+
+            <section className="studio-settings-group" aria-label="文字设置">
+              <div className="settings-section-title">
+                <h3>文字与间距</h3>
+              </div>
+              <StudioSelect
+                label="简历字体"
+                showLabel
+                value={appearance.font}
+                options={resumeFontOptions}
+                onChange={(font) =>
+                  setAppearance({ font: font as Appearance["font"] })
+                }
+              />
+
+              <SettingSlider
+                label="正文大小"
+                value={appearance.fontSize}
+                min={9}
+                max={18}
+                step={0.5}
+                unit=" px"
+                onChange={(fontSize) => setAppearance({ fontSize })}
+              />
+
+              <SettingSlider
+                label="行间距"
+                value={appearance.lineHeight}
+                min={1.2}
+                max={2.4}
+                step={0.05}
+                onChange={(lineHeight) => setAppearance({ lineHeight })}
+              />
+              <SettingSlider
+                label="页面留白"
+                value={appearance.pagePadding}
+                min={24}
+                max={70}
+                step={2}
+                unit=" px"
+                onChange={(pagePadding) => setAppearance({ pagePadding })}
+              />
+            </section>
+
+            <section className="studio-settings-group" aria-label="主题配色">
+              <div className="settings-section-title">
+                <h3>主题配色</h3>
+              </div>
+              <div className="studio-setting-field">
+                <label>
+                  主题颜色<span>{appearance.color.toUpperCase()}</span>
+                </label>
+                <ThemeColorPicker
+                  value={appearance.color}
+                  onChange={(color) => setAppearance({ color })}
+                />
+                <small>用于标题、分隔线与重点信息。</small>
+              </div>
+            </section>
+
+            <section
+              className="studio-settings-group"
+              aria-label="照片与高级样式"
+            >
+              <div className="studio-setting-field">
+                <label>
+                  证件照 <small>PNG / JPG / WebP · ≤ 1 MB</small>
+                </label>
+                {appearance.photo ? (
+                  <div className="photo-preview">
+                    <img src={appearance.photo} alt="当前证件照" />
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onPress={() => setPhotoOpen(true)}
+                    >
+                      更换 / 裁剪
+                    </Button>
+                    {appearance.photoPosition && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onPress={() => setAppearance({ photoPosition: null })}
+                      >
+                        位置复原
+                      </Button>
+                    )}
+                    <Button
+                      variant="ghost"
+                      isIconOnly
+                      aria-label="移除证件照"
+                      onPress={() =>
+                        setAppearance({
+                          photo: "",
+                          photoPosition: null,
+                          photoScale: 1,
+                          photoScaleY: null,
+                        })
+                      }
+                    >
+                      <Trash2 size={15} />
+                    </Button>
+                  </div>
+                ) : (
+                  <Button
+                    variant="outline"
+                    className="upload-photo"
+                    onPress={() => setPhotoOpen(true)}
+                  >
+                    <IdCard size={23} />
+                    <span>添加你的照片</span>
+                    <small>只保存在本地</small>
+                  </Button>
+                )}
+              </div>
+
+              {resume.plugins.includes("css") && (
+                <TextField
+                  className="studio-setting-field"
+                  value={appearance.css}
+                  onChange={(css) => setAppearance({ css })}
+                >
+                  <Label>自定义 CSS</Label>
+                  <TextArea
+                    aria-label="自定义 CSS"
+                    rows={7}
+                    maxLength={5000}
+                    placeholder={"h2 { letter-spacing: 2px; }"}
+                  />
+                  <small>仅支持普通选择器和声明，自动限定在简历内容内。</small>
+                </TextField>
+              )}
+            </section>
+          </>
+        ) : (
+          <>
+            <div className="settings-section-title">
+              <h3>适合你的工作方式</h3>
+              <p>写作辅助与高级样式，按需开启。</p>
+            </div>
+            {pluginInfo
+              .filter(([value]) =>
+                ["check", "fit", "sync", "css"].includes(value),
+              )
+              .map(([value, name, description]) => (
+                <Switch
+                  className="studio-plugin"
+                  key={value}
+                  aria-label={name}
+                  isSelected={resume.plugins.includes(value)}
+                  onChange={(enabled) =>
+                    updateResume(id, {
+                      plugins: enabled
+                        ? [...resume.plugins, value]
+                        : resume.plugins.filter((p) => p !== value),
+                    })
+                  }
+                >
+                  <Switch.Content>
+                    <div>
+                      <Label>{name}</Label>
+                      <p>{description}</p>
+                    </div>
+                    <Switch.Control>
+                      <Switch.Thumb />
+                    </Switch.Control>
+                  </Switch.Content>
+                </Switch>
+              ))}
+            <p className="settings-footnote">
+              这里的纠错使用本地规则，不发送内容。需要 AI
+              诊断、润色或翻译，可前往云端简历。
+            </p>
+          </>
+        )}
+      </div>
+    </div>
+  );
+  const insertIconTool = (
+    <ToolButton
+      label="插入图标"
+      onPress={() => {
+        setIconSearch("");
+        setIconCategory("全部");
+        setModal("icons");
+      }}
+    >
+      <Shapes size={15} />
+    </ToolButton>
+  );
+  const modeControl = (
+    <StudioSegments
+      label="编辑模式"
+      value={mode}
+      onChange={switchMode}
+      className="editor-mode-tabs"
+      options={[
+        {
+          id: "source",
+          label: "Markdown",
+          icon: <Code2 size={14} />,
+          iconOnly: narrow,
+        },
+        {
+          id: "visual",
+          label: "可视化",
+          icon: <Type size={14} />,
+          iconOnly: narrow,
+        },
+      ]}
+    />
+  );
   return (
-    <div className={`editor-page ${settings ? "" : "settings-hidden"}`}>
+    <div
+      className={`editor-page settings-hidden ${focusMode ? "editor-focused" : ""}`}
+    >
+      <style media="print">
+        {`@page { size: ${paper.widthMm}mm ${paper.heightMm}mm; margin: 0; background: ${appearance.paperColor}; }`}
+      </style>
       <header className="editor-header">
         <Link href="/resumes" className="editor-back" aria-label="返回我的简历">
           <ArrowLeft size={19} />
@@ -275,13 +1066,22 @@ export function Editor({ id }: { id: string }) {
             onBlur={() => {
               const title = titleDraft?.trim();
               if (title) updateResume(id, { title });
+              else if (titleDraft !== null)
+                notice("名称不能为空，已保留原名称");
               setTitleDraft(null);
             }}
             onKeyDown={(e) => {
               if (e.key === "Enter") e.currentTarget.blur();
+              if (e.key === "Escape") {
+                setTitleDraft(null);
+                e.currentTarget.blur();
+              }
             }}
           />
-          <span className={saveState === "error" ? "danger-text" : ""}>
+          <span
+            role="status"
+            className={saveState === "error" ? "danger-text" : ""}
+          >
             {saveState === "error" ? (
               <AlertCircle size={11} />
             ) : (
@@ -294,7 +1094,57 @@ export function Editor({ id }: { id: string }) {
                 : "已保存到本地"}
           </span>
         </div>
+        <div className="editor-header-tools">
+          <Dropdown>
+            <Button size="sm" variant="ghost" aria-label="文件">
+              <FileText size={15} />
+              <span>文件</span> <ChevronDown size={12} />
+            </Button>
+            <Dropdown.Popover className="studio-popover">
+              <Dropdown.Menu
+                aria-label="文件操作"
+                onAction={(key) => {
+                  if (key === "import") importRef.current?.click();
+                  if (key === "export")
+                    downloadFile(markdown, fileName(resume.title) + ".md");
+                  if (key === "backup") exportBackup();
+                }}
+              >
+                <Dropdown.Item id="import" textValue="导入 Markdown">
+                  <Upload size={15} />
+                  <Label>导入 Markdown</Label>
+                </Dropdown.Item>
+                <Dropdown.Item id="export" textValue="导出 Markdown">
+                  <Download size={15} />
+                  <Label>导出 Markdown</Label>
+                </Dropdown.Item>
+                <Dropdown.Item id="backup" textValue="下载完整备份">
+                  <ShieldCheck size={15} />
+                  <Label>下载完整备份</Label>
+                </Dropdown.Item>
+              </Dropdown.Menu>
+            </Dropdown.Popover>
+          </Dropdown>
+          {focusMode && (
+            <Button
+              aria-label="返回双栏"
+              size="sm"
+              variant="ghost"
+              onPress={() => {
+                setFocusMode(false);
+                setMobile("preview");
+              }}
+            >
+              <Focus size={15} />
+              <span>返回双栏</span>
+            </Button>
+          )}
+          <Link href="/help" target="_blank" className="editor-help-link">
+            Markdown 指南 <ArrowUpRight size={12} />
+          </Link>
+        </div>
         <div className="editor-header-actions">
+          <ResumeShare resume={resume} />
           <Button
             aria-label="历史版本"
             variant="ghost"
@@ -319,149 +1169,107 @@ export function Editor({ id }: { id: string }) {
           </Button>
           <Button
             aria-label="导出简历"
-            className="primary-btn"
+            className="primary-btn studio-export-button"
             onPress={() => setModal("export")}
           >
             <Download size={16} />
             <span>导出简历</span>
+            <ArrowUpRight size={15} />
           </Button>
         </div>
       </header>
-      <div className="editor-subbar">
-        <div className="editor-left-tools">
-          <div className="file-menu-wrap">
-            <button onClick={() => setShowFile(!showFile)}>
-              文件 <ChevronDown size={12} />
-            </button>
-            {showFile && (
-              <>
-                <button
-                  className="menu-dismiss"
-                  aria-label="关闭文件菜单"
-                  onClick={() => setShowFile(false)}
-                />
-                <div className="file-menu">
-                  <button
-                    onClick={() => {
-                      importRef.current?.click();
-                      setShowFile(false);
-                    }}
-                  >
-                    <Upload size={14} /> 导入 Markdown
-                  </button>
-                  <button
-                    onClick={() => {
-                      downloadFile(markdown, `${fileName(resume.title)}.md`);
-                      setShowFile(false);
-                    }}
-                  >
-                    <Download size={14} /> 导出 Markdown
-                  </button>
-                  <button
-                    onClick={() => {
-                      exportBackup();
-                      setShowFile(false);
-                    }}
-                  >
-                    <ShieldCheck size={14} /> 下载完整备份
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
-          <button onClick={() => setModal("icons")}>
-            <Plus size={14} /> 插入图标
-          </button>
-          <Link href="/help" target="_blank">
-            Markdown 指南 <ArrowUpRight size={12} />
-          </Link>
-        </div>
-        <div className="editor-subbar-right">
-          <span>
-            <span className="status-dot" /> 所有更改自动保存
-          </span>
-          <button
-            aria-label={settings ? "收起设置" : "展开设置"}
-            onClick={() => setSettings(!settings)}
+      <div className="mobile-editor-switch">
+        <StudioSegments
+          label="编辑与预览"
+          value={mobile}
+          onChange={(view) => {
+            setMobile(view);
+            if (view === "preview") setFocusMode(false);
+          }}
+          options={[
+            { id: "edit", label: "编辑", icon: <Code2 size={14} /> },
+            { id: "preview", label: "预览", icon: <Eye size={14} /> },
+          ]}
+        />
+        {mobile === "edit" && (
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-label="展开排版设置"
+            onPress={() => setSettings(true)}
           >
-            {settings ? (
-              <PanelRightClose size={17} />
-            ) : (
-              <PanelRightOpen size={17} />
-            )}
-          </button>
-        </div>
+            <SlidersHorizontal size={14} /> 样式
+          </Button>
+        )}
       </div>
-      <div className="mobile-editor-switch segmented">
-        <button
-          className={mobile === "edit" ? "active" : ""}
-          onClick={() => setMobile("edit")}
-        >
-          <Code2 size={14} /> 编辑
-        </button>
-        <button
-          className={mobile === "preview" ? "active" : ""}
-          onClick={() => setMobile("preview")}
-        >
-          <Eye size={14} /> 预览
-        </button>
-        <button onClick={() => setSettings(!settings)}>
-          <SlidersHorizontal size={14} /> 样式
-        </button>
-      </div>
-      <div className={`editor-body mobile-${mobile}`}>
+      <div
+        ref={editorBody}
+        className={`editor-body mobile-${mobile} ${panesReversed ? "is-reversed" : ""}`}
+        style={{ "--editor-split": `${editorSplit}%` } as React.CSSProperties}
+      >
         <section className="content-editor">
-          <div className="editor-pane-heading">
-            <div className="editor-mode-tabs">
-              <button
-                className={mode === "source" ? "active" : ""}
-                onClick={() => switchMode("source")}
-              >
-                <Code2 size={15} /> Markdown
-              </button>
-              <button
-                className={mode === "visual" ? "active" : ""}
-                onClick={() => switchMode("visual")}
-              >
-                <Type size={15} /> 可视化
-              </button>
-            </div>
-            <span className="pane-label">自由书写</span>
-          </div>
+          <EditorSections
+            sections={outline}
+            current={activeSection}
+            onSelect={selectSection}
+            onMove={moveSection}
+            onAdd={() => {
+              setSectionTitle("");
+              setModal("section");
+            }}
+          />
           {mode === "source" ? (
             <>
               <div className="source-toolbar">
-                <button
-                  aria-label="撤销源码修改"
-                  disabled={!sourceHistory.length}
-                  onClick={undoSource}
-                >
-                  <Undo2 size={15} />
-                </button>
-                <button
-                  aria-label="重做源码修改"
-                  disabled={!sourceFuture.length}
-                  onClick={redoSource}
-                >
-                  <RefreshCw size={14} />
-                </button>
-                <span />
-                <button onClick={() => insertText("\n## 新的章节\n")}>
-                  H2
-                </button>
-                <button onClick={() => insertText("**重点内容**")}>B</button>
-                <button onClick={() => insertText("\n- 列表内容\n")}>≡</button>
-                <button
-                  onClick={() =>
-                    insertText(
-                      "\n::: left\n左侧内容\n:::\n::: right\n右侧内容\n:::\n",
-                    )
-                  }
-                  title="插入左右布局"
-                >
-                  <Columns2 size={15} />
-                </button>
-                <small>Markdown</small>
+                <div className="source-toolbar-tools">
+                  <ToolButton
+                    label="撤销源码修改"
+                    shortcut="⌘/Ctrl Z"
+                    disabled={!sourceHistory.length}
+                    onPress={undoSource}
+                  >
+                    <Undo2 size={15} />
+                  </ToolButton>
+                  <ToolButton
+                    label="重做源码修改"
+                    shortcut="⌘/Ctrl ⇧ Z"
+                    disabled={!sourceFuture.length}
+                    onPress={redoSource}
+                  >
+                    <RefreshCw size={15} />
+                  </ToolButton>
+                  <span className="toolbar-divider" />
+                  <ToolButton
+                    label="插入二级标题"
+                    onPress={() => wrapSelection("\n## ", "\n", "新的章节")}
+                  >
+                    H2
+                  </ToolButton>
+                  <ToolButton
+                    label="加粗选中文本"
+                    onPress={() => wrapSelection("**", "**", "重点内容")}
+                  >
+                    <b>B</b>
+                  </ToolButton>
+                  <ToolButton
+                    label="插入列表"
+                    onPress={() => wrapSelection("\n- ", "\n", "列表内容")}
+                  >
+                    ≡
+                  </ToolButton>
+                  <ToolButton
+                    label="插入左右布局"
+                    onPress={() =>
+                      insertText(
+                        "\n::: left\n左侧内容\n:::\n::: right\n右侧内容\n:::\n",
+                      )
+                    }
+                  >
+                    <Columns2 size={15} />
+                  </ToolButton>
+                  {insertIconTool}
+                </div>
+                {modeControl}
               </div>
               <div className="source-scroll">
                 <div className="line-numbers" aria-hidden="true">
@@ -476,6 +1284,7 @@ export function Editor({ id }: { id: string }) {
                   spellCheck={false}
                   value={markdown}
                   onChange={(e) => sourceChange(e.target.value)}
+                  onSelect={(e) => trackSourceSelection(e.currentTarget)}
                   onScroll={(e) => {
                     const area = e.currentTarget;
                     const gutter = area.previousElementSibling;
@@ -520,6 +1329,9 @@ export function Editor({ id }: { id: string }) {
                 markdown={markdown}
                 onChange={change}
                 onReady={onRichReady}
+                onActiveSectionChange={setCurrentSection}
+                toolbarTools={insertIconTool}
+                toolbarEnd={modeControl}
               />
             </div>
           )}
@@ -528,62 +1340,428 @@ export function Editor({ id }: { id: string }) {
               {markdown.length.toLocaleString()} 字符 ·{" "}
               {markdown.split("\n").length} 行
             </span>
-            <span>Markdown × 简历</span>
+            <span>
+              {mode === "source" ? "⌘ / Ctrl S 保存版本" : "所见即所得"}
+            </span>
           </div>
         </section>
+        <div
+          className="editor-resize-handle"
+          role="separator"
+          aria-label="调整编辑区和预览区宽度"
+          aria-orientation="vertical"
+          aria-valuemin={30}
+          aria-valuemax={70}
+          aria-valuenow={Math.round(editorSplit)}
+          aria-valuetext={`编辑区 ${Math.round(editorSplit)}%，预览区 ${100 - Math.round(editorSplit)}%`}
+          tabIndex={0}
+          onPointerDown={startEditorResize}
+          onPointerMove={moveEditorResize}
+          onPointerUp={endEditorResize}
+          onPointerCancel={endEditorResize}
+          onLostPointerCapture={endEditorResize}
+          onKeyDown={(event) => {
+            if (event.key === "ArrowLeft") {
+              event.preventDefault();
+              updateEditorSplit(editorSplit - (event.shiftKey ? 5 : 1));
+            } else if (event.key === "ArrowRight") {
+              event.preventDefault();
+              updateEditorSplit(editorSplit + (event.shiftKey ? 5 : 1));
+            } else if (event.key === "Home") {
+              event.preventDefault();
+              updateEditorSplit(30);
+            } else if (event.key === "End") {
+              event.preventDefault();
+              updateEditorSplit(70);
+            }
+          }}
+        />
         <section className="preview-panel" ref={paperZone}>
-          <div className="editor-pane-heading">
-            <b>
-              <Eye size={15} /> 实时预览
-            </b>
-            <div>
-              <span className="page-size-label">
-                A4 · {Math.max(1, Math.ceil(paperHeight / 1123))} 页
-                {appearance.fit && fitScale < 1 ? " · 已压缩排版" : ""}
-              </span>
-              <button
-                title="浏览器打印 / 可选中文字的 PDF"
-                onClick={() => window.print()}
-              >
-                <Printer size={15} />
-              </button>
-            </div>
-          </div>
           <div className="preview-tools">
-            {resume.plugins.includes("check") && (
-              <button
-                className={issues.length ? "has-issues" : ""}
-                onClick={() => setModal("check")}
+            <Tooltip delay={450} closeDelay={80}>
+              <Button
+                aria-label={panesReversed ? "预览移到右侧" : "预览移到左侧"}
+                variant="ghost"
+                size="sm"
+                isIconOnly
+                className="editor-pane-swap"
+                onPress={togglePanesReversed}
               >
-                <ScanLine size={14} /> 规则纠错
-                {issues.length > 0 && <span>{issues.length}</span>}
-              </button>
+                <ArrowLeftRight size={15} />
+              </Button>
+              <Tooltip.Content className="studio-tooltip">
+                {panesReversed ? "预览移到右侧" : "预览移到左侧"}
+              </Tooltip.Content>
+            </Tooltip>
+            {resume.plugins.includes("check") && (
+              <Button
+                aria-label="规则纠错"
+                variant="ghost"
+                size="sm"
+                className={`preview-check ${issues.length ? "has-issues" : ""}`}
+                onPress={() => setModal("check")}
+              >
+                <ScanLine size={14} />
+                <span className="preview-check-label">规则纠错</span>
+                {issues.length > 0 && (
+                  <span className="preview-issue-count">{issues.length}</span>
+                )}
+              </Button>
             )}
             {resume.plugins.includes("fit") && (
-              <label className="fit-toggle">
-                <input
-                  type="checkbox"
-                  checked={appearance.fit}
-                  onChange={(e) => setAppearance({ fit: e.target.checked })}
-                />
-                <Sparkles size={13} /> 智能一页
-              </label>
+              <Switch
+                className="studio-fit"
+                aria-label="智能一页"
+                isSelected={appearance.fit}
+                onChange={(fit) => setAppearance({ fit })}
+              >
+                <Switch.Content>
+                  <Switch.Control>
+                    <Switch.Thumb />
+                  </Switch.Control>
+                  <Label>
+                    <span className="preview-fit-prefix">智能</span>一页
+                  </Label>
+                </Switch.Content>
+              </Switch>
             )}
-            <span className="zoom-label">{Math.round(scale * 100)}%</span>
+            <Switch
+              className="studio-fit preview-sync"
+              aria-label="滚动跟随"
+              isSelected={resume.plugins.includes("sync")}
+              onChange={(enabled) => setPluginEnabled("sync", enabled)}
+            >
+              <Switch.Content>
+                <Switch.Control>
+                  <Switch.Thumb />
+                </Switch.Control>
+                <Label>
+                  <span className="preview-sync-label">滚动跟随</span>
+                </Label>
+              </Switch.Content>
+            </Switch>
+            <Tooltip delay={450} closeDelay={80}>
+              <Tooltip.Trigger<"button">
+                render={(triggerProps) => (
+                  <Button
+                    {...(triggerProps as React.ComponentProps<typeof Button>)}
+                    aria-label={appearance.photo ? "更换证件照" : "上传证件照"}
+                    variant="ghost"
+                    size="sm"
+                    isIconOnly
+                    className="preview-photo-trigger"
+                    onPress={() => setPhotoOpen(true)}
+                  >
+                    <IdCard size={14} />
+                  </Button>
+                )}
+              />
+              <Tooltip.Content className="studio-tooltip">
+                {appearance.photo ? "更换证件照" : "上传证件照"}
+              </Tooltip.Content>
+            </Tooltip>
+            <ThemeColorPicker
+              compact
+              value={appearance.color}
+              onChange={(color) => setAppearance({ color })}
+            />
+            {[
+              {
+                label: "翻译简历",
+                Icon: Languages,
+                onPress: () => setModal("translate"),
+              },
+              {
+                label: "设置 CSS",
+                Icon: SquareCode,
+                onPress: () => {
+                  setCssDraft(appearance.css);
+                  setModal("css");
+                },
+              },
+            ].map(({ label, Icon, onPress }) => (
+              <Tooltip key={label} delay={450} closeDelay={80}>
+                <Button
+                  aria-label={label}
+                  variant="ghost"
+                  size="sm"
+                  isIconOnly
+                  className="preview-action-trigger"
+                  onPress={onPress}
+                >
+                  <Icon size={16} />
+                </Button>
+                <Tooltip.Content className="studio-tooltip">
+                  {label}
+                </Tooltip.Content>
+              </Tooltip>
+            ))}
+            <Popover>
+              <Tooltip delay={450} closeDelay={80}>
+                <Button
+                  aria-label="设置字体"
+                  variant="ghost"
+                  size="sm"
+                  isIconOnly
+                  className="preview-action-trigger"
+                >
+                  <CaseSensitive size={16} />
+                </Button>
+                <Tooltip.Content className="studio-tooltip">
+                  设置字体
+                </Tooltip.Content>
+              </Tooltip>
+              <Popover.Content
+                placement="bottom end"
+                className="preview-font-popover"
+              >
+                <Popover.Dialog
+                  aria-label="设置字体"
+                  className="preview-font-settings"
+                >
+                  <StudioSelect
+                    label="简历字体"
+                    showLabel
+                    value={appearance.font}
+                    options={resumeFontOptions}
+                    onChange={(font) =>
+                      setAppearance({ font: font as Appearance["font"] })
+                    }
+                  />
+                  <SettingSlider
+                    label="正文大小"
+                    value={appearance.fontSize}
+                    min={9}
+                    max={18}
+                    step={0.5}
+                    unit=" px"
+                    onChange={(fontSize) => setAppearance({ fontSize })}
+                  />
+                  <SettingSlider
+                    label="行间距"
+                    value={appearance.lineHeight}
+                    min={1.2}
+                    max={2.4}
+                    step={0.05}
+                    onChange={(lineHeight) => setAppearance({ lineHeight })}
+                  />
+                  <SettingSlider
+                    label="页面留白"
+                    value={appearance.pagePadding}
+                    min={24}
+                    max={70}
+                    step={2}
+                    unit=" px"
+                    onChange={(pagePadding) => setAppearance({ pagePadding })}
+                  />
+                </Popover.Dialog>
+              </Popover.Content>
+            </Popover>
+            {[
+              {
+                label: "专注写作",
+                Icon: Focus,
+                onPress: () => {
+                  setFocusMode(true);
+                  setMobile("edit");
+                },
+              },
+            ].map(({ label, Icon, onPress }) => (
+              <Tooltip key={label} delay={450} closeDelay={80}>
+                <Button
+                  aria-label={label}
+                  variant="ghost"
+                  size="sm"
+                  isIconOnly
+                  className="preview-action-trigger"
+                  onPress={onPress}
+                >
+                  <Icon size={16} />
+                </Button>
+                <Tooltip.Content className="studio-tooltip">
+                  {label}
+                </Tooltip.Content>
+              </Tooltip>
+            ))}
+            <Dropdown>
+              <Button
+                aria-label="预览快捷设置"
+                variant="ghost"
+                size="sm"
+                className="preview-quick-trigger"
+              >
+                <SlidersHorizontal size={14} />
+                <span>快捷排版</span>
+                <ChevronDown size={11} />
+              </Button>
+              <Dropdown.Popover
+                placement="bottom start"
+                className="studio-popover preview-quick-menu"
+              >
+                <Dropdown.Menu aria-label="预览快捷设置">
+                  <Dropdown.Section
+                    selectionMode="single"
+                    disallowEmptySelection
+                    selectedKeys={[`paper-${paper.id}`]}
+                    onSelectionChange={(keys) => {
+                      if (keys === "all") return;
+                      const size = paperSizes.find((size) =>
+                        keys.has(`paper-${size.id}`),
+                      );
+                      if (!size || size.id === paper.id) return;
+                      setZoom(null);
+                      setAppearance({ paperSize: size.id });
+                    }}
+                  >
+                    <Header>纸张大小</Header>
+                    {paperSizes.map((size) => (
+                      <Dropdown.Item
+                        key={size.id}
+                        id={`paper-${size.id}`}
+                        textValue={size.label}
+                      >
+                        <Label>{size.label}</Label>
+                        <span className="preview-quick-detail">
+                          {size.widthMm} × {size.heightMm} mm
+                        </span>
+                        <Dropdown.ItemIndicator />
+                      </Dropdown.Item>
+                    ))}
+                  </Dropdown.Section>
+                  <Separator />
+                  <Dropdown.Section
+                    selectionMode="single"
+                    disallowEmptySelection
+                    selectedKeys={[appearance.paperColor.toLowerCase()]}
+                    onSelectionChange={(keys) => {
+                      if (keys === "all") return;
+                      const color = paperColors.find(({ value }) =>
+                        keys.has(value),
+                      );
+                      if (color) setAppearance({ paperColor: color.value });
+                    }}
+                  >
+                    <Header>纸张底色</Header>
+                    {paperColors.map(({ label, value }) => (
+                      <Dropdown.Item key={value} id={value} textValue={label}>
+                        <i
+                          className="preview-quick-swatch"
+                          style={{ backgroundColor: value }}
+                          aria-hidden="true"
+                        />
+                        <Label>{label}</Label>
+                        <Dropdown.ItemIndicator />
+                      </Dropdown.Item>
+                    ))}
+                  </Dropdown.Section>
+                  <Separator />
+                  <Dropdown.Section
+                    selectionMode="single"
+                    disallowEmptySelection
+                    selectedKeys={density ? [density.name] : []}
+                    onSelectionChange={(keys) => {
+                      if (keys === "all") return;
+                      const preset = densityPresets.find(({ name }) =>
+                        keys.has(name),
+                      );
+                      if (!preset || preset.name === density?.name) return;
+                      const { name, ...appearance } = preset;
+                      saveVersion(id, "调整密度前备份");
+                      setAppearance(appearance);
+                    }}
+                  >
+                    <Header>排版密度{!density && " · 自定义"}</Header>
+                    {densityPresets.map(({ name }) => (
+                      <Dropdown.Item key={name} id={name} textValue={name}>
+                        <Label>{name}</Label>
+                        <Dropdown.ItemIndicator />
+                      </Dropdown.Item>
+                    ))}
+                  </Dropdown.Section>
+                  <Separator />
+                  <Dropdown.Item
+                    id="all-settings"
+                    textValue="更多排版设置"
+                    onAction={() => {
+                      setTab("style");
+                      setSettings(true);
+                    }}
+                  >
+                    <SlidersHorizontal size={14} />
+                    <Label>更多排版设置</Label>
+                    <ArrowUpRight size={13} />
+                  </Dropdown.Item>
+                </Dropdown.Menu>
+              </Dropdown.Popover>
+            </Dropdown>
+            <div className="preview-zoom" aria-label="预览缩放">
+              <ToolButton
+                label="缩小预览"
+                disabled={scale <= 0.3}
+                onPress={() => setZoom(Math.max(0.3, scale - 0.1))}
+              >
+                <Minus size={14} />
+              </ToolButton>
+              <button
+                type="button"
+                className="zoom-label zoom-reset"
+                aria-label="按 100% 显示"
+                title="点击按 100% 显示"
+                aria-pressed={zoom === 1}
+                onClick={() => setZoom(1)}
+              >
+                {Math.round(scale * 100)}%
+              </button>
+              <ToolButton
+                label="放大预览"
+                disabled={scale >= 1.5}
+                onPress={() => setZoom(Math.min(1.5, scale + 0.1))}
+              >
+                <Plus size={14} />
+              </ToolButton>
+              <button
+                className="zoom-fit"
+                aria-label="适应宽度"
+                title="适应宽度"
+                aria-pressed={zoom === null}
+                onClick={() => setZoom(null)}
+              >
+                <Maximize2 size={14} />
+                <span className="zoom-fit-label">适应宽度</span>
+              </button>
+              <ToolButton
+                label="展开排版设置"
+                className="preview-settings-trigger"
+                onPress={() => setSettings(true)}
+              >
+                <SlidersHorizontal size={15} />
+              </ToolButton>
+            </div>
           </div>
           <div className="paper-scroll" ref={previewRef}>
-            {appearance.fit && paperHeight > 1124 && fitScale <= 0.75 && (
-              <div className="fit-message">
-                内容较多，已保留最小可读字号。导出时将自动分页。
-              </div>
-            )}
+            {appearance.fit &&
+              paperHeight > paper.height + 1 &&
+              fitScale <= 0.75 && (
+                <div className="fit-message">
+                  内容较多，已保留最小可读字号。导出时将自动分页。
+                </div>
+              )}
             <div
               className="paper-viewport"
-              style={{ width: 794 * scale, height: paperHeight * scale }}
+              style={{
+                width: paper.width * scale,
+                height: paperHeight * scale,
+              }}
             >
               <div
                 className="paper-scaler"
-                style={{ transform: `scale(${scale})` }}
+                style={
+                  {
+                    width: paper.width,
+                    transform: `scale(${scale})`,
+                    "--photo-control-scale": 1 / scale,
+                  } as React.CSSProperties
+                }
               >
                 <ResumePaper
                   id="editor-paper"
@@ -593,6 +1771,17 @@ export function Editor({ id }: { id: string }) {
                     css: resume.plugins.includes("css") ? appearance.css : "",
                   }}
                   fitScale={fitScale}
+                  onPhotoPositionChange={(photoPosition) =>
+                    setAppearance({ photoPosition })
+                  }
+                  onPhotoScaleChange={(
+                    photoScale,
+                    photoPosition,
+                    photoScaleY,
+                  ) =>
+                    setAppearance({ photoScale, photoPosition, photoScaleY })
+                  }
+                  onPhotoEdit={() => setPhotoOpen(true)}
                 />
               </div>
             </div>
@@ -604,370 +1793,280 @@ export function Editor({ id }: { id: string }) {
             <span>
               <ShieldCheck size={11} /> 内容只在本地
             </span>
-            <span>标准 A4 · 210 × 297 mm</span>
+            <div className="preview-status">
+              <ToolButton
+                label="浏览器打印 / 可选中文字的 PDF"
+                onPress={() => window.print()}
+              >
+                <Printer size={14} />
+              </ToolButton>
+              <span
+                className="page-size-label"
+                title={`${paper.widthMm} × ${paper.heightMm} mm`}
+              >
+                {paper.label} · {paper.widthMm} × {paper.heightMm} mm ·{" "}
+                {pageCount} 页
+                {appearance.fit && fitScale < 1 ? " · 已压缩排版" : ""}
+              </span>
+            </div>
           </div>
         </section>
-        {settings && (
-          <aside className="editor-settings">
-            <div className="settings-tabs">
-              {[
-                [Palette, "主题", "theme"],
-                [SlidersHorizontal, "排版", "style"],
-                [Puzzle, "插件", "plugins"],
-              ].map(([Icon, label, value]) => {
-                const I = Icon as typeof Palette;
-                return (
-                  <button
-                    key={String(value)}
-                    className={tab === value ? "active" : ""}
-                    onClick={() => setTab(value as typeof tab)}
-                  >
-                    <I size={17} />
-                    {String(label)}
-                  </button>
-                );
-              })}
-            </div>
-            <div className="settings-scroll">
-              {tab === "theme" ? (
-                <>
-                  <div className="settings-section-title">
-                    <h3>选择一种表达</h3>
-                    <p>换个主题，内容依然是你的。</p>
-                  </div>
-                  <div className="theme-options">
-                    {themes.map((t) => (
-                      <button
-                        key={t.id}
-                        className={`theme-option ${appearance.theme === t.id ? "active" : ""}`}
-                        onClick={() =>
-                          setAppearance({
-                            theme: t.id,
-                            color: t.color,
-                            font:
-                              t.style === "serif" ? "serif" : appearance.font,
-                          })
-                        }
-                      >
-                        <div
-                          className={`theme-mini theme-mini-${t.style}`}
-                          style={
-                            { "--mini-color": t.color } as React.CSSProperties
-                          }
-                        >
-                          <b />
-                          <i />
-                          <i />
-                          <strong />
-                          <i />
-                          <i />
-                        </div>
-                        <span>{t.name}</span>
-                        {appearance.theme === t.id && (
-                          <span className="theme-check">
-                            <Check size={11} />
-                          </span>
-                        )}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="settings-tip">
-                    <Sparkles size={16} />
-                    <p>简洁的排版，让招聘者先看见你的价值。</p>
-                  </div>
-                </>
-              ) : tab === "style" ? (
-                <>
-                  <div className="settings-section-title">
-                    <h3>让细节，刚刚好。</h3>
-                    <p>每次调整，都会实时呈现。</p>
-                  </div>
-                  {resume.plugins.includes("color") && (
-                    <div className="setting-field">
-                      <label>
-                        主题颜色<span>{appearance.color.toUpperCase()}</span>
-                      </label>
-                      <div className="color-swatches">
-                        {[
-                          "#4f5ee8",
-                          "#1688ff",
-                          "#8056c2",
-                          "#14816c",
-                          "#b25e48",
-                          "#172238",
-                        ].map((c) => (
-                          <button
-                            aria-label={`使用颜色 ${c}`}
-                            key={c}
-                            className={appearance.color === c ? "selected" : ""}
-                            style={{ background: c }}
-                            onClick={() => setAppearance({ color: c })}
-                          >
-                            {appearance.color === c && <Check size={13} />}
-                          </button>
-                        ))}
-                        <label className="custom-color">
-                          <Plus size={15} />
-                          <input
-                            aria-label="自定义主题颜色"
-                            type="color"
-                            value={appearance.color}
-                            onChange={(e) =>
-                              setAppearance({ color: e.target.value })
-                            }
-                          />
-                        </label>
-                      </div>
-                    </div>
-                  )}
-                  {resume.plugins.includes("font") && (
-                    <label className="setting-field">
-                      简历字体
-                      <select
-                        aria-label="简历字体"
-                        value={appearance.font}
-                        onChange={(e) =>
-                          setAppearance({
-                            font: e.target.value as Appearance["font"],
-                          })
-                        }
-                      >
-                        <option value="sans">清晰 · 无衬线</option>
-                        <option value="serif">雅致 · 宋体</option>
-                        <option value="mono">理性 · 等宽</option>
-                      </select>
-                    </label>
-                  )}
-                  {resume.plugins.includes("size") && (
-                    <label className="setting-field">
-                      正文大小 <span>{appearance.fontSize} px</span>
-                      <input
-                        aria-label="正文大小"
-                        type="range"
-                        min="9"
-                        max="18"
-                        step=".5"
-                        value={appearance.fontSize}
-                        onChange={(e) =>
-                          setAppearance({ fontSize: Number(e.target.value) })
-                        }
-                      />
-                    </label>
-                  )}
-                  {resume.plugins.includes("spacing") && (
-                    <>
-                      <label className="setting-field">
-                        行间距 <span>{appearance.lineHeight}</span>
-                        <input
-                          aria-label="行间距"
-                          type="range"
-                          min="1.2"
-                          max="2.4"
-                          step=".05"
-                          value={appearance.lineHeight}
-                          onChange={(e) =>
-                            setAppearance({
-                              lineHeight: Number(e.target.value),
-                            })
-                          }
-                        />
-                      </label>
-                      <label className="setting-field">
-                        页面留白 <span>{appearance.pagePadding} px</span>
-                        <input
-                          aria-label="页面留白"
-                          type="range"
-                          min="24"
-                          max="70"
-                          step="2"
-                          value={appearance.pagePadding}
-                          onChange={(e) =>
-                            setAppearance({
-                              pagePadding: Number(e.target.value),
-                            })
-                          }
-                        />
-                      </label>
-                    </>
-                  )}
-                  {resume.plugins.includes("photo") && (
-                    <div className="setting-field">
-                      <label>
-                        证件照 <small>PNG / JPG / WebP · ≤ 1 MB</small>
-                      </label>
-                      {appearance.photo ? (
-                        <div className="photo-preview">
-                          <img src={appearance.photo} alt="当前证件照" />
-                          <button
-                            aria-label="移除证件照"
-                            onClick={() => setAppearance({ photo: "" })}
-                          >
-                            <Trash2 size={15} />
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          className="upload-photo"
-                          onClick={() => photoRef.current?.click()}
-                        >
-                          <ImagePlus size={23} />
-                          <span>添加你的照片</span>
-                          <small>只保存在本地</small>
-                        </button>
-                      )}
-                      <input
-                        ref={photoRef}
-                        type="file"
-                        hidden
-                        accept="image/png,image/jpeg,image/webp"
-                        onChange={(e) => {
-                          const file = e.target.files?.[0];
-                          if (!file) return;
-                          if (
-                            file.size > 1024 * 1024 ||
-                            !["image/png", "image/jpeg", "image/webp"].includes(
-                              file.type,
-                            )
-                          ) {
-                            notice("请使用 1 MB 以内的 PNG、JPG 或 WebP 图片");
-                            e.target.value = "";
-                            return;
-                          }
-                          const reader = new FileReader();
-                          reader.onload = () =>
-                            setAppearance({ photo: String(reader.result) });
-                          reader.readAsDataURL(file);
-                          e.target.value = "";
-                        }}
-                      />
-                    </div>
-                  )}
-                  {resume.plugins.includes("css") && (
-                    <label className="setting-field">
-                      自定义 CSS
-                      <textarea
-                        aria-label="自定义 CSS"
-                        rows={7}
-                        value={appearance.css}
-                        maxLength={5000}
-                        onChange={(e) => setAppearance({ css: e.target.value })}
-                        placeholder={"h2 { letter-spacing: 2px; }"}
-                      />
-                      <small>
-                        仅支持普通选择器和声明，自动限定在简历内容内。
-                      </small>
-                    </label>
-                  )}
-                  <button
-                    className="reset-style"
-                    onClick={() =>
-                      setAppearance({
-                        ...defaultAppearance,
-                        photo: appearance.photo,
-                      })
-                    }
-                  >
-                    <Undo2 size={13} /> 恢复默认排版
-                  </button>
-                </>
-              ) : (
-                <>
-                  <div className="settings-section-title">
-                    <h3>需要的，才留下。</h3>
-                    <p>按你的习惯，整理编辑空间。</p>
-                  </div>
-                  {pluginInfo.map(([value, name, description]) => (
-                    <label className="plugin-option" key={value}>
-                      <span>
-                        <b>{name}</b>
-                        <small>{description}</small>
-                      </span>
-                      <input
-                        type="checkbox"
-                        role="switch"
-                        aria-label={name}
-                        checked={resume.plugins.includes(value)}
-                        onChange={(e) =>
-                          updateResume(id, {
-                            plugins: e.target.checked
-                              ? [...resume.plugins, value]
-                              : resume.plugins.filter((p) => p !== value),
-                          })
-                        }
-                      />
-                    </label>
-                  ))}
-                  <p className="settings-footnote">
-                    翻译与 AI
-                    润色暂未接入。这里的纠错使用本地规则，不发送你的内容。
-                  </p>
-                </>
-              )}
-            </div>
-            <div className="settings-bottom">
-              <img src="/brand/mark.png" alt="" /> 用心表达，自有回响。
-            </div>
-          </aside>
-        )}
       </div>
+      <Drawer.Backdrop
+        isOpen={settings}
+        onOpenChange={setSettings}
+        variant="opaque"
+      >
+        <Drawer.Content placement="right">
+          <Drawer.Dialog className="studio-settings-drawer">
+            <Drawer.CloseTrigger aria-label="关闭简历设置" />
+            <Drawer.Header className="studio-settings-header">
+              <Drawer.Heading>简历设置</Drawer.Heading>
+            </Drawer.Header>
+            <Drawer.Body className="studio-settings-body">
+              {settingsContent}
+            </Drawer.Body>
+            <Drawer.Footer className="studio-settings-footer">
+              <Button
+                variant="ghost"
+                size="sm"
+                onPress={() => setResetStyle(true)}
+              >
+                <Undo2 size={14} /> 恢复默认排版
+              </Button>
+              <Button slot="close" size="sm" className="primary-btn">
+                完成
+              </Button>
+            </Drawer.Footer>
+          </Drawer.Dialog>
+        </Drawer.Content>
+      </Drawer.Backdrop>
+      <Dialog
+        open={modal === "section"}
+        onClose={() => setModal(null)}
+        title="添加章节"
+        description={
+          outline.length
+            ? "将在“" +
+              outline[activeSection].title +
+              "”后添加，之后可拖动调整顺序。"
+            : "选择常用章节，或输入自己的标题。"
+        }
+      >
+        <form
+          className="form-stack"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (sectionTitle.trim()) addSection(sectionTitle.trim());
+          }}
+        >
+          <div
+            className="editor-section-suggestions"
+            role="group"
+            aria-label="常用章节"
+          >
+            {[
+              "个人简介",
+              "工作经历",
+              "项目经验",
+              "教育背景",
+              "专业技能",
+              "荣誉奖项",
+            ].map((title) => (
+              <button
+                type="button"
+                key={title}
+                onClick={() => addSection(title)}
+              >
+                <Plus size={13} />
+                {title}
+              </button>
+            ))}
+          </div>
+          <TextField value={sectionTitle} onChange={setSectionTitle}>
+            <Label>自定义章节标题</Label>
+            <Input autoFocus maxLength={40} placeholder="例如：开源贡献" />
+          </TextField>
+          <div className="dialog-actions">
+            <Button
+              variant="outline"
+              type="button"
+              onPress={() => setModal(null)}
+            >
+              取消
+            </Button>
+            <Button
+              type="submit"
+              className="primary-btn"
+              isDisabled={!sectionTitle.trim()}
+            >
+              添加并开始写
+            </Button>
+          </div>
+        </form>
+      </Dialog>
+      <Dialog
+        open={!!pendingImport}
+        onClose={() => setPendingImport(null)}
+        title="替换当前简历正文？"
+        description="只替换内容，保留当前排版。确认前不会修改简历，替换前会保存历史版本。"
+      >
+        <p className="delete-name">{pendingImport?.name}</p>
+        <div className="dialog-actions">
+          <Button variant="outline" onPress={() => setPendingImport(null)}>
+            取消
+          </Button>
+          <Button
+            className="primary-btn"
+            onPress={() => {
+              if (!pendingImport) return;
+              saveVersion(id, "导入前备份");
+              if (saveState === "error") {
+                notice("历史备份失败，已停止替换，请先下载完整备份");
+                return;
+              }
+              sourceChange(pendingImport.text);
+              setPendingImport(null);
+              notice("已替换正文，原内容可从历史版本恢复");
+            }}
+          >
+            确认替换正文
+          </Button>
+        </div>
+      </Dialog>
+      <Dialog
+        open={resetStyle}
+        onClose={() => setResetStyle(false)}
+        title="恢复默认排版？"
+        description="将重置主题、配色、字体、间距、纸张和自定义 CSS，保留正文和照片。当前排版会先保存到历史版本。"
+      >
+        <div className="dialog-actions">
+          <Button variant="outline" onPress={() => setResetStyle(false)}>
+            取消
+          </Button>
+          <Button
+            className="primary-btn"
+            onPress={() => {
+              saveVersion(id, "恢复排版前备份");
+              if (saveState === "error") {
+                notice("备份失败，已停止恢复排版");
+                return;
+              }
+              setAppearance({ ...defaultAppearance, photo: appearance.photo });
+              setResetStyle(false);
+              notice("已恢复默认排版");
+            }}
+          >
+            恢复默认
+          </Button>
+        </div>
+      </Dialog>
       <input
         ref={importRef}
         type="file"
         accept=".md,.markdown"
         hidden
         onChange={async (e) => {
-          const file = e.target.files?.[0];
+          const input = e.currentTarget;
+          const file = input.files?.[0];
           if (!file) return;
           try {
             if (file.size > 600000) throw Error("文件过大");
             const text = await file.text();
             if (text.length > 150000) throw Error("简历内容最多 150,000 字符");
-            saveVersion(id, "导入前备份");
-            sourceChange(text);
-            notice("已导入，原内容已保存为历史版本");
+            setPendingImport({ name: file.name, text });
           } catch (error) {
             notice(error instanceof Error ? error.message : "导入失败");
           }
-          e.target.value = "";
+          input.value = "";
         }}
       />
+      {photoOpen && (
+        <PhotoUploadDialog
+          value={appearance.photo}
+          onClose={() => setPhotoOpen(false)}
+          onConfirm={(photo) => {
+            setAppearance({
+              photo,
+              photoScale:
+                photo === appearance.photo ? appearance.photoScale : 1,
+              photoScaleY:
+                photo === appearance.photo ? appearance.photoScaleY : null,
+              photoPosition:
+                photo === appearance.photo ? appearance.photoPosition : null,
+            });
+            setPhotoOpen(false);
+          }}
+        />
+      )}
       <Dialog
         open={modal === "export"}
+        dismissible={!busy}
         onClose={() => {
           if (!busy) setModal(null);
         }}
-        title="认真准备，现在出发。"
-        description="选择适合投递的格式，把你的经历交到对的人手中。"
+        title="准备好，出发。"
+        description="选择一种格式，把你的下一步交到对的人手中。"
       >
-        <div className="export-format-grid">
-          {[
-            ["pdf", "PDF 文档", FileText, "适合正式投递"],
-            ["png", "高清长图", ImagePlus, "适合快速预览"],
-            ["md", "Markdown", FileCode2, "保留完整源码"],
-          ].map(([value, label, Icon, description]) => {
-            const I = Icon as typeof FileText;
-            return (
-              <button
-                disabled={busy}
-                key={String(value)}
-                className={format === value ? "active" : ""}
-                onClick={() => setFormat(value as typeof format)}
-              >
-                <I size={26} />
-                <b>{String(label)}</b>
-                <small>{String(description)}</small>
-                {format === value && <CheckCircle2 size={15} />}
-              </button>
-            );
-          })}
-        </div>
+        <fieldset
+          className="studio-export-options"
+          aria-label="导出格式"
+          disabled={busy}
+        >
+          <div className="export-format-grid">
+            {[
+              {
+                id: "pdf",
+                label: "PDF 文档",
+                Icon: FileText,
+                description: "适合正式投递",
+              },
+              {
+                id: "png",
+                label: "高清长图",
+                Icon: ImagePlus,
+                description: "适合快速预览",
+              },
+              {
+                id: "md",
+                label: "Markdown",
+                Icon: FileCode2,
+                description: "保留完整源码",
+              },
+            ].map(({ id, label, Icon, description }) => (
+              <label className="studio-export-card" key={id}>
+                <input
+                  type="radio"
+                  name="resume-export-format"
+                  value={id}
+                  checked={format === id}
+                  onChange={() => setFormat(id as typeof format)}
+                />
+                <span>
+                  <Icon size={24} />
+                  <b>{label}</b>
+                  <small>{description}</small>
+                  <i>{format === id && <Check size={11} />}</i>
+                </span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
         <div className="export-summary">
           <span>文件名称</span>
           <b>
             {resume.title}.{format}
           </b>
           <span>页面规格</span>
-          <b>A4 · {Math.max(1, Math.ceil(paperHeight / 1123))} 页</b>
+          <b>
+            {paper.label} · {pageCount} 页
+          </b>
+          <span>纸张底色</span>
+          <b>
+            {paperColors.find(
+              (color) => color.value === appearance.paperColor.toLowerCase(),
+            )?.label || appearance.paperColor}
+          </b>
         </div>
         <p className="export-note">
           PDF 使用高清图片保留版式。需要可选中文字的
@@ -982,7 +2081,7 @@ export function Editor({ id }: { id: string }) {
           >
             <Printer size={15} /> 浏览器打印
           </Button>
-          <Button isDisabled={busy} className="primary-btn" onPress={doExport}>
+          <Button isPending={busy} className="primary-btn" onPress={doExport}>
             <Download size={16} />
             {busy ? "正在生成…" : "导出并下载"}
           </Button>
@@ -1000,8 +2099,11 @@ export function Editor({ id }: { id: string }) {
             <Button
               variant="outline"
               onPress={() => {
-                saveVersion(id);
-                notice("当前版本已保存");
+                notice(
+                  saveVersion(id)
+                    ? "当前版本已保存"
+                    : "版本保存失败，请下载备份",
+                );
               }}
             >
               <Plus size={14} /> 保存当前版本
@@ -1031,9 +2133,10 @@ export function Editor({ id }: { id: string }) {
                 <Button
                   className="primary-btn"
                   onPress={() => {
-                    restoreVersion(id, selectedSnapshot);
-                    setModal(null);
-                    notice("历史版本已恢复，原内容已备份");
+                    if (restoreVersion(id, selectedSnapshot)) {
+                      setModal(null);
+                      notice("历史版本已恢复，原内容已备份");
+                    } else notice("恢复尚未保存，请下载备份");
                   }}
                 >
                   恢复此版本
@@ -1102,38 +2205,140 @@ export function Editor({ id }: { id: string }) {
         </div>
       </Dialog>
       <Dialog
-        open={modal === "icons"}
+        open={modal === "css"}
         onClose={() => setModal(null)}
-        title="给信息，一个小小的标记。"
-        description="点击插入当前位置，也可以直接在源码中输入 icon:名称。"
+        title="设置 CSS"
+        description="自定义简历样式，应用后可在预览中查看。"
       >
-        <label className="search-field">
-          <Search size={15} />
-          <input
-            aria-label="搜索图标"
-            placeholder="搜索 email、phone、github…"
+        <div className="form-stack">
+          <TextField
+            value={cssDraft}
+            onChange={setCssDraft}
+            className="resume-css-field"
+          >
+            <Label>自定义 CSS</Label>
+            <TextArea
+              rows={10}
+              maxLength={5000}
+              placeholder={"h2 { letter-spacing: 2px; }"}
+            />
+            <small>最多 5,000 字符；样式仅作用于简历正文。</small>
+          </TextField>
+          <div className="dialog-actions">
+            <Button variant="ghost" onPress={() => setModal(null)}>
+              取消
+            </Button>
+            <Button
+              className="primary-btn"
+              onPress={() => {
+                saveVersion(id, "应用 CSS 前备份");
+                updateResume(id, {
+                  appearance: { ...appearance, css: cssDraft },
+                  plugins: [...new Set([...resume.plugins, "css" as const])],
+                });
+                setModal(null);
+                notice("简历样式已应用");
+              }}
+            >
+              应用 CSS
+            </Button>
+          </div>
+        </div>
+      </Dialog>
+      {modal === "translate" && (
+        <ResumeTranslation
+          markdown={markdown}
+          onClose={() => setModal(null)}
+          onApply={(original, translated) => {
+            const current = editorStore.state.library.resumes.find(
+              (resume) => resume.id === id,
+            );
+            if (!current || current.markdown !== original) {
+              notice("原稿已变化，请重新翻译后再应用");
+              return false;
+            }
+            saveVersion(id, "翻译前原稿");
+            sourceChange(translated);
+            notice("译文已应用，原稿已保存在历史版本");
+            return true;
+          }}
+        />
+      )}
+      {modal === "icons" && (
+        <Dialog
+          open
+          onClose={() => setModal(null)}
+          title="插入图标"
+          description="搜索名称或按分类浏览，选择后插入光标位置。"
+          wide
+          className="icon-picker-dialog"
+        >
+          <LibrarySearch
+            label="搜索图标"
+            placeholder="搜索邮箱、电话、GitHub…"
             value={iconSearch}
-            onChange={(e) => setIconSearch(e.target.value)}
+            onChange={setIconSearch}
+            autoFocus
           />
-        </label>
-        <div className="icon-library">
-          {Object.entries(iconSymbols)
-            .filter(([name]) => name.includes(iconSearch.toLowerCase()))
-            .map(([name, symbol]) => (
-              <button
+          <div
+            className="icon-library-categories"
+            role="group"
+            aria-label="图标分类"
+          >
+            {iconCategories.map((category) => {
+              const count =
+                category === "全部"
+                  ? resumeIconDefinitions.length
+                  : resumeIconDefinitions.filter(
+                      (icon) => icon.category === category,
+                    ).length;
+              return (
+                <Button
+                  key={category}
+                  type="button"
+                  size="sm"
+                  variant={iconCategory === category ? "secondary" : "ghost"}
+                  aria-pressed={iconCategory === category}
+                  onPress={() =>
+                    setIconCategory(category as "全部" | ResumeIconCategory)
+                  }
+                >
+                  {category}
+                  <span>{count}</span>
+                </Button>
+              );
+            })}
+          </div>
+          <div className="icon-library-summary" aria-live="polite">
+            {iconSearch.trim()
+              ? `搜索结果 · ${filteredResumeIcons.length}`
+              : `${filteredResumeIcons.length} 个图标`}
+          </div>
+          <div className="icon-library">
+            {filteredResumeIcons.map(({ name, label, Icon }) => (
+              <Button
+                variant="ghost"
                 key={name}
-                onClick={() => {
+                type="button"
+                aria-label={"插入 " + name}
+                onPress={() => {
                   insertText(`icon:${name} `);
                   setModal(null);
                   notice("图标已插入");
                 }}
               >
-                <span>{symbol}</span>
-                <small>{name}</small>
-              </button>
+                <Icon size={24} strokeWidth={1.7} />
+                <small>{label}</small>
+              </Button>
             ))}
-        </div>
-      </Dialog>
+            {filteredResumeIcons.length === 0 && (
+              <div className="icon-library-empty">
+                没有找到“{iconSearch}”相关图标
+              </div>
+            )}
+          </div>
+        </Dialog>
+      )}
     </div>
   );
 }

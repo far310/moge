@@ -672,24 +672,47 @@
   color: #7b87a0;
 }
 .b-demo-bottom > span,
-.b-demo-bottom > div {
+.b-demo-bottom > .b-color-options {
   display: flex;
   align-items: center;
   gap: 6px;
 }
-.b-demo-bottom > div {
+.b-demo-bottom > .b-color-options {
   gap: 0;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
 }
-.b-demo-bottom > div > span {
+.b-color-options legend {
+  float: left;
+  line-height: 32px;
   margin-right: 8px;
 }
 .b-color-button {
+  position: relative;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
   min-width: 28px;
   width: 28px;
   height: 32px;
   min-height: 32px;
   padding: 4px;
   border-radius: 6px;
+}
+.b-color-button input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.b-color-button:has(input:focus-visible) {
+  outline: 2px solid #4f6ee5;
+  outline-offset: 2px;
 }
 .b-color-button i {
   width: 15px;
@@ -699,7 +722,7 @@
   place-items: center;
   color: #fff;
 }
-.b-color-button[aria-pressed="true"] {
+.b-color-button:has(input:checked) {
   background: #edf1fc;
 }
 .b-product-values {
@@ -2116,7 +2139,7 @@
   .b-demo-bottom > span {
     gap: 4px;
   }
-  .b-demo-bottom > div > span {
+  .b-color-options legend {
     display: none;
   }
   .b-demo-bottom svg {

@@ -1,8 +1,17 @@
 "use client";
-import { useState, useRef, useMemo } from "react";
+import { useState, useRef, useMemo, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Button, Dropdown, Label, Table } from "@heroui/react";
+import {
+  Button,
+  Dropdown,
+  Label,
+  Table,
+  TextField,
+  Input,
+  FieldError,
+} from "@heroui/react";
+import { StudioSelect, StudioSegments } from "./ui/studio-controls";
 import { LibrarySearch } from "./ui/library-search";
 import {
   useReactTable,
@@ -25,9 +34,7 @@ import {
   Copy,
   Trash2,
   Pencil,
-  ShieldCheck,
   FolderOpen,
-  Cloud,
 } from "lucide-react";
 import { WorkspaceShell } from "./shell";
 import { CreateDialog } from "./create-dialog";
@@ -41,8 +48,11 @@ import {
   exportBackup,
   exportOriginalBackup,
   saveVersion,
+  updateResume,
+  downloadFile,
 } from "@/lib/store";
-import { createResume, type Resume } from "@/lib/model";
+import { createResume, fileName, type Resume } from "@/lib/model";
+import { getPaperSize } from "@/lib/paper";
 import { useNotice } from "./providers";
 export function Dashboard() {
   const { library, ready, recoveryRaw } = useLibrary();
@@ -51,15 +61,42 @@ export function Dashboard() {
   const [create, setCreate] = useState(false);
   const [view, setView] = useState<"grid" | "list">("grid");
   const [search, setSearch] = useState("");
+  const [renaming, setRenaming] = useState<Resume | null>(null);
+  const [name, setName] = useState("");
+  const [preferencesReady, setPreferencesReady] = useState(false);
   const [deleting, setDeleting] = useState<Resume | null>(null);
   const [sorting, setSorting] = useState<SortingState>([
     { id: "updatedAt", desc: true },
   ]);
   const inputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    try {
+      const prefs = JSON.parse(
+        localStorage.getItem("moge.studio.view") || "null",
+      );
+      if (prefs?.view === "grid" || prefs?.view === "list") setView(prefs.view);
+      if (["title", "updatedAt"].includes(prefs?.sort?.id))
+        setSorting([prefs.sort]);
+    } catch {
+      /* Fall back to the default view. */
+    }
+    setPreferencesReady(true);
+  }, []);
+  useEffect(() => {
+    if (!preferencesReady) return;
+    try {
+      localStorage.setItem(
+        "moge.studio.view",
+        JSON.stringify({ view, sort: sorting[0] }),
+      );
+    } catch {
+      /* Preferences are optional. */
+    }
+  }, [view, sorting, preferencesReady]);
   const data = useMemo(
     () =>
       library.resumes.filter((r) =>
-        r.title.toLowerCase().includes(search.toLowerCase()),
+        r.title.toLowerCase().includes(search.trim().toLowerCase()),
       ),
     [library.resumes, search],
   );
@@ -75,68 +112,97 @@ export function Dashboard() {
       ),
       plugins: [...r.plugins],
     };
-    insertResume(copy);
-    notice("已创建简历副本");
+    notice(
+      insertResume(copy)
+        ? "已创建简历副本"
+        : "副本暂存于内存，请下载备份后重试保存",
+    );
   }
-  const columns = useMemo<ColumnDef<Resume>[]>(
-    () => [
-      {
-        accessorKey: "title",
-        header: "简历名称",
-        cell: ({ row }) => (
-          <Link className="table-title" href={`/editor/${row.original.id}`}>
-            <FileText size={18} />
-            {row.original.title}
-          </Link>
-        ),
-      },
-      {
-        accessorKey: "updatedAt",
-        header: "最近更新",
-        cell: ({ getValue }) =>
-          dayjs(getValue<string>()).format("YYYY.MM.DD HH:mm"),
-      },
-      {
-        id: "versions",
-        header: "历史版本",
-        cell: ({ row }) =>
-          `${library.history[row.original.id]?.length || 0} 个版本`,
-      },
-      {
-        id: "actions",
-        header: "操作",
-        cell: ({ row }) => (
-          <div className="row-actions">
-            <Button
-              isIconOnly
-              variant="ghost"
-              size="sm"
-              aria-label={`复制 ${row.original.title}`}
-              onPress={() => duplicate(row.original)}
-            >
-              <Copy size={16} />
-            </Button>
-            <Button
-              isIconOnly
-              variant="ghost"
-              size="sm"
-              aria-label={`删除 ${row.original.title}`}
-              onPress={() => setDeleting(row.original)}
-            >
-              <Trash2 size={16} />
-            </Button>
-            <Link
-              aria-label={`编辑 ${row.original.title}`}
-              href={`/editor/${row.original.id}`}
-            >
-              <ArrowUpRight size={17} />
-            </Link>
-          </div>
-        ),
-      },
-    ],
-    [library.history],
-  );
+  function actions(r: Resume) {
+    return (
+      <Dropdown>
+        <Button
+          isIconOnly
+          variant="ghost"
+          size="sm"
+          aria-label={`${r.title}的更多操作`}
+        >
+          <MoreHorizontal size={19} />
+        </Button>
+        <Dropdown.Popover className="studio-popover">
+          <Dropdown.Menu
+            aria-label="简历操作"
+            onAction={(key) => {
+              if (key === "rename") {
+                setName(r.title);
+                setRenaming(r);
+              }
+              if (key === "copy") duplicate(r);
+              if (key === "download")
+                downloadFile(r.markdown, `${fileName(r.title)}.md`);
+              if (key === "save")
+                notice(
+                  saveVersion(r.id)
+                    ? "已保存历史版本"
+                    : "版本保存失败，请下载备份",
+                );
+              if (key === "delete") setDeleting(r);
+            }}
+          >
+            <Dropdown.Item id="rename" textValue="重命名">
+              <Pencil size={15} />
+              <Label>重命名</Label>
+            </Dropdown.Item>
+            <Dropdown.Item id="copy" textValue="复制简历">
+              <Copy size={15} />
+              <Label>复制简历</Label>
+            </Dropdown.Item>
+            <Dropdown.Item id="download" textValue="下载 Markdown">
+              <Download size={15} />
+              <Label>下载 Markdown</Label>
+            </Dropdown.Item>
+            <Dropdown.Item id="save" textValue="保存版本">
+              <FileText size={15} />
+              <Label>保存版本</Label>
+            </Dropdown.Item>
+            <Dropdown.Item id="delete" textValue="删除简历" variant="danger">
+              <Trash2 size={15} />
+              <Label>删除简历</Label>
+            </Dropdown.Item>
+          </Dropdown.Menu>
+        </Dropdown.Popover>
+      </Dropdown>
+    );
+  }
+  const columns: ColumnDef<Resume>[] = [
+    {
+      accessorKey: "title",
+      header: "简历名称",
+      cell: ({ row }) => (
+        <Link className="table-title" href={`/editor/${row.original.id}`}>
+          <FileText size={18} />
+          {row.original.title}
+        </Link>
+      ),
+    },
+    {
+      accessorKey: "updatedAt",
+      header: "最近更新",
+      cell: ({ getValue }) =>
+        dayjs(getValue<string>()).format("YYYY.MM.DD HH:mm"),
+    },
+    {
+      id: "versions",
+      header: "历史版本",
+      cell: ({ row }) =>
+        `${library.history[row.original.id]?.length || 0} 个版本`,
+    },
+    {
+      id: "actions",
+      header: "操作",
+      cell: ({ row }) => actions(row.original),
+    },
+  ];
   const table = useReactTable({
     data,
     columns,
@@ -151,77 +217,112 @@ export function Dashboard() {
       <div className="dashboard page-content">
         <div className="page-heading">
           <div>
-            <div className="eyebrow">YOUR PERSONAL SPACE</div>
             <h1>
-              我的简历
+              简历工作台
               <span className="count-tag">{library.resumes.length}</span>
             </h1>
-            <p>每一份认真准备，都在为下一次机会铺路。</p>
+            <p>本地自动保存 · 选择一份继续编辑，或创建新的投递版本。</p>
           </div>
-          <Button className="primary-btn" onPress={() => setCreate(true)}>
-            <Plus size={17} /> 新建简历
-          </Button>
+          <div className="mg-dashboard-actions">
+            {ready && library.resumes.length > 0 && (
+              <Dropdown>
+                <Button
+                  variant="outline"
+                  className="mg-data-menu-trigger"
+                  aria-label="打开导入与备份菜单"
+                >
+                  <Upload size={15} /> 导入 / 备份 <MoreHorizontal size={15} />
+                </Button>
+                <Dropdown.Popover className="studio-popover">
+                  <Dropdown.Menu
+                    aria-label="导入与备份"
+                    onAction={(key) => {
+                      if (key === "import") inputRef.current?.click();
+                      if (key === "backup") exportBackup();
+                      if (key === "raw") exportOriginalBackup();
+                    }}
+                  >
+                    <Dropdown.Item id="import" textValue="导入 MD 或备份">
+                      <Upload size={15} />
+                      <Label>导入 MD / 备份</Label>
+                    </Dropdown.Item>
+                    <Dropdown.Item id="backup" textValue="下载完整备份">
+                      <Download size={15} />
+                      <Label>下载完整备份</Label>
+                    </Dropdown.Item>
+                    {recoveryRaw && (
+                      <Dropdown.Item id="raw" textValue="下载受保护的原始数据">
+                        <Download size={15} />
+                        <Label>下载受保护的原始数据</Label>
+                      </Dropdown.Item>
+                    )}
+                  </Dropdown.Menu>
+                </Dropdown.Popover>
+              </Dropdown>
+            )}
+            <input
+              ref={inputRef}
+              type="file"
+              accept=".md,.markdown,.json"
+              hidden
+              onChange={async (e) => {
+                const input = e.currentTarget;
+                const file = input.files?.[0];
+                if (!file) return;
+                try {
+                  if (file.size > 10 * 1024 * 1024)
+                    throw Error("文件不能超过 10MB");
+                  const raw = await file.text();
+                  if (file.name.toLowerCase().endsWith(".json")) {
+                    if (!importBackup(raw))
+                      throw Error(
+                        "导入内容已载入内存，但浏览器未保存，请先下载备份",
+                      );
+                    notice("备份已合并，已有简历不会被覆盖");
+                  } else {
+                    if (raw.length > 150000)
+                      throw Error("Markdown 最多 150,000 字符");
+                    const r = createResume(undefined, raw);
+                    if (!insertResume(r))
+                      throw Error("导入内容暂存于内存，请下载备份后重试保存");
+                    router.push(`/editor/${r.id}`);
+                  }
+                } catch (error) {
+                  notice(
+                    error instanceof Error
+                      ? error.message
+                      : "导入失败，请检查文件",
+                  );
+                }
+                input.value = "";
+              }}
+            />
+            <Button className="primary-btn" onPress={() => setCreate(true)}>
+              <Plus size={17} /> 新建简历
+            </Button>
+          </div>
         </div>
         {ready && !library.resumes.length ? (
           <section className="mg-start-panel" aria-label="开始准备简历">
             <div className="mg-start-copy">
-              <span>A FRESH PAGE. A NEW CHAPTER.</span>
-              <h2>
-                下一段故事，
-                <br />
-                从这一页开始。
-              </h2>
-              <p>不必从零想起，先给你的经历一个好框架。</p>
+              <span>从一份简历开始</span>
+              <h2>把经历整理成清晰、好读的简历。</h2>
+              <p>从示例或空白开始，Markdown 与可视化编辑随时切换。</p>
               <div>
                 <Button className="primary-btn" onPress={() => setCreate(true)}>
                   <Plus size={15} />
-                  开始写第一份
+                  新建简历
                 </Button>
                 <Link href="/templates">
-                  先看看模板 <ArrowUpRight size={14} />
+                  浏览模板 <ArrowUpRight size={14} />
                 </Link>
               </div>
             </div>
-            <div className="mg-start-steps">
-              <div className="mg-start-step">
-                <span>01</span>
-                <div>
-                  <b>选个起点</b>
-                  <p>从示例、空白或已有 Markdown 开始</p>
-                </div>
-              </div>
-              <div className="mg-start-step">
-                <span>02</span>
-                <div>
-                  <b>专注表达</b>
-                  <p>写下你的经历，排版实时呈现</p>
-                </div>
-              </div>
-              <div className="mg-start-step">
-                <span>03</span>
-                <div>
-                  <b>准备好，出发</b>
-                  <p>导出 PDF，或同步云端邀请伙伴打磨</p>
-                </div>
-              </div>
+            <div className="mg-start-aside">
+              <FileText size={30} aria-hidden="true" />
+              <span>本地创作</span>
+              <small>无需注册，内容保存在当前浏览器</small>
             </div>
-          </section>
-        ) : recent ? (
-          <section className="mg-return-panel" aria-label="最近编辑">
-            <div className="mg-return-icon">
-              <FileText size={22} />
-            </div>
-            <div>
-              <small>从上次停下的地方继续</small>
-              <h2>{recent.title}</h2>
-              <p>
-                {dayjs(recent.updatedAt).format("MM月DD日 HH:mm")} 更新 ·
-                保存在本地
-              </p>
-            </div>
-            <Link href={`/editor/${recent.id}`}>
-              继续编辑 <ArrowUpRight size={16} />
-            </Link>
           </section>
         ) : null}
         {library.resumes.length > 0 && (
@@ -236,92 +337,47 @@ export function Dashboard() {
                 value={search}
                 onChange={setSearch}
               />
-              <div
+              <StudioSelect
+                label="简历排序"
+                value={
+                  (sorting[0]?.id || "updatedAt") +
+                  ":" +
+                  (sorting[0]?.desc ? "desc" : "asc")
+                }
+                onChange={(value) => {
+                  const [id, direction] = value.split(":");
+                  setSorting([{ id, desc: direction === "desc" }]);
+                }}
+                options={[
+                  { id: "updatedAt:desc", label: "最近更新" },
+                  { id: "updatedAt:asc", label: "最早更新" },
+                  { id: "title:asc", label: "名称 A → Z" },
+                  { id: "title:desc", label: "名称 Z → A" },
+                ]}
+              />
+              <StudioSegments
+                label="简历视图"
+                value={view}
+                onChange={setView}
                 className="mg-view-switch"
-                role="group"
-                aria-label="简历视图"
-              >
-                <Button
-                  isIconOnly
-                  variant="ghost"
-                  size="sm"
-                  aria-label="卡片视图"
-                  aria-pressed={view === "grid"}
-                  onPress={() => setView("grid")}
-                >
-                  <LayoutGrid size={16} />
-                </Button>
-                <Button
-                  isIconOnly
-                  variant="ghost"
-                  size="sm"
-                  aria-label="列表视图"
-                  aria-pressed={view === "list"}
-                  onPress={() => setView("list")}
-                >
-                  <List size={17} />
-                </Button>
-              </div>
+                options={[
+                  {
+                    id: "grid",
+                    label: "卡片视图",
+                    icon: <LayoutGrid size={16} />,
+                    iconOnly: true,
+                  },
+                  {
+                    id: "list",
+                    label: "列表视图",
+                    icon: <List size={17} />,
+                    iconOnly: true,
+                  },
+                ]}
+              />
             </div>
           </div>
         )}
-        <div className="backup-toolbar">
-          <span>
-            <ShieldCheck size={13} /> 仅保存在当前浏览器
-          </span>
-          <Button
-            variant="ghost"
-            size="sm"
-            onPress={() => inputRef.current?.click()}
-          >
-            <Upload size={13} /> 导入 MD / 备份
-          </Button>
-          {library.resumes.length > 0 && (
-            <Button variant="ghost" size="sm" onPress={exportBackup}>
-              <Download size={13} /> 下载完整备份
-            </Button>
-          )}
-          {recoveryRaw && (
-            <Button variant="ghost" size="sm" onPress={exportOriginalBackup}>
-              <Download size={13} /> 下载受保护的原始数据
-            </Button>
-          )}
-          <input
-            ref={inputRef}
-            type="file"
-            accept=".md,.markdown,.json"
-            hidden
-            onChange={async (e) => {
-              const file = e.target.files?.[0];
-              if (!file) return;
-              try {
-                if (file.size > 10 * 1024 * 1024)
-                  throw Error("文件不能超过 10MB");
-                const raw = await file.text();
-                if (file.name.endsWith(".json")) {
-                  if (!importBackup(raw))
-                    throw Error(
-                      "导入内容已载入内存，但浏览器未保存，请先下载备份",
-                    );
-                  notice("备份已合并，已有简历不会被覆盖");
-                } else {
-                  if (raw.length > 150000)
-                    throw Error("Markdown 最多 150,000 字符");
-                  const r = createResume(undefined, raw);
-                  insertResume(r);
-                  router.push(`/editor/${r.id}`);
-                }
-              } catch (error) {
-                notice(
-                  error instanceof Error
-                    ? error.message
-                    : "导入失败，请检查文件",
-                );
-              }
-              e.target.value = "";
-            }}
-          />
-        </div>
         {!ready ? (
           <div className="empty-state">正在读取你的本地空间…</div>
         ) : view === "list" && data.length ? (
@@ -382,119 +438,94 @@ export function Dashboard() {
           </Table>
         ) : (
           <div className="resume-grid">
-            {[...data]
-              .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-              .map((r) => (
-                <article className="resume-card" key={r.id}>
-                  <Link
-                    href={`/editor/${r.id}`}
-                    className="resume-card-preview"
-                    aria-label={`编辑 ${r.title}`}
-                  >
-                    <div className="resume-card-scale">
-                      <ResumePaper
-                        markdown={r.markdown}
-                        appearance={r.appearance}
-                        compact
-                      />
-                    </div>
-                    <div className="edit-overlay">
-                      <Pencil size={15} /> 继续编辑
-                    </div>
-                  </Link>
-                  <div className="resume-card-info">
-                    <Link href={`/editor/${r.id}`}>
-                      <h3>{r.title}</h3>
-                      <p>
-                        {dayjs(r.updatedAt).format("MM月DD日 HH:mm")} 更新{" "}
-                        <span>· A4</span>
-                      </p>
-                    </Link>
-                    <Dropdown>
-                      <Button
-                        isIconOnly
-                        variant="ghost"
-                        size="sm"
-                        aria-label={`${r.title}的更多操作`}
-                      >
-                        <MoreHorizontal size={19} />
-                      </Button>
-                      <Dropdown.Popover>
-                        <Dropdown.Menu
-                          aria-label="简历操作"
-                          onAction={(key) => {
-                            if (key === "copy") duplicate(r);
-                            if (key === "save") {
-                              saveVersion(r.id);
-                              notice("已保存历史版本");
-                            }
-                            if (key === "delete") setDeleting(r);
-                          }}
-                        >
-                          <Dropdown.Item id="copy" textValue="复制简历">
-                            <Copy size={15} />
-                            <Label>复制简历</Label>
-                          </Dropdown.Item>
-                          <Dropdown.Item id="save" textValue="保存版本">
-                            <FileText size={15} />
-                            <Label>保存版本</Label>
-                          </Dropdown.Item>
-                          <Dropdown.Item
-                            id="delete"
-                            textValue="删除简历"
-                            variant="danger"
-                          >
-                            <Trash2 size={15} />
-                            <Label>删除简历</Label>
-                          </Dropdown.Item>
-                        </Dropdown.Menu>
-                      </Dropdown.Popover>
-                    </Dropdown>
+            {table.getSortedRowModel().rows.map(({ original: r }) => (
+              <article className="resume-card" key={r.id}>
+                <Link
+                  href={`/editor/${r.id}`}
+                  className="resume-card-preview"
+                  aria-label={`编辑 ${r.title}`}
+                >
+                  <div className="resume-card-scale">
+                    <ResumePaper
+                      markdown={r.markdown}
+                      appearance={r.appearance}
+                      compact
+                    />
                   </div>
-                </article>
-              ))}
-            {library.resumes.length > 0 && !search && (
-              <button
-                className="new-resume-card"
-                onClick={() => setCreate(true)}
-              >
-                <span>
-                  <Plus size={24} />
-                </span>
-                <b>
-                  {library.resumes.length
-                    ? "再开启一份可能"
-                    : "创建你的第一份简历"}
-                </b>
-                <small>从空白或示例开始，自由书写</small>
-              </button>
-            )}
+                  <div className="edit-overlay">
+                    <Pencil size={15} /> 继续编辑
+                  </div>
+                </Link>
+                <div className="resume-card-info">
+                  <Link href={`/editor/${r.id}`}>
+                    <h3>{r.title}</h3>
+                    <p>
+                      {dayjs(r.updatedAt).format("MM月DD日 HH:mm")} 更新{" "}
+                      <span>
+                        · {getPaperSize(r.appearance.paperSize).label}
+                      </span>
+                    </p>
+                  </Link>
+                  {actions(r)}
+                </div>
+              </article>
+            ))}
           </div>
         )}
         {search && !data.length && (
           <div className="empty-search">
             <FolderOpen size={30} />
             <p>没有找到“{search}”相关简历</p>
-            <button className="text-btn" onClick={() => setSearch("")}>
+            <Button variant="ghost" onPress={() => setSearch("")}>
               清除搜索
-            </button>
+            </Button>
           </div>
         )}
-        <section className="mg-library-cloud" aria-label="云端服务">
-          <Cloud size={20} />
-          <div>
-            <h2>在不同设备继续，也和伙伴一起打磨。</h2>
-            <p>钱包登录后，自主选择同步哪些本地简历。</p>
-          </div>
-          <Link href="/account">
-            连接云端空间 <ArrowUpRight size={14} />
-          </Link>
-        </section>
         <p className="dashboard-bottom">
           好简历是一点点打磨出来的。今天，也向前一步。
         </p>
       </div>
       <CreateDialog open={create} onClose={() => setCreate(false)} />
+      <Dialog
+        open={!!renaming}
+        onClose={() => setRenaming(null)}
+        title="重命名简历"
+        description="用名称区分不同的投递版本。"
+      >
+        <form
+          className="studio-rename-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!renaming || !name.trim() || name.trim().length > 80) return;
+            if (updateResume(renaming.id, { title: name.trim() })) {
+              setRenaming(null);
+              notice("简历名称已更新");
+            } else notice("名称暂存于内存，请下载备份后重试保存");
+          }}
+        >
+          <TextField
+            value={name}
+            onChange={setName}
+            isInvalid={!name.trim() || name.trim().length > 80}
+          >
+            <Label>简历名称</Label>
+            <Input autoFocus maxLength={80} />
+            <FieldError>请输入 1–80 个字的名称</FieldError>
+          </TextField>
+          <div className="dialog-actions">
+            <Button variant="outline" onPress={() => setRenaming(null)}>
+              取消
+            </Button>
+            <Button
+              type="submit"
+              className="primary-btn"
+              isDisabled={!name.trim() || name.trim().length > 80}
+            >
+              保存名称
+            </Button>
+          </div>
+        </form>
+      </Dialog>
       <Dialog
         open={!!deleting}
         onClose={() => setDeleting(null)}
@@ -509,9 +540,13 @@ export function Dashboard() {
           <Button
             variant="danger"
             onPress={() => {
-              if (deleting) deleteResume(deleting.id);
+              if (deleting)
+                notice(
+                  deleteResume(deleting.id)
+                    ? "简历已删除"
+                    : "删除尚未保存，请下载备份并重试",
+                );
               setDeleting(null);
-              notice("简历已删除");
             }}
           >
             确认删除

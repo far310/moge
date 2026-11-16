@@ -20,7 +20,6 @@ import {
   Code2,
   Download,
   FileText,
-  Layers3,
   MousePointer2,
   Palette,
   ShieldCheck,
@@ -31,6 +30,10 @@ import {
   Undo2,
 } from "lucide-react";
 import { Header, Footer } from "./shell";
+import { LandingExperience, ReplayIntro } from "./brand/landing-experience";
+import { InkCanvas } from "./brand/ink-canvas";
+import { ScrollStory } from "./brand/scroll-story";
+import { TemplateGallery } from "./brand/template-gallery";
 import { ResumePaper } from "./resume-paper";
 import { sampleMarkdown, type ResumeTemplate } from "@/lib/templates";
 import { defaultAppearance } from "@/lib/model";
@@ -93,6 +96,7 @@ function PaperSculpture() {
       }}
       aria-hidden="true"
     >
+      <InkCanvas />
       <span className="b-orbit b-orbit-one" />
       <span className="b-orbit b-orbit-two" />
       <span className="b-art-coordinate">YOUR STORY, IN GOOD SHAPE.</span>
@@ -130,7 +134,7 @@ function PaperSculpture() {
           <span className="b-page-fold" />
         </div>
         <div className="b-logo-tile">
-          <img src="/brand/mark.png" alt="" />
+          <img src="/brand/mark.svg" alt="" />
         </div>
       </motion.div>
       <div className="b-art-chip">
@@ -160,7 +164,7 @@ function ProductDemo() {
           <i />
         </div>
         <span>
-          <img src="/brand/mark.png" alt="" /> 墨格 · 简历工作室
+          <img src="/brand/mark.svg" alt="" /> 墨格 · 简历工作室
         </span>
         <span className="b-demo-saved">
           <CheckCheck size={13} /> 内容实时预览
@@ -264,33 +268,24 @@ function ProductDemo() {
         <span>
           <ShieldCheck size={13} /> 试写不保存，去工作台正式创作。
         </span>
-        <div>
-          <span>试试配色</span>
-          {accents.map((accent) => (
-            <Button
-              key={accent}
-              isIconOnly
-              variant="ghost"
-              size="sm"
-              aria-label={
-                "预览" +
-                (accent === accents[0]
-                  ? "品牌蓝"
-                  : accent === accents[1]
-                    ? "紫色"
-                    : "深墨") +
-                "配色"
-              }
-              aria-pressed={color === accent}
-              className="b-color-button"
-              onPress={() => setColor(accent)}
-            >
-              <i style={{ background: accent }}>
+        <fieldset className="b-color-options">
+          <legend>试试配色</legend>
+          {accents.map((accent, index) => (
+            <label className="b-color-button" key={accent}>
+              <input
+                type="radio"
+                name="demo-accent"
+                value={accent}
+                aria-label={"预览" + ["品牌蓝", "紫色", "深墨"][index] + "配色"}
+                checked={color === accent}
+                onChange={() => setColor(accent)}
+              />
+              <i style={{ background: accent }} aria-hidden="true">
                 {color === accent && <Check size={11} />}
               </i>
-            </Button>
+            </label>
           ))}
-        </div>
+        </fieldset>
       </div>
     </div>
   );
@@ -502,345 +497,292 @@ export function Landing() {
   });
   const config = useStatus().data?.config;
   return (
-    <div className="mg-site mg-brand-home">
-      {!reduced && (
-        <motion.div
-          className="b-reading-progress"
-          style={{ transform: progress }}
-          aria-hidden="true"
-        />
-      )}
-      <Header />
-      <main id="main-content" tabIndex={-1}>
-        <section className="b-hero b-container">
-          <div className="b-hero-copy">
-            <Reveal>
-              <span className="b-eyebrow">
-                <span /> MOGE / 为你的下一站而写
-              </span>
-            </Reveal>
-            <Reveal delay={0.06}>
-              <h1>
-                把经历，
-                <br />
-                写成一张
-                <br />
-                <span>能投的纸。</span>
-                <span className="b-heading-spark" aria-hidden="true">
-                  ✳
+    <LandingExperience>
+      <div className="mg-site mg-brand-home">
+        {!reduced && (
+          <motion.div
+            className="b-reading-progress"
+            style={{ transform: progress }}
+            aria-hidden="true"
+          />
+        )}
+        <Header />
+        <main id="main-content" tabIndex={-1}>
+          <section className="b-hero b-container">
+            <div className="b-hero-copy">
+              <Reveal>
+                <span className="b-eyebrow">
+                  <span /> MOGE / 为你的下一站而写
                 </span>
-              </h1>
-            </Reveal>
-            <Reveal delay={0.12}>
-              <p className="b-hero-description">
-                从第一行文字，到一份拿得出手的简历。
-                <br />
-                写作、排版、协作，让好的经历被看见。
-              </p>
-              <div className="b-hero-actions">
-                <Link href="/resumes" className="b-button b-button-primary">
-                  开始制作简历 <ArrowUpRight size={19} />
-                </Link>
-                <a href="#product-demo" className="b-text-link">
-                  先看看怎么用 <ArrowRight size={17} />
-                </a>
-              </div>
-              <div className="b-hero-promises">
-                <span>
-                  <Check size={14} /> 无需登录
-                </span>
-                <span>
-                  <Check size={14} /> 本地保存
-                </span>
-                <span>
-                  <Check size={14} /> 免费导出 PDF
-                </span>
-              </div>
-            </Reveal>
-          </div>
-          <Reveal className="b-hero-art" delay={0.1}>
-            <PaperSculpture />
-          </Reveal>
-          <div className="b-hero-footnote">
-            <span>写下经历，也写下可能。</span>
-            <a href="#product-demo">
-              向下探索 <ArrowRight size={14} />
-            </a>
-            <span>WORDS → POSSIBILITIES</span>
-          </div>
-        </section>
-        <section className="b-product-section" id="product-demo">
-          <div className="b-container">
-            <Reveal className="b-product-heading">
-              <span className="b-eyebrow">从文字到成稿 / IN REAL TIME</span>
-              <h2>
-                左边是经历。
-                <br className="b-mobile-break" />
-                右边是下一站。
-              </h2>
-              <p>不用在文字和排版之间来回切换，专注把自己讲清楚。</p>
-            </Reveal>
-            <Reveal className="b-product-frame">
-              <ProductDemo />
-            </Reveal>
-            <div className="b-product-values">
-              {[
-                { icon: Code2, label: "双模式编辑", text: "按习惯，自由写" },
-                { icon: Palette, label: "专业模板", text: "好内容，好呈现" },
-                { icon: Users, label: "实时协作", text: "一起磨出好表达" },
-                {
-                  icon: Download,
-                  label: "多格式导出",
-                  text: "准备好，即刻出发",
-                },
-              ].map(({ icon: Icon, label, text }, i) => (
-                <Reveal key={label} delay={i * 0.05}>
-                  <Icon size={21} />
-                  <b>{label}</b>
-                  <span>{text}</span>
-                </Reveal>
-              ))}
+              </Reveal>
+              <Reveal delay={0.06}>
+                <h1>
+                  把经历，
+                  <br />
+                  写成一张
+                  <br />
+                  <span>能投的纸。</span>
+                  <span className="b-heading-spark" aria-hidden="true">
+                    ✳
+                  </span>
+                </h1>
+              </Reveal>
+              <Reveal delay={0.12}>
+                <p className="b-hero-description">
+                  从第一行文字，到一份拿得出手的简历。
+                  <br />
+                  写作、排版、协作，让好的经历被看见。
+                </p>
+                <div className="b-hero-actions">
+                  <Link href="/resumes" className="b-button b-button-primary">
+                    开始制作简历 <ArrowUpRight size={19} />
+                  </Link>
+                  <a href="#product-demo" className="b-text-link">
+                    先看看怎么用 <ArrowRight size={17} />
+                  </a>
+                </div>
+                <div className="b-hero-promises">
+                  <span>
+                    <Check size={14} /> 无需登录
+                  </span>
+                  <span>
+                    <Check size={14} /> 本地保存
+                  </span>
+                  <span>
+                    <Check size={14} /> 免费导出 PDF
+                  </span>
+                </div>
+              </Reveal>
             </div>
-          </div>
-        </section>
-        <section className="b-section b-container" id="features">
-          <Reveal className="b-section-heading">
-            <div>
-              <span className="b-eyebrow">01 / 写作是一段有方向的旅程</span>
-              <h2>
-                从“做过什么”，
-                <br />
-                到“我能带来什么”。
-              </h2>
+            <Reveal className="b-hero-art" delay={0.1}>
+              <PaperSculpture />
+            </Reveal>
+            <div className="b-hero-footnote">
+              <span>写下经历，也写下可能。</span>
+              <a href="#story">
+                向下探索 <ArrowRight size={14} />
+              </a>
+              <ReplayIntro />
             </div>
-            <p>
-              内容更清晰，风格更合适。
-              <br />
-              每一步，都向更好的表达靠近。
-            </p>
-          </Reveal>
-          <Reveal>
-            <StoryDemo />
-          </Reveal>
-        </section>
-        <section className="b-template-section b-section" id="templates">
-          <div className="b-container">
+          </section>
+          <ScrollStory />
+          <section className="b-product-section" id="product-demo">
+            <div className="b-container">
+              <Reveal className="b-product-heading">
+                <span className="b-eyebrow">从文字到成稿 / IN REAL TIME</span>
+                <h2>
+                  左边是经历。
+                  <br className="b-mobile-break" />
+                  右边是下一站。
+                </h2>
+                <p>不用在文字和排版之间来回切换，专注把自己讲清楚。</p>
+              </Reveal>
+              <Reveal className="b-product-frame">
+                <ProductDemo />
+              </Reveal>
+              <div className="b-product-values">
+                {[
+                  { icon: Code2, label: "双模式编辑", text: "按习惯，自由写" },
+                  { icon: Palette, label: "专业模板", text: "好内容，好呈现" },
+                  { icon: Users, label: "实时协作", text: "一起磨出好表达" },
+                  {
+                    icon: Download,
+                    label: "多格式导出",
+                    text: "准备好，即刻出发",
+                  },
+                ].map(({ icon: Icon, label, text }, i) => (
+                  <Reveal key={label} delay={i * 0.05}>
+                    <Icon size={21} />
+                    <b>{label}</b>
+                    <span>{text}</span>
+                  </Reveal>
+                ))}
+              </div>
+            </div>
+          </section>
+          <section className="b-section b-container" id="features">
             <Reveal className="b-section-heading">
               <div>
-                <span className="b-eyebrow">02 / 好的版式，让内容发光</span>
+                <span className="b-eyebrow">01 / 写作是一段有方向的旅程</span>
                 <h2>
-                  你的经历，
+                  从“做过什么”，
                   <br />
-                  值得一个好版面。
+                  到“我能带来什么”。
                 </h2>
               </div>
-              <Link href="/templates" className="b-text-link">
-                探索全部模板 <ArrowUpRight size={18} />
-              </Link>
-            </Reveal>
-            <div className="b-template-grid">
-              {templates.slice(0, 4).map((t, i) => (
-                <Reveal key={t.id} delay={i * 0.06}>
-                  <Link
-                    href={"/templates?template=" + t.id}
-                    className="b-template-card"
-                  >
-                    <div className={"b-template-stage b-template-stage-" + i}>
-                      <div className="b-template-top">
-                        <span>
-                          {String(i + 1).padStart(2, "0")} / {t.style}
-                        </span>
-                        <span>{t.premium ? "VIP" : "FREE"}</span>
-                      </div>
-                      <div className="b-template-paper">
-                        <ResumePaper
-                          markdown={t.markdown}
-                          compact
-                          appearance={{
-                            ...defaultAppearance,
-                            theme: t.theme,
-                            color: t.color,
-                            layout: t.publishedTheme?.style,
-                            css: t.publishedTheme?.css || "",
-                          }}
-                        />
-                      </div>
-                      <span className="b-template-open">
-                        <ArrowUpRight size={20} />
-                      </span>
-                    </div>
-                    <div className="b-template-meta">
-                      <b>{t.name}</b>
-                      <span>
-                        查看模板 <ArrowUpRight size={14} />
-                      </span>
-                    </div>
-                  </Link>
-                </Reveal>
-              ))}
-            </div>
-            {!templates.length && (
-              <Link href="/templates" className="b-template-fallback">
-                <Layers3 size={24} />
-                去模板中心，找到适合你的起点 <ArrowRight size={18} />
-              </Link>
-            )}
-          </div>
-        </section>
-        <section className="b-manifesto b-container">
-          <Reveal className="b-manifesto-art">
-            <img src="/brand/mark.png" alt="墨格折页 M 品牌标志" />
-            <span className="b-manifesto-orbit" />
-            <span>
-              YOUR WORDS.
-              <br />
-              YOUR WAY.
-            </span>
-          </Reveal>
-          <Reveal className="b-manifesto-copy">
-            <span className="b-eyebrow">03 / 你的经历，由你掌握</span>
-            <h2>
-              先安心写。
-              <br />
-              再决定，让谁看见。
-            </h2>
-            <p>
-              无需注册，在本地开始。需要时再用钱包登录，将选中的简历认领到云端。分享只读预览或邀请伙伴编辑，开启与关闭都由你决定。
-            </p>
-            <div className="b-manifesto-details">
-              <span>
-                <ShieldCheck size={18} />
-                本地优先
-              </span>
-              <span>
-                <Cloud size={18} />
-                可选云端同步
-              </span>
-              <span>
-                <Link2 size={18} />
-                可控的分享
-              </span>
-            </div>
-            <Link href="/account" className="b-text-link">
-              探索你的云端空间 <ArrowUpRight size={18} />
-            </Link>
-          </Reveal>
-        </section>
-        <section
-          className="b-section b-pricing-section b-container"
-          id="pricing"
-        >
-          <Reveal className="b-section-heading">
-            <div>
-              <span className="b-eyebrow">04 / 为下一站，留一点空间</span>
-              <h2>
-                轻松开始。
+              <p>
+                内容更清晰，风格更合适。
                 <br />
-                长久相伴。
-              </h2>
-            </div>
-            <p>
-              本地写作与导出，免费开始。
-              <br />
-              想要更多，再选择永久 VIP。
-            </p>
-          </Reveal>
-          <div className="b-plan-grid">
-            <Reveal className="b-plan">
-              <span className="b-plan-kicker">日常准备 / FREE</span>
-              <div className="b-plan-price">
-                <h3>免费</h3>
-                <span>随时开始，从容准备。</span>
-              </div>
-              <ul>
-                <li>
-                  <Check />
-                  本地编辑与免费导出
-                </li>
-                <li>
-                  <Check />
-                  免费模板与排版工具
-                </li>
-                <li>
-                  <Check />
-                  云端 {config?.quotas.freeCount ?? 3} 份简历 ·{" "}
-                  {config?.quotas.freeMB ?? 10} MB
-                </li>
-                <li>
-                  <Check />
-                  每天 {config?.quotas.freeAI ?? 3} 次 AI 任务
-                </li>
-              </ul>
-              <Link href="/resumes" className="b-button b-button-outline">
-                开始制作 <ArrowRight size={17} />
-              </Link>
+                每一步，都向更好的表达靠近。
+              </p>
             </Reveal>
-            <Reveal className="b-plan b-plan-vip" delay={0.06}>
-              <div className="b-plan-label">
-                <span className="b-plan-kicker">更多可能 / 永久 VIP</span>
+            <Reveal>
+              <StoryDemo />
+            </Reveal>
+          </section>
+          <TemplateGallery templates={templates} />
+          <section className="b-manifesto b-container">
+            <Reveal className="b-manifesto-art">
+              <img src="/brand/mark.svg" alt="墨格折页 M 品牌标志" />
+              <span className="b-manifesto-orbit" />
+              <span>
+                YOUR WORDS.
+                <br />
+                YOUR WAY.
+              </span>
+            </Reveal>
+            <Reveal className="b-manifesto-copy">
+              <span className="b-eyebrow">03 / 你的经历，由你掌握</span>
+              <h2>
+                先安心写。
+                <br />
+                再决定，让谁看见。
+              </h2>
+              <p>
+                无需注册，在本地开始。需要时再用钱包登录，将选中的简历认领到云端。分享只读预览或邀请伙伴编辑，开启与关闭都由你决定。
+              </p>
+              <div className="b-manifesto-details">
                 <span>
-                  <Sparkles size={13} />
-                  一次支持，长期拥有
+                  <ShieldCheck size={18} />
+                  本地优先
+                </span>
+                <span>
+                  <Cloud size={18} />
+                  可选云端同步
+                </span>
+                <span>
+                  <Link2 size={18} />
+                  可控的分享
                 </span>
               </div>
-              <div className="b-plan-price">
-                <h3>
-                  {config?.payment.amount || "1"}
-                  <small>{config?.payment.symbol || "u"}</small>
-                </h3>
-                <span>一次付款 · 不自动续费</span>
-              </div>
-              <ul>
-                <li>
-                  <Check />
-                  解锁全部高级模板
-                </li>
-                <li>
-                  <Check />
-                  云端 {config?.quotas.vipCount ?? 50} 份简历 ·{" "}
-                  {config?.quotas.vipMB ?? 100} MB
-                </li>
-                <li>
-                  <Check />
-                  每天 {config?.quotas.vipAI ?? 30} 次 AI 任务
-                </li>
-                <li>
-                  <Check />
-                  为不同机会，保留更多投递版本
-                </li>
-              </ul>
-              <Link href="/vip" className="b-button b-button-primary">
-                了解会员权益 <ArrowUpRight size={17} />
+              <Link href="/account" className="b-text-link">
+                探索你的云端空间 <ArrowUpRight size={18} />
               </Link>
-              <small className="b-payment-note">
-                网络、币种与金额以订单为准，Gas 另付。
-              </small>
             </Reveal>
-          </div>
-        </section>
-        <section className="b-final">
-          <div className="b-final-lines" aria-hidden="true" />
-          <Reveal>
-            <span className="b-eyebrow">MAKE YOUR NEXT CHAPTER.</span>
-            <h2>
-              每一段经历，
-              <br />
-              都能折出新的可能。
-            </h2>
-            <Link href="/resumes" className="b-button b-button-white">
-              写下我的下一站 <ArrowUpRight size={20} />
-            </Link>
-            <p>把经历，写成一张能投的纸。</p>
-          </Reveal>
-          <div className="b-final-paper" aria-hidden="true">
-            <img src="/brand/mark.png" alt="" />
-            <span />
-            <span />
-            <span />
-          </div>
-        </section>
-      </main>
-      <Footer />
-    </div>
+          </section>
+          <section
+            className="b-section b-pricing-section b-container"
+            id="pricing"
+          >
+            <Reveal className="b-section-heading">
+              <div>
+                <span className="b-eyebrow">04 / 为下一站，留一点空间</span>
+                <h2>
+                  轻松开始。
+                  <br />
+                  长久相伴。
+                </h2>
+              </div>
+              <p>
+                本地写作与导出，免费开始。
+                <br />
+                想要更多，再选择永久 VIP。
+              </p>
+            </Reveal>
+            <div className="b-plan-grid">
+              <Reveal className="b-plan">
+                <span className="b-plan-kicker">日常准备 / FREE</span>
+                <div className="b-plan-price">
+                  <h3>免费</h3>
+                  <span>随时开始，从容准备。</span>
+                </div>
+                <ul>
+                  <li>
+                    <Check />
+                    本地编辑与免费导出
+                  </li>
+                  <li>
+                    <Check />
+                    免费模板与排版工具
+                  </li>
+                  <li>
+                    <Check />
+                    云端 {config?.quotas.freeCount ?? 3} 份简历 ·{" "}
+                    {config?.quotas.freeMB ?? 10} MB
+                  </li>
+                  <li>
+                    <Check />
+                    每天 {config?.quotas.freeAI ?? 3} 次 AI 任务
+                  </li>
+                </ul>
+                <Link href="/resumes" className="b-button b-button-outline">
+                  开始制作 <ArrowRight size={17} />
+                </Link>
+              </Reveal>
+              <Reveal className="b-plan b-plan-vip" delay={0.06}>
+                <div className="b-plan-label">
+                  <span className="b-plan-kicker">更多可能 / 永久 VIP</span>
+                  <span>
+                    <Sparkles size={13} />
+                    一次支持，长期拥有
+                  </span>
+                </div>
+                <div className="b-plan-price">
+                  <h3>
+                    {config?.payment.amount || "1"}
+                    <small>{config?.payment.symbol || "u"}</small>
+                  </h3>
+                  <span>一次付款 · 不自动续费</span>
+                </div>
+                <ul>
+                  <li>
+                    <Check />
+                    解锁全部高级模板
+                  </li>
+                  <li>
+                    <Check />
+                    云端 {config?.quotas.vipCount ?? 50} 份简历 ·{" "}
+                    {config?.quotas.vipMB ?? 100} MB
+                  </li>
+                  <li>
+                    <Check />
+                    每天 {config?.quotas.vipAI ?? 30} 次 AI 任务
+                  </li>
+                  <li>
+                    <Check />
+                    为不同机会，保留更多投递版本
+                  </li>
+                </ul>
+                <Link href="/vip" className="b-button b-button-primary">
+                  了解会员权益 <ArrowUpRight size={17} />
+                </Link>
+                <small className="b-payment-note">
+                  网络、币种与金额以订单为准，Gas 另付。
+                </small>
+              </Reveal>
+            </div>
+          </section>
+          <section className="b-final">
+            <div className="b-final-lines" aria-hidden="true" />
+            <img
+              className="b-final-ink"
+              src="/brand/folded-order.png"
+              alt=""
+              loading="lazy"
+              aria-hidden="true"
+            />
+            <Reveal>
+              <span className="b-eyebrow">MAKE YOUR NEXT CHAPTER.</span>
+              <h2>
+                每一段经历，
+                <br />
+                都能折出新的可能。
+              </h2>
+              <Link href="/resumes" className="b-button b-button-white">
+                写下我的下一站 <ArrowUpRight size={20} />
+              </Link>
+              <p>把经历，写成一张能投的纸。</p>
+            </Reveal>
+            <div className="b-final-paper" aria-hidden="true">
+              <img src="/brand/mark.svg" alt="" />
+              <span />
+              <span />
+              <span />
+            </div>
+          </section>
+        </main>
+        <Footer />
+      </div>
+    </LandingExperience>
   );
 }

@@ -34,9 +34,11 @@ export type PayOrder = {
 export function WalletControl({
   order,
   onPaid,
+  compact = false,
 }: {
   order?: PayOrder;
   onPaid?: (hash: string) => void;
+  compact?: boolean;
 }) {
   const session = useSession(),
     status = useStatus(),
@@ -68,8 +70,8 @@ export function WalletControl({
     );
   return (
     <div className="wallet-controls">
-      <Runtime order={order} onPaid={onPaid} />
-      {session.data?.user && (
+      <Runtime order={order} onPaid={onPaid} compact={compact} />
+      {session.data?.user && !compact && (
         <Button
           variant="ghost"
           onPress={async () => {

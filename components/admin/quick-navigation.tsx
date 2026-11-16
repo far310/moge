@@ -1,7 +1,7 @@
 "use client";
 import { useContext, useEffect, useId, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Button, Input, Modal, TextField } from "@heroui/react";
+import { Button, InputGroup, Modal, TextField } from "@heroui/react";
 import { ArrowUpRight, Command, Search, SearchX } from "lucide-react";
 import { adminGroups } from "./navigation";
 import { DirtyContext } from "./shared";
@@ -68,7 +68,7 @@ export function QuickNavigation() {
       <Modal.Backdrop
         isOpen={open}
         onOpenChange={changeOpen}
-        className="adm-command-backdrop"
+        className="adm-theme adm-command-backdrop"
       >
         <Modal.Container placement="top" size="md">
           <Modal.Dialog className="adm-command">
@@ -86,35 +86,42 @@ export function QuickNavigation() {
                   setActive(0);
                 }}
               >
-                <Search size={19} />
-                <Input
-                  autoFocus
-                  placeholder="要前往哪个页面？"
-                  role="combobox"
-                  aria-controls={id}
-                  aria-expanded="true"
-                  aria-activedescendant={
-                    results[active] ? `${id}-${active}` : undefined
-                  }
-                  onKeyDown={(event) => {
-                    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-                      event.preventDefault();
-                      setActive((index) =>
-                        Math.max(
-                          0,
-                          Math.min(
-                            results.length - 1,
-                            index + (event.key === "ArrowDown" ? 1 : -1),
+                <InputGroup>
+                  <InputGroup.Prefix>
+                    <Search size={19} />
+                  </InputGroup.Prefix>
+                  <InputGroup.Input
+                    autoFocus
+                    placeholder="要前往哪个页面？"
+                    role="combobox"
+                    aria-controls={id}
+                    aria-expanded="true"
+                    aria-activedescendant={
+                      results[active] ? `${id}-${active}` : undefined
+                    }
+                    onKeyDown={(event) => {
+                      if (
+                        event.key === "ArrowDown" ||
+                        event.key === "ArrowUp"
+                      ) {
+                        event.preventDefault();
+                        setActive((index) =>
+                          Math.max(
+                            0,
+                            Math.min(
+                              results.length - 1,
+                              index + (event.key === "ArrowDown" ? 1 : -1),
+                            ),
                           ),
-                        ),
-                      );
-                    }
-                    if (event.key === "Enter") {
-                      event.preventDefault();
-                      navigate(active);
-                    }
-                  }}
-                />
+                        );
+                      }
+                      if (event.key === "Enter") {
+                        event.preventDefault();
+                        navigate(active);
+                      }
+                    }}
+                  />
+                </InputGroup>
               </TextField>
               <div
                 className="adm-command-results"

@@ -25,7 +25,7 @@ import {
   Download,
   Cloud,
   Users,
-  ImagePlus,
+  IdCard,
   Underline,
   Highlighter,
   Strikethrough,
@@ -47,6 +47,7 @@ import { useNotice } from "../providers";
 import { DocumentTools } from "./document-tools";
 import { AIDialog } from "./ai-dialog";
 import { Dialog } from "../dialog";
+import { SettingSlider } from "../ui/studio-controls";
 import type { Join } from "./cloud-editor";
 type Props = {
   id: string;
@@ -586,7 +587,7 @@ function Session({
               </button>
             ))}
             <label className="cloud-image-upload" title="上传证件照">
-              <ImagePlus size={16} />
+              <IdCard size={16} />
               <input
                 type="file"
                 accept="image/png,image/jpeg,image/webp"
@@ -658,20 +659,16 @@ function Session({
                 onChange={(e) => appearance({ color: e.target.value })}
               />
             </label>
-            <label>
-              字号
-              <input
-                type="number"
-                min={9}
-                max={18}
-                disabled={readonly}
-                value={resume.appearance.fontSize}
-                onChange={(e) => {
-                  const size = Number(e.target.value);
-                  if (size >= 9 && size <= 18) appearance({ fontSize: size });
-                }}
-              />
-            </label>
+            <SettingSlider
+              label="正文大小"
+              min={9}
+              max={18}
+              step={0.5}
+              unit=" px"
+              disabled={readonly}
+              value={resume.appearance.fontSize}
+              onChange={(fontSize) => appearance({ fontSize })}
+            />
             <label>
               字体
               <select
@@ -686,35 +683,25 @@ function Session({
                 <option value="mono">等宽</option>
               </select>
             </label>
-            <label>
-              行距
-              <input
-                type="number"
-                min={1.2}
-                max={2.4}
-                step={0.05}
-                disabled={readonly}
-                value={resume.appearance.lineHeight}
-                onChange={(e) => {
-                  const v = Number(e.target.value);
-                  if (v >= 1.2 && v <= 2.4) appearance({ lineHeight: v });
-                }}
-              />
-            </label>
-            <label>
-              页面留白
-              <input
-                type="number"
-                min={24}
-                max={70}
-                disabled={readonly}
-                value={resume.appearance.pagePadding}
-                onChange={(e) => {
-                  const v = Number(e.target.value);
-                  if (v >= 24 && v <= 70) appearance({ pagePadding: v });
-                }}
-              />
-            </label>
+            <SettingSlider
+              label="行间距"
+              min={1.2}
+              max={2.4}
+              step={0.05}
+              disabled={readonly}
+              value={resume.appearance.lineHeight}
+              onChange={(lineHeight) => appearance({ lineHeight })}
+            />
+            <SettingSlider
+              label="页面留白"
+              min={24}
+              max={70}
+              step={2}
+              unit=" px"
+              disabled={readonly}
+              value={resume.appearance.pagePadding}
+              onChange={(pagePadding) => appearance({ pagePadding })}
+            />
             <label className="check-label">
               <input
                 type="checkbox"

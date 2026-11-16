@@ -19,26 +19,6 @@ export function splitLayout(markdown: string): LayoutPart[] {
     parts.push({ kind: "markdown", content: markdown.slice(last) });
   return parts.filter((p) => p.content.trim());
 }
-export const iconSymbols: Record<string, string> = {
-  email: "✉",
-  email2: "✉",
-  phone: "☎",
-  location: "⌖",
-  github: "◈",
-  blog: "↗",
-  weixin: "◉",
-  info: "●",
-  school: "◇",
-  link: "↗",
-  calendar: "◷",
-  award: "✦",
-};
-export function iconText(markdown: string) {
-  return markdown.replace(
-    /icon:([a-z0-9_-]+)/gi,
-    (match, name: string) => iconSymbols[name] || match,
-  );
-}
 /** A conservative typography subset: shared resumes cannot load CSS resources or style the application shell. */
 export function scopeCss(css: string) {
   const allowed =

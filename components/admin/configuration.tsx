@@ -9,7 +9,7 @@ import {
   type UseFormReturn,
 } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Button, Tabs } from "@heroui/react";
+import { Accordion, Button, Card, Tabs, buttonVariants } from "@heroui/react";
 import { AdminCheckbox, AdminField, AdminTextArea } from "./controls";
 import { DataGrid } from "../ui/data-grid";
 import {
@@ -25,6 +25,7 @@ import {
 import { api } from "@/lib/platform-client";
 import { configSchema, type PlatformConfig } from "@/lib/platform-config";
 import {
+  AdminAlert,
   Heading,
   Panel,
   QueryState,
@@ -178,7 +179,10 @@ export function ConfigEditor({ section }: { section: "ai" | "billing" }) {
             : "配置稳定币收款与用户权益，保存草稿后到配置发布页统一生效。"
         }
         action={
-          <Link href="/admin/releases" className="adm-link-button">
+          <Link
+            href="/admin/releases"
+            className={buttonVariants({ variant: "outline" })}
+          >
             配置发布 <ArrowRight size={15} />
           </Link>
         }
@@ -207,15 +211,11 @@ export function ConfigEditor({ section }: { section: "ai" | "billing" }) {
             </Button>
           </div>
           {workspace.data?.headId !== baseline.head && (
-            <div className="adm-inline-error" role="alert">
+            <AdminAlert>
               平台草稿已在其他页面更新。当前输入已保留，请重新载入并对比后保存。
-            </div>
+            </AdminAlert>
           )}
-          {action.error && (
-            <div className="adm-inline-error" role="alert">
-              {action.error}
-            </div>
-          )}
+          {action.error && <AdminAlert>{action.error}</AdminAlert>}
           {section === "ai" ? (
             <>
               <Panel
@@ -265,27 +265,42 @@ export function ConfigEditor({ section }: { section: "ai" | "billing" }) {
                         "textarea",
                         "保存为草稿不会影响当前用户调用。",
                       )}
-                      <details className="adm-advanced">
-                        <summary>输入输出限制与估算费率</summary>
-                        <div className="adm-form-grid">
-                          {f(`ai.${task}.inputLimit`, "输入字符上限", "number")}
-                          {f(
-                            `ai.${task}.outputLimit`,
-                            "输出 Token 上限",
-                            "number",
-                          )}
-                          {f(
-                            `ai.${task}.inputRate`,
-                            "输入每百万 Token 费率",
-                            "number",
-                          )}
-                          {f(
-                            `ai.${task}.outputRate`,
-                            "输出每百万 Token 费率",
-                            "number",
-                          )}
-                        </div>
-                      </details>
+                      <Accordion className="adm-advanced">
+                        <Accordion.Item>
+                          <Accordion.Heading>
+                            <Accordion.Trigger>
+                              输入输出限制与估算费率
+                              <Accordion.Indicator />
+                            </Accordion.Trigger>
+                          </Accordion.Heading>
+                          <Accordion.Panel>
+                            <Accordion.Body>
+                              <div className="adm-form-grid">
+                                {f(
+                                  `ai.${task}.inputLimit`,
+                                  "输入字符上限",
+                                  "number",
+                                )}
+                                {f(
+                                  `ai.${task}.outputLimit`,
+                                  "输出 Token 上限",
+                                  "number",
+                                )}
+                                {f(
+                                  `ai.${task}.inputRate`,
+                                  "输入每百万 Token 费率",
+                                  "number",
+                                )}
+                                {f(
+                                  `ai.${task}.outputRate`,
+                                  "输出每百万 Token 费率",
+                                  "number",
+                                )}
+                              </div>
+                            </Accordion.Body>
+                          </Accordion.Panel>
+                        </Accordion.Item>
+                      </Accordion>
                     </div>
                   </Tabs.Panel>
                 </Tabs>
@@ -373,9 +388,9 @@ export function ConfigEditor({ section }: { section: "ai" | "billing" }) {
             </>
           )}
           {Object.keys(form.formState.errors).length > 0 && (
-            <p className="adm-inline-error" role="alert">
+            <AdminAlert>
               部分字段填写不完整或格式无效，请检查标红字段。
-            </p>
+            </AdminAlert>
           )}
           <div className="adm-save-bar">
             <div>
@@ -510,7 +525,7 @@ export function Releases() {
       />
       {d && (
         <>
-          <div className="adm-release-summary">
+          <Card className="adm-release-summary">
             <div>
               <span>当前线上版本</span>
               <strong>
@@ -532,12 +547,8 @@ export function Releases() {
                 draft ? (draft.tested ? "测试已通过" : "待测试") : "与线上一致"
               }
             />
-          </div>
-          {action.error && (
-            <p className="adm-inline-error" role="alert">
-              {action.error}
-            </p>
-          )}
+          </Card>
+          {action.error && <AdminAlert>{action.error}</AdminAlert>}
           <Panel
             title="本次发布变更"
             description="对比当前线上配置与平台工作草稿，发布将使全部改动一起生效。"
@@ -632,15 +643,9 @@ export function Releases() {
                   </Button>
                 </div>
                 {testResult?.id === draft.id && (
-                  <div
-                    className={
-                      testResult.ok ? "adm-callout" : "adm-inline-error"
-                    }
-                    role="status"
-                  >
-                    {testResult.ok && <CheckCircle2 size={16} />}{" "}
+                  <AdminAlert status={testResult.ok ? "success" : "danger"}>
                     {testResult.message}
-                  </div>
+                  </AdminAlert>
                 )}
               </>
             ) : (
@@ -684,10 +689,21 @@ export function Releases() {
                     <>
                       <code>{v.id.slice(0, 8)}</code>
                       {showHistory && (
-                        <details className="adm-version-detail">
-                          <summary>查看配置（密钥已遮罩）</summary>
-                          <pre>{JSON.stringify(v.value, null, 2)}</pre>
-                        </details>
+                        <Accordion className="adm-version-detail">
+                          <Accordion.Item>
+                            <Accordion.Heading>
+                              <Accordion.Trigger>
+                                查看配置（密钥已遮罩）
+                                <Accordion.Indicator />
+                              </Accordion.Trigger>
+                            </Accordion.Heading>
+                            <Accordion.Panel>
+                              <Accordion.Body>
+                                <pre>{JSON.stringify(v.value, null, 2)}</pre>
+                              </Accordion.Body>
+                            </Accordion.Panel>
+                          </Accordion.Item>
+                        </Accordion>
                       )}
                     </>
                   ),

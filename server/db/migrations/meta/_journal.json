@@ -36,6 +36,13 @@
       "when": 1794562898451,
       "tag": "0004_private_schema",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1794813031691,
+      "tag": "0005_short_share_links",
+      "breakpoints": true
     }
   ]
 }

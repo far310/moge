@@ -433,7 +433,125 @@ async function main() {
     { mode: "preview", enabled: true, pdf: false, publish: true },
     a.cookie,
   );
+  assert.match(view.shortCode, /^[A-Za-z0-9]{5}$/);
+  assert.equal(edit.shortCode, null);
+  await request("share/" + view.shortCode);
+  // Simulate a link created before short codes existed. Listing upgrades it once.
+  await db()
+    .update(shares)
+    .set({ shortCode: null })
+    .where(eq(shares.id, view.id));
+  const upgraded = (
+    await request("resumes/" + id + "/shares", "GET", undefined, a.cookie)
+  ).data.find((s: { mode: string }) => s.mode === "preview");
+  assert.match(upgraded.shortCode, /^[A-Za-z0-9]{5}$/);
+  assert.equal(upgraded.token, view.token);
+  view.shortCode = upgraded.shortCode;
+  const listedAgain = (
+    await request("resumes/" + id + "/shares", "GET", undefined, a.cookie)
+  ).data.find((s: { mode: string }) => s.mode === "preview");
+  assert.equal(listedAgain.shortCode, view.shortCode);
+  await request("share/" + view.token);
+  await request("share/" + view.shortCode);
+  const localSnapshot = {
+    ...local,
+    markdown: "# 本地发布专用版本\n\n保留当前本地内容。",
+    appearance: {
+      ...local.appearance,
+      photoScale: 12,
+      photoScaleY: 8,
+      photoPosition: { x: 80, y: 45, unit: "px" },
+    },
+  };
+  const localSharePath = "resumes/" + claimed.data.id + "/shares";
+  const localPublication = (
+    await request(
+      localSharePath,
+      "POST",
+      {
+        mode: "preview",
+        enabled: true,
+        publish: true,
+        pdf: false,
+        snapshot: localSnapshot,
+      },
+      a.cookie,
+    )
+  ).data;
+  const published = (await request("share/" + localPublication.token)).data
+    .resume;
+  assert.match(localPublication.shortCode, /^[A-Za-z0-9]{5}$/);
+  assert.equal(
+    (await request("share/" + localPublication.shortCode)).data.resume.markdown,
+    localSnapshot.markdown,
+  );
+  assert.equal(published.markdown, localSnapshot.markdown);
+  assert.deepEqual(published.appearance, localSnapshot.appearance);
+  assert.equal(published.id, claimed.data.id);
+  assert.notEqual(
+    (await materialize(claimed.data.id)).resume.markdown,
+    localSnapshot.markdown,
+  );
+  await request(
+    localSharePath,
+    "POST",
+    { mode: "preview", enabled: true, snapshot: localSnapshot },
+    a.cookie,
+    400,
+  );
+  await request(
+    localSharePath,
+    "POST",
+    { mode: "edit", enabled: true, publish: true, snapshot: localSnapshot },
+    a.cookie,
+    400,
+  );
+  await request(
+    localSharePath,
+    "POST",
+    { mode: "preview", enabled: true, publish: true, snapshot: localSnapshot },
+    b.cookie,
+    403,
+  );
+  await request(
+    localSharePath,
+    "POST",
+    { mode: "preview", enabled: false },
+    a.cookie,
+  );
+  await request("share/" + localPublication.token, "GET", undefined, "", 404);
+  await request(
+    "share/" + localPublication.shortCode,
+    "GET",
+    undefined,
+    "",
+    404,
+  );
+  const republished = (
+    await request(
+      localSharePath,
+      "POST",
+      {
+        mode: "preview",
+        enabled: true,
+        publish: true,
+        snapshot: { ...localSnapshot, markdown: "# 更新后的本地版本" },
+      },
+      a.cookie,
+    )
+  ).data;
+  assert.equal(republished.token, localPublication.token);
+  assert.equal(republished.shortCode, localPublication.shortCode);
+  await request("share/" + republished.shortCode);
+  assert.equal(
+    (await request("share/" + republished.token)).data.resume.markdown,
+    "# 更新后的本地版本",
+  );
+  console.log(
+    "PASS local snapshot publication, independent cloud original, owner-only controls and stable revoked/reopened links",
+  );
   await request("share/" + view.token + "/pdf", "POST", undefined, "", 403);
+  await request("share/" + view.shortCode + "/pdf", "POST", undefined, "", 403);
   await request(
     "resumes/" + id + "/shares?share=" + edit.token,
     "POST",

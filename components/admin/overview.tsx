@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { Card, ProgressBar, buttonVariants } from "@heroui/react";
 import { DataGrid } from "../ui/data-grid";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -37,7 +38,10 @@ export function AdminOverview() {
         title="平台概览"
         description="查看平台经营数据、服务状态与待处理事项。"
         action={
-          <Link href="/admin/releases" className="adm-link-button">
+          <Link
+            href="/admin/releases"
+            className={buttonVariants({ variant: "outline" })}
+          >
             配置发布 <ArrowUpRight size={16} />
           </Link>
         }
@@ -70,14 +74,14 @@ export function AdminOverview() {
             ].map(([label, value, note, Icon]) => {
               const I = Icon as typeof Users;
               return (
-                <article className="adm-metric" key={String(label)}>
+                <Card className="adm-metric" key={String(label)}>
                   <div>
                     <span>{String(label)}</span>
                     <I size={18} />
                   </div>
                   <strong>{Number(value).toLocaleString()}</strong>
                   <small>{String(note)}</small>
-                </article>
+                </Card>
               );
             })}
           </div>
@@ -99,9 +103,16 @@ export function AdminOverview() {
                         <Badge value={o.status} />
                         <strong>{o.count}</strong>
                       </div>
-                      <div className="adm-progress">
-                        <i style={{ width: (o.count / total) * 100 + "%" }} />
-                      </div>
+                      <ProgressBar
+                        aria-label={o.status + "订单占比"}
+                        value={o.count}
+                        maxValue={total}
+                        className="adm-progress"
+                      >
+                        <ProgressBar.Track>
+                          <ProgressBar.Fill />
+                        </ProgressBar.Track>
+                      </ProgressBar>
                     </div>
                   ))}
                 </div>

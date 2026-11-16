@@ -93,6 +93,7 @@ export const shares = moge.table(
       .references(() => documents.id, { onDelete: "cascade" })
       .notNull(),
     token: text().notNull().unique(),
+    shortCode: text().unique(),
     mode: text().$type<"preview" | "edit">().notNull(),
     enabled: boolean().default(true).notNull(),
     pdf: boolean().default(false).notNull(),

@@ -1,9 +1,16 @@
 "use client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { useState, useEffect, createContext, useContext } from "react";
+import {
+  useState,
+  useEffect,
+  createContext,
+  useContext,
+  Suspense,
+} from "react";
 import { initialize, useLibrary } from "@/lib/store";
 import { CheckCircle2, AlertCircle, X } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { PageTransition } from "./brand/page-transition";
 const NoticeContext = createContext<(message: string) => void>(() => {});
 export const useNotice = () => useContext(NoticeContext);
 export function Providers({ children }: { children: React.ReactNode }) {
@@ -26,6 +33,9 @@ export function Providers({ children }: { children: React.ReactNode }) {
     <QueryClientProvider client={client}>
       <NoticeContext value={setNotice}>
         {children}
+        <Suspense fallback={null}>
+          <PageTransition />
+        </Suspense>
         {error && (
           <div role="alert" className="storage-error">
             <AlertCircle size={18} />

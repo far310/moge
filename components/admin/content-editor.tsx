@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { useQuery } from "@tanstack/react-query";
-import { Button } from "@heroui/react";
+import { Button, buttonVariants } from "@heroui/react";
 import {
   AdminCheckbox,
   AdminField,
@@ -17,6 +17,7 @@ import { defaultAppearance } from "@/lib/model";
 import { sampleMarkdown } from "@/lib/templates";
 import { ResumePaper } from "../resume-paper";
 import {
+  AdminAlert,
   Heading,
   Panel,
   QueryState,
@@ -341,11 +342,7 @@ export function ContentEditor({
               </aside>
             )}
           </div>
-          {action.error && (
-            <p className="adm-inline-error" role="alert">
-              {action.error}
-            </p>
-          )}
+          {action.error && <AdminAlert>{action.error}</AdminAlert>}
           <div className="adm-save-bar">
             <div>
               <strong>

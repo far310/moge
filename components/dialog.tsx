@@ -7,6 +7,8 @@ export function Dialog({
   description,
   children,
   wide = false,
+  dismissible = true,
+  className = "",
 }: {
   open: boolean;
   onClose: () => void;
@@ -14,18 +16,22 @@ export function Dialog({
   description?: string;
   children: React.ReactNode;
   wide?: boolean;
+  dismissible?: boolean;
+  className?: string;
 }) {
   return (
     <Modal.Backdrop
       isOpen={open}
+      isDismissable={dismissible}
+      isKeyboardDismissDisabled={!dismissible}
       onOpenChange={(isOpen) => {
         if (!isOpen) onClose();
       }}
       variant="blur"
     >
       <Modal.Container size={wide ? "lg" : "md"} scroll="inside">
-        <Modal.Dialog className="moge-dialog">
-          <Modal.CloseTrigger aria-label="关闭" />
+        <Modal.Dialog className={`moge-dialog ${className}`.trim()}>
+          {dismissible && <Modal.CloseTrigger aria-label="关闭" />}
           <Modal.Header>
             <Modal.Heading>{title}</Modal.Heading>
             {description && <p className="muted">{description}</p>}

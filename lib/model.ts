@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { resumeTitle } from "./resume-title";
+import { paperSizeIds } from "./paper";
 export const pluginIds = [
   "check",
   "fit",
@@ -24,8 +25,27 @@ export const appearanceSchema = z.object({
   fontSize: z.number().min(9).max(18).default(12),
   lineHeight: z.number().min(1.2).max(2.4).default(1.65),
   pagePadding: z.number().min(24).max(70).default(44),
+  paperSize: z.enum(paperSizeIds).default("a4"),
+  paperColor: z
+    .string()
+    .regex(/^#[0-9a-f]{6}$/i)
+    .default("#ffffff"),
   fit: z.boolean().default(false),
   photo: z.string().default(""),
+  photoScale: z.number().min(0.25).default(1),
+  photoScaleY: z.number().min(0.25).nullable().default(null),
+  photoPosition: z
+    .object({
+      x: z.number().min(0),
+      y: z.number().min(0),
+      unit: z.literal("px").optional(),
+    })
+    .refine(
+      (position) =>
+        position.unit === "px" || (position.x <= 1 && position.y <= 1),
+    )
+    .nullable()
+    .default(null),
   css: z.string().default(""),
 });
 export const resumeSchema = z.object({

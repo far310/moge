@@ -5,6 +5,7 @@ import { useNotice } from "./providers";
 import { useState, useEffect, useRef, type CSSProperties } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@heroui/react";
+import { StudioSegments } from "./ui/studio-controls";
 import { LibrarySearch } from "./ui/library-search";
 import {
   ArrowUpRight,
@@ -31,6 +32,8 @@ export function TemplateLibrary() {
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<ResumeTemplate | null>(null);
   const [source, setSource] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const creatingRef = useRef(false);
   const previewRef = useRef<HTMLDivElement>(null);
   const [previewScale, setPreviewScale] = useState(0.3);
   useEffect(() => {
@@ -68,21 +71,37 @@ export function TemplateLibrary() {
   });
   useEffect(() => {
     const id = params.get("template");
-    if (id && templates.length)
+    if (id && templates.length) {
       setSelected(templates.find((t) => t.id === id) || null);
+      setSource(false);
+    }
   }, [params, templates]);
   const filtered = templates.filter(
     (t) =>
       (category === "全部" || t.category === category) &&
       (style === "全部风格" || t.style === style) &&
-      t.name.toLowerCase().includes(search.toLowerCase()),
+      t.name.toLowerCase().includes(search.trim().toLowerCase()),
   );
+  function closePreview() {
+    if (creatingRef.current) return;
+    setSelected(null);
+    if (params.has("template")) {
+      const next = new URLSearchParams(params.toString());
+      next.delete("template");
+      router.replace("/templates" + (next.size ? "?" + next.toString() : ""), {
+        scroll: false,
+      });
+    }
+  }
   async function useTemplate(t: ResumeTemplate) {
+    if (creatingRef.current) return;
     if (t.premium) {
       if (!session.data?.user?.vip) {
         router.push("/vip");
         return;
       }
+      creatingRef.current = true;
+      setCreating(true);
       try {
         const r = await api<{ id: string }>("resumes", "POST", {
           templateId: t.id,
@@ -90,6 +109,9 @@ export function TemplateLibrary() {
         router.push("/cloud/" + r.id);
       } catch (e) {
         notice((e as Error).message);
+      } finally {
+        creatingRef.current = false;
+        setCreating(false);
       }
       return;
     }
@@ -100,7 +122,10 @@ export function TemplateLibrary() {
       layout: t.publishedTheme?.style,
       css: t.publishedTheme?.css || "",
     });
-    insertResume(r);
+    if (!insertResume(r)) {
+      notice("浏览器保存失败，请下载备份后重试");
+      return;
+    }
     router.push(`/editor/${r.id}`);
   }
   return (
@@ -178,16 +203,16 @@ export function TemplateLibrary() {
         ) : !filtered.length ? (
           <div className="empty-state">
             没有匹配的模板。
-            <button
-              className="text-btn"
-              onClick={() => {
+            <Button
+              variant="ghost"
+              onPress={() => {
                 setSearch("");
                 setCategory("全部");
                 setStyle("全部风格");
               }}
             >
               清除筛选
-            </button>
+            </Button>
           </div>
         ) : (
           <div className="template-grid">
@@ -252,7 +277,8 @@ export function TemplateLibrary() {
       </div>
       <Dialog
         open={!!selected}
-        onClose={() => setSelected(null)}
+        dismissible={!creating}
+        onClose={closePreview}
         title={selected?.name || "模板预览"}
         description={selected?.description}
         wide
@@ -260,20 +286,19 @@ export function TemplateLibrary() {
         {selected && (
           <>
             <div className="template-detail-actions">
-              <div className="segmented">
-                <button
-                  className={!source ? "active" : ""}
-                  onClick={() => setSource(false)}
-                >
-                  <Eye size={14} /> 版式预览
-                </button>
-                <button
-                  className={source ? "active" : ""}
-                  onClick={() => setSource(true)}
-                >
-                  <Code2 size={14} /> Markdown 源码
-                </button>
-              </div>
+              <StudioSegments
+                label="模板查看方式"
+                value={source ? "source" : "preview"}
+                onChange={(value) => setSource(value === "source")}
+                options={[
+                  { id: "preview", label: "版式预览", icon: <Eye size={14} /> },
+                  {
+                    id: "source",
+                    label: "Markdown 源码",
+                    icon: <Code2 size={14} />,
+                  },
+                ]}
+              />
               <Button
                 variant="outline"
                 onPress={() =>
@@ -310,6 +335,7 @@ export function TemplateLibrary() {
               <span className="muted">新建简历，不会覆盖已有内容。</span>
               <Button
                 className="primary-btn"
+                isPending={creating}
                 onPress={() => useTemplate(selected)}
               >
                 {selected.premium && !session.data?.user?.vip

@@ -1,5 +1,5 @@
 "use client";
-import { createAppKit, useAppKit } from "@reown/appkit/react";
+import { AppKitAccountButton, createAppKit } from "@reown/appkit/react";
 import { WagmiAdapter } from "@reown/appkit-adapter-wagmi";
 import {
   base,
@@ -15,11 +15,17 @@ import {
   useSwitchChain,
   useWriteContract,
 } from "wagmi";
-import { createSiweMessage } from "viem/siwe";
+import { getConnection, watchConnection } from "@wagmi/core";
 import { erc20Abi, parseUnits, type Address } from "viem";
-import { Button } from "@heroui/react";
-import { useEffect, useRef, useState } from "react";
+import { Button, Spinner } from "@heroui/react";
+import { Wallet } from "lucide-react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api, useSession, usePlatformRefresh } from "@/lib/platform-client";
+import {
+  loginWithWallet,
+  type LoginChallenge,
+  type WalletLoginPhase,
+} from "@/lib/wallet-login";
 import { useNotice } from "../providers";
 import type { PayOrder } from "./wallet";
 const projectId = process.env.NEXT_PUBLIC_REOWN_PROJECT_ID || "";
@@ -33,33 +39,60 @@ const networks = [base, mainnet, arbitrum, optimism, polygon] as [
 const adapter = projectId
   ? new WagmiAdapter({ projectId, networks, ssr: true })
   : null;
-if (adapter)
-  createAppKit({
-    adapters: [adapter],
-    projectId,
-    networks,
-    metadata: {
-      name: "墨格 MOGE",
-      description: "让每一段经历，都有恰好的表达",
-      url: process.env.NEXT_PUBLIC_APP_ORIGIN || "http://127.0.0.1:3000",
-      icons: [
-        (process.env.NEXT_PUBLIC_APP_ORIGIN || "http://127.0.0.1:3000") +
-          "/brand/mark.png",
-      ],
-    },
-    features: { analytics: false, email: false, socials: false },
-    themeMode: "light",
-    themeVariables: { "--w3m-accent": "#4f5ee8" },
-  });
+const appKit = adapter
+  ? createAppKit({
+      adapters: [adapter],
+      projectId,
+      networks,
+      metadata: {
+        name: "墨格 MOGE",
+        description: "让每一段经历，都有恰好的表达",
+        url: process.env.NEXT_PUBLIC_APP_ORIGIN || "http://127.0.0.1:3000",
+        icons: [
+          (process.env.NEXT_PUBLIC_APP_ORIGIN || "http://127.0.0.1:3000") +
+            "/brand/mark.png",
+        ],
+      },
+      features: { analytics: false, email: false, socials: false },
+      themeMode: "light",
+      themeVariables: { "--w3m-accent": "#4f5ee8" },
+    })
+  : null;
+
+let loginPhase: WalletLoginPhase = "idle";
+const loginListeners = new Set<() => void>();
+const subscribeLogin = (listener: () => void) => {
+  loginListeners.add(listener);
+  return () => {
+    loginListeners.delete(listener);
+  };
+};
+function setLoginPhase(phase: WalletLoginPhase) {
+  loginPhase = phase;
+  loginListeners.forEach((listener) => listener());
+}
+let logoutTask: Promise<void> | null = null;
+function clearSession(refresh: () => Promise<void>) {
+  if (!logoutTask) {
+    logoutTask = api("auth/logout", "POST")
+      .then(refresh)
+      .finally(() => {
+        logoutTask = null;
+      });
+  }
+  return logoutTask;
+}
+
 function Controls({
   order,
   onPaid,
+  compact,
 }: {
   order?: PayOrder;
   onPaid?: (hash: string) => void;
+  compact?: boolean;
 }) {
-  const { open } = useAppKit(),
-    { address, chainId } = useAccount(),
+  const { address, chainId } = useAccount(),
     { signMessageAsync } = useSignMessage(),
     { switchChainAsync } = useSwitchChain(),
     { writeContractAsync } = useWriteContract();
@@ -67,51 +100,72 @@ function Controls({
     refresh = usePlatformRefresh(),
     notice = useNotice();
   const [busy, setBusy] = useState(false);
-  const previous = useRef(address);
+  const phase = useSyncExternalStore(
+    subscribeLogin,
+    () => loginPhase,
+    () => "idle",
+  );
+  const attempt = useRef<AbortController | null>(null);
+  useEffect(() => () => attempt.current?.abort(), []);
   useEffect(() => {
-    if (
-      previous.current &&
-      previous.current !== address &&
-      session.data?.user
-    ) {
-      void api("auth/logout", "POST").then(refresh);
-    }
-    previous.current = address;
-  }, [address, session.data?.user, refresh]);
+    if (!adapter) return;
+    return watchConnection(adapter.wagmiConfig, {
+      onChange(current, previous) {
+        if (
+          previous.address &&
+          previous.address !== current.address &&
+          session.data?.user
+        ) {
+          void clearSession(refresh).catch((error) =>
+            notice(
+              error instanceof Error ? error.message : "账号退出未完成，请重试",
+            ),
+          );
+        }
+      },
+    });
+  }, [session.data?.user, refresh, notice]);
   async function login() {
-    if (!address) {
-      await open();
-      return;
-    }
-    setBusy(true);
+    if (!adapter || !appKit || loginPhase !== "idle") return;
+    const config = adapter.wagmiConfig;
+    const modal = appKit;
+    const controller = new AbortController();
+    attempt.current = controller;
     try {
-      const c = await api<{
-        id: string;
-        nonce: string;
-        domain: string;
-        uri: string;
-        issuedAt: string;
-        expirationTime: string;
-      }>("auth/challenge", "POST");
-      const message = createSiweMessage({
-        address,
-        chainId: chainId || 8453,
-        domain: c.domain,
-        uri: c.uri,
-        version: "1",
-        nonce: c.nonce,
-        statement: "登录墨格。此签名不会发起交易或收取费用。",
-        issuedAt: new Date(c.issuedAt),
-        expirationTime: new Date(c.expirationTime),
-      });
-      const signature = await signMessageAsync({ message });
-      await api("auth/verify", "POST", { id: c.id, message, signature });
-      await refresh();
+      await loginWithWallet(
+        {
+          account: () => {
+            const current = getConnection(config);
+            return current.status === "connected"
+              ? { address: current.address, chainId: current.chainId }
+              : undefined;
+          },
+          subscribeAccount: (listener) =>
+            watchConnection(config, { onChange: listener }),
+          subscribeModal: (listener) =>
+            modal.subscribeState((state) => listener(state.open)),
+          open: () => modal.open({ view: "Connect" }),
+          close: () => modal.close(),
+          beforeLogin: async () => {
+            await logoutTask;
+          },
+          challenge: () => api<LoginChallenge>("auth/challenge", "POST"),
+          sign: (account, message) =>
+            signMessageAsync({ account: account.address, message }),
+          verify: (payload) => api("auth/verify", "POST", payload),
+          logout: () => clearSession(refresh),
+          refresh,
+        },
+        controller.signal,
+        setLoginPhase,
+      );
       notice("已安全登录钱包账号");
     } catch (e) {
-      notice(e instanceof Error ? e.message : "签名未完成");
+      if (!controller.signal.aborted)
+        notice(e instanceof Error ? e.message : "登录未完成，请重试");
     } finally {
-      setBusy(false);
+      attempt.current = null;
+      setLoginPhase("idle");
     }
   }
   async function pay() {
@@ -145,13 +199,37 @@ function Controls({
   const logged =
     session.data?.user && address?.toLowerCase() === session.data.user.wallet;
   return (
-    <div className="wallet-controls">
-      <Button variant="outline" onPress={() => open()}>
-        {address ? address.slice(0, 6) + "…" + address.slice(-4) : "连接钱包"}
-      </Button>
-      {!logged && address && (
-        <Button className="primary-btn" isPending={busy} onPress={login}>
-          签名登录
+    <div
+      className={`wallet-controls${compact ? " wallet-controls-compact" : ""}`}
+    >
+      {address && (logged || !compact) && (
+        <AppKitAccountButton balance="hide" />
+      )}
+      {!logged && (
+        <Button
+          variant="primary"
+          size={compact ? "sm" : "lg"}
+          className="wallet-login-button"
+          isPending={phase !== "idle"}
+          isDisabled={busy || session.isPending}
+          onPress={login}
+        >
+          {phase !== "idle" ? (
+            <Spinner size="sm" color="current" />
+          ) : (
+            <Wallet size={17} />
+          )}
+          <span aria-live="polite">
+            {phase === "connecting"
+              ? "等待连接钱包…"
+              : phase === "signing"
+                ? "等待钱包签名…"
+                : phase === "verifying"
+                  ? "正在登录…"
+                  : address
+                    ? "登录墨格"
+                    : "连接钱包并登录"}
+          </span>
         </Button>
       )}
       {order && logged && (
@@ -174,6 +252,7 @@ function Controls({
 export default function WalletRuntime(props: {
   order?: PayOrder;
   onPaid?: (hash: string) => void;
+  compact?: boolean;
 }) {
   if (!adapter) return null;
   return (

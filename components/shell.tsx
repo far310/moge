@@ -8,21 +8,19 @@ import {
   Crown,
   LayoutGrid,
   CircleHelp,
-  ShieldCheck,
   ChevronRight,
   PanelLeftClose,
   PanelLeftOpen,
   Menu,
   ArrowLeft,
-  Plus,
 } from "lucide-react";
 import { useState, useEffect, type ReactNode } from "react";
 import { Button, Modal } from "@heroui/react";
-import { useSession } from "@/lib/platform-client";
+import { WalletControl } from "./platform/wallet";
 export function Brand() {
   return (
     <Link href="/" className="brand" aria-label="墨格首页">
-      <img src="/brand/mark.png" alt="" />
+      <img src="/brand/mark.svg" alt="" />
       <span>
         墨格<small>MOGE</small>
       </span>
@@ -132,9 +130,7 @@ const workspaceLinks = [
 export function WorkspaceShell({ children }: { children: ReactNode }) {
   const path = usePathname(),
     [collapsed, setCollapsed] = useState(false),
-    [open, setOpen] = useState(false),
-    session = useSession(),
-    user = session.data?.user;
+    [open, setOpen] = useState(false);
   useEffect(() => setOpen(false), [path]);
   const title =
     workspaceLinks.find(([, , href]) => href === path)?.[1] || "工作空间";
@@ -181,38 +177,6 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
           创作空间 <span>WORKSPACE</span>
         </div>
         {nav()}
-        <div className="sidebar-note">
-          <span className="mg-sidebar-kicker">MAKE IT YOURS.</span>
-          <h4>
-            你的下一站，
-            <br />
-            值得认真准备。
-          </h4>
-          <Link href="/templates">
-            从好模板开始 <ArrowUpRight size={15} />
-          </Link>
-        </div>
-        <Link href="/account" className="local-profile">
-          <div className="avatar">
-            {user ? user.wallet.slice(2, 4).toUpperCase() : "M"}
-          </div>
-          <div>
-            <b>
-              {user
-                ? user.wallet.slice(0, 6) + "…" + user.wallet.slice(-4)
-                : "我的本地空间"}
-            </b>
-            <small>
-              <ShieldCheck size={12} />
-              {user
-                ? user.vip
-                  ? "永久 VIP"
-                  : "钱包账号"
-                : "无需登录 · 隐私优先"}
-            </small>
-          </div>
-          <ChevronRight size={14} />
-        </Link>
         <Link
           href="/"
           className="mg-back-home"
@@ -245,14 +209,9 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
             </span>
           </div>
           <div className="mg-workspace-status">
-            <span className="local-badge">
-              <span />
-              {user ? "钱包已登录" : "本地空间"}
-            </span>
-            <Link href="/templates" className="mg-top-template">
-              <Plus size={14} />
-              从模板开始
-            </Link>
+            {path !== "/account" && path !== "/vip" && (
+              <WalletControl compact />
+            )}
           </div>
         </header>
         <div className="workspace-view" key={path}>

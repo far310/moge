@@ -6,12 +6,20 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { Button, Chip, Input, TextField } from "@heroui/react";
+import {
+  Alert,
+  Button,
+  Card,
+  Chip,
+  InputGroup,
+  Modal,
+  Spinner,
+  TextField,
+} from "@heroui/react";
 import { AdminSelect } from "./controls";
-import { AlertCircle, Loader2, Search } from "lucide-react";
+import { AlertCircle, Search } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNotice } from "../providers";
-import { Dialog } from "../dialog";
 
 export const DirtyContext = createContext({
   dirty: false,
@@ -64,18 +72,22 @@ export function Panel({
   action?: ReactNode;
 }) {
   return (
-    <section className="adm-panel">
+    <Card className="adm-panel">
       {(title || action) && (
-        <header>
+        <Card.Header className="adm-panel-header">
           <div>
-            <h2>{title}</h2>
-            {description && <p>{description}</p>}
+            {title && (
+              <Card.Title render={(props) => <h2 {...props} />}>
+                {title}
+              </Card.Title>
+            )}
+            {description && <Card.Description>{description}</Card.Description>}
           </div>
           {action}
-        </header>
+        </Card.Header>
       )}
-      {children}
-    </section>
+      <Card.Content className="adm-panel-content">{children}</Card.Content>
+    </Card>
   );
 }
 export function QueryState({
@@ -90,7 +102,7 @@ export function QueryState({
   if (pending)
     return (
       <div className="adm-state" role="status">
-        <Loader2 size={20} className="adm-spin" />
+        <Spinner size="md" />
         正在加载数据…
       </div>
     );
@@ -121,7 +133,22 @@ const states: Record<string, string> = {
 };
 export function Badge({ value, label }: { value: string; label?: string }) {
   return (
-    <Chip size="sm" variant="soft" className={`adm-badge state-${value}`}>
+    <Chip
+      size="sm"
+      variant="soft"
+      color={
+        ["active", "confirmed", "success", "paid"].includes(value)
+          ? "success"
+          : ["pending", "review"].includes(value)
+            ? "warning"
+            : value === "failed"
+              ? "danger"
+              : ["vip", "draft"].includes(value)
+                ? "accent"
+                : "default"
+      }
+      className={`adm-badge state-${value}`}
+    >
       {label || states[value] || value}
     </Chip>
   );
@@ -153,14 +180,18 @@ export function ListTools({
           update({ q: text, page: "1" });
         }}
       >
-        <Search size={16} />
-        <TextField aria-label="搜索列表" className="adm-grid-search">
-          <Input
-            aria-label="搜索列表"
-            placeholder={placeholder}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-          />
+        <TextField
+          aria-label="搜索列表"
+          className="adm-grid-search"
+          value={text}
+          onChange={setText}
+        >
+          <InputGroup>
+            <InputGroup.Prefix>
+              <Search size={16} />
+            </InputGroup.Prefix>
+            <InputGroup.Input placeholder={placeholder} />
+          </InputGroup>
         </TextField>
         <Button type="submit" size="sm" variant="ghost">
           搜索
@@ -224,7 +255,7 @@ export function Confirmation({
   error?: string;
 }) {
   return (
-    <Dialog
+    <AdminDialog
       open={!!value}
       onClose={() => {
         if (!busy) onClose();
@@ -233,11 +264,7 @@ export function Confirmation({
     >
       <div className="adm-confirm">
         <p>{value?.message}</p>
-        {error && (
-          <p role="alert" className="adm-inline-error">
-            {error}
-          </p>
-        )}
+        {error && <AdminAlert>{error}</AdminAlert>}
         <div>
           <Button variant="outline" isDisabled={busy} onPress={onClose}>
             取消
@@ -247,6 +274,63 @@ export function Confirmation({
           </Button>
         </div>
       </div>
-    </Dialog>
+    </AdminDialog>
+  );
+}
+
+export function AdminAlert({
+  children,
+  status = "danger",
+}: {
+  children: ReactNode;
+  status?: "danger" | "warning" | "success" | "default";
+}) {
+  return (
+    <Alert status={status} role="alert" className="adm-alert">
+      <Alert.Indicator />
+      <Alert.Content>
+        <Alert.Description>{children}</Alert.Description>
+      </Alert.Content>
+    </Alert>
+  );
+}
+export function AdminDialog({
+  open,
+  onClose,
+  title,
+  children,
+  description,
+  wide = false,
+  dismissible = true,
+}: {
+  open: boolean;
+  onClose: () => void;
+  title: string;
+  children: ReactNode;
+  description?: string;
+  wide?: boolean;
+  dismissible?: boolean;
+}) {
+  return (
+    <Modal.Backdrop
+      isOpen={open}
+      onOpenChange={(value) => {
+        if (!value) onClose();
+      }}
+      isDismissable={dismissible}
+      isKeyboardDismissDisabled={!dismissible}
+      className="adm-theme"
+    >
+      <Modal.Container size={wide ? "lg" : "md"} scroll="inside">
+        <Modal.Dialog className="adm-dialog">
+          <Modal.Header>
+            <Modal.Heading>{title}</Modal.Heading>
+            {description && <p>{description}</p>}
+            <Modal.CloseTrigger aria-label="关闭" isDisabled={!dismissible} />
+          </Modal.Header>
+          <Modal.Body>{children}</Modal.Body>
+        </Modal.Dialog>
+      </Modal.Container>
+    </Modal.Backdrop>
   );
 }

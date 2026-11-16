@@ -1,5 +1,5 @@
 import { createClient } from "@supabase/supabase-js";
-import { and, eq } from "drizzle-orm";
+import { and, eq, or } from "drizzle-orm";
 import { db, lock } from "../db";
 import { assets, documents, shares } from "../db/schema";
 import { capacity, documentAccess } from "./documents";
@@ -109,7 +109,10 @@ export async function readAsset(
       .where(
         and(
           eq(shares.documentId, a.documentId),
-          eq(shares.token, shareToken),
+          or(
+            eq(shares.token, shareToken),
+            and(eq(shares.mode, "preview"), eq(shares.shortCode, shareToken)),
+          ),
           eq(shares.enabled, true),
         ),
       );

@@ -5,12 +5,14 @@ import Highlight from "@tiptap/extension-highlight";
 import Image from "@tiptap/extension-image";
 import { TableKit } from "@tiptap/extension-table";
 import { LayoutBlock, MarkdownUnderline, RawHtml } from "./tiptap-extensions";
+import { ResumeIconNode } from "./resume-icon-node";
 export function contentExtensions() {
   return [
     StarterKit.configure({ underline: false, undoRedo: false }),
     MarkdownUnderline,
     LayoutBlock,
     RawHtml,
+    ResumeIconNode,
     Image.configure({ allowBase64: true }),
     TableKit,
     Highlight,

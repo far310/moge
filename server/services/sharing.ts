@@ -1,5 +1,6 @@
-import { and, eq, sql, lt, desc } from "drizzle-orm";
-import { db, lock } from "../db";
+import { randomInt } from "node:crypto";
+import { and, eq, or, sql, lt, desc } from "drizzle-orm";
+import { db, lock, type TX } from "../db";
 import { documents, events, eventTotals, leases, shares } from "../db/schema";
 import { hash, key, requireThat, shanghaiDay, token, bytesOf } from "../core";
 import {
@@ -12,6 +13,46 @@ import {
 } from "./documents";
 import type { User } from "../auth";
 import { getConfig } from "../config";
+import { resumeSchema, type Resume } from "../../lib/model";
+
+async function newShortCode(tx: TX): Promise<string> {
+  const alphabet =
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+  const code = Array.from(
+    { length: 5 },
+    () => alphabet[randomInt(alphabet.length)],
+  ).join("");
+  // Reserve the candidate until commit so concurrent publishers cannot reuse it.
+  await lock(tx, `share-code:${code}`);
+  const [existing] = await tx
+    .select({ id: shares.id })
+    .from(shares)
+    .where(eq(shares.shortCode, code));
+  return existing ? newShortCode(tx) : code;
+}
+
+export async function listShares(user: User, id: string) {
+  return db().transaction(async (tx) => {
+    await lock(tx, `user:${user.id}`);
+    await lock(tx, `doc:${id}`);
+    await owner(user, id, tx);
+    const rows = await tx
+      .select()
+      .from(shares)
+      .where(eq(shares.documentId, id));
+    for (const row of rows) {
+      if (row.mode === "preview" && !row.shortCode) {
+        row.shortCode = await newShortCode(tx);
+        await tx
+          .update(shares)
+          .set({ shortCode: row.shortCode })
+          .where(eq(shares.id, row.id));
+      }
+    }
+    return rows;
+  });
+}
+
 export async function setShare(
   user: User,
   id: string,
@@ -19,11 +60,12 @@ export async function setShare(
   enabled: boolean,
   pdf: boolean | undefined,
   publish: boolean,
+  localSnapshot?: Resume,
 ) {
   return db().transaction(async (tx) => {
     await lock(tx, `user:${user.id}`);
     await lock(tx, `doc:${id}`);
-    await owner(user, id, tx);
+    const document = await owner(user, id, tx);
     const before = (await getUsage(tx, user.id)).bytes;
     const [existing] = await tx
       .select()
@@ -34,8 +76,18 @@ export async function setShare(
       (pdf ?? existing?.pdf ?? (await getConfig()).sharing.pdf);
     const snap =
       mode === "preview" && (publish || !existing)
-        ? (await materialize(id, tx)).resume
+        ? localSnapshot
+          ? resumeSchema.parse({
+              ...localSnapshot,
+              id,
+              createdAt: document.resume.createdAt,
+            })
+          : (await materialize(id, tx)).resume
         : existing?.snapshot;
+    const shortCode =
+      mode === "preview"
+        ? (existing?.shortCode ?? (await newShortCode(tx)))
+        : null;
     const [r] = await tx
       .insert(shares)
       .values({
@@ -44,11 +96,12 @@ export async function setShare(
         enabled,
         pdf: allowPdf,
         token: token(),
+        shortCode,
         snapshot: snap,
       })
       .onConflictDoUpdate({
         target: [shares.documentId, shares.mode],
-        set: { enabled, pdf: allowPdf, snapshot: snap },
+        set: { enabled, pdf: allowPdf, snapshot: snap, shortCode },
       })
       .returning();
     await checkGrowth(tx, user.id, before);
@@ -70,7 +123,7 @@ export async function preview(shareToken: string, download = false) {
     .innerJoin(documents, eq(documents.id, shares.documentId))
     .where(
       and(
-        eq(shares.token, shareToken),
+        or(eq(shares.token, shareToken), eq(shares.shortCode, shareToken)),
         eq(shares.mode, "preview"),
         eq(shares.enabled, true),
       ),

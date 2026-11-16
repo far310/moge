@@ -1,34 +1,43 @@
 import { fileName } from "./model";
 import { downloadFile } from "./store";
-import { paginate } from "./pagination";
+import { getPaperSize } from "./paper";
+import { getPaperPages } from "./paper-layout";
 export async function exportResume(
   element: HTMLElement,
   title: string,
   format: "png" | "pdf",
   beforeDownload?: () => Promise<void>,
 ) {
+  // The preview is hidden while writing on a phone or in focus mode.
+  if (!element.offsetWidth) {
+    const frame = document.createElement("div");
+    frame.style.cssText =
+      "position:fixed;left:-10000px;top:0;pointer-events:none";
+    const clone = element.cloneNode(true) as HTMLElement;
+    clone.removeAttribute("id");
+    frame.append(clone);
+    document.body.append(frame);
+    try {
+      await exportResume(clone, title, format, beforeDownload);
+    } finally {
+      frame.remove();
+    }
+    return;
+  }
   await document.fonts.ready;
   const { toCanvas } = await import("html-to-image");
   const scale = 2;
   const width = element.offsetWidth;
-  const lines: number[][] = [];
-  const origin = element.getBoundingClientRect();
-  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
-  let node: Node | null;
-  while ((node = walker.nextNode())) {
-    if (!node.textContent?.trim()) continue;
-    const range = document.createRange();
-    range.selectNodeContents(node);
-    for (const rect of Array.from(range.getClientRects()))
-      lines.push([
-        (rect.top - origin.top) / (origin.width / width),
-        (rect.bottom - origin.top) / (origin.width / width),
-      ]);
-  }
+  const paper = getPaperSize(element.dataset.paperSize);
+  const styles = getComputedStyle(element);
+  const background = styles.backgroundColor;
+  const pages = getPaperPages(element);
   const canvas = await toCanvas(element, {
     pixelRatio: scale,
-    backgroundColor: "#ffffff",
+    backgroundColor: background,
     cacheBust: true,
+    filter: (node) =>
+      !(node instanceof HTMLElement && node.hasAttribute("data-export-ignore")),
     style: { transform: "none", margin: "0", boxShadow: "none" },
     width,
     height: element.scrollHeight,
@@ -48,18 +57,17 @@ export async function exportResume(
   const pdf = new jsPDF({
     orientation: "portrait",
     unit: "mm",
-    format: "a4",
+    format: [paper.widthMm, paper.heightMm],
     compress: true,
   });
-  const pageHeight = (width * 297) / 210;
-  const pages = paginate(canvas.height / scale, pageHeight, lines);
+  const pageHeight = (width * paper.heightMm) / paper.widthMm;
   for (const [index, { start, end, top }] of pages.entries()) {
     const crop = document.createElement("canvas");
     crop.width = canvas.width;
     crop.height = Math.ceil(pageHeight * scale);
     const context = crop.getContext("2d");
     if (!context) throw Error("无法创建画布");
-    context.fillStyle = "#ffffff";
+    context.fillStyle = background;
     context.fillRect(0, 0, crop.width, crop.height);
     context.drawImage(
       canvas,
@@ -73,7 +81,14 @@ export async function exportResume(
       Math.round((end - start) * scale),
     );
     if (index) pdf.addPage();
-    pdf.addImage(crop.toDataURL("image/png"), "PNG", 0, 0, 210, 297);
+    pdf.addImage(
+      crop.toDataURL("image/png"),
+      "PNG",
+      0,
+      0,
+      paper.widthMm,
+      paper.heightMm,
+    );
   }
   await beforeDownload?.();
   pdf.save(`${fileName(title)}.pdf`);

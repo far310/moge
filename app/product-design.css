@@ -1344,6 +1344,11 @@
   width: 16px;
   color: #6b7687;
 }
+.mg-search .search-field__input:focus,
+.mg-search .search-field__input:focus-visible {
+  outline: none;
+  outline-offset: 0;
+}
 .mg-view-switch {
   display: flex;
   padding: 3px;

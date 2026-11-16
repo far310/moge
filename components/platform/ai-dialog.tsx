@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { Button } from "@heroui/react";
 import { Sparkles } from "lucide-react";
+import { StudioSelect } from "../ui/studio-controls";
 import { Dialog } from "../dialog";
 import { api, useStatus } from "@/lib/platform-client";
 import { useNotice } from "../providers";
@@ -86,6 +87,7 @@ export function AIDialog({
       </Button>
       <Dialog
         open={open}
+        dismissible={!busy}
         onClose={() => !busy && setOpen(false)}
         title="让表达更进一步"
         description="由你决定提交范围与是否采用建议。"
@@ -93,39 +95,39 @@ export function AIDialog({
       >
         <div className="form-stack">
           <div className="platform-fields">
-            <label>
-              任务
-              <select
-                value={task}
-                disabled={busy}
-                onChange={(e) => {
-                  setTask(e.target.value as typeof task);
-                  setResult("");
-                }}
-              >
-                <option value="diagnose">简历诊断</option>
-                <option value="polish">内容润色</option>
-                <option value="translate">
-                  翻译为目标语言（由任务提示词配置）
-                </option>
-              </select>
-            </label>
-            <label>
-              发送范围
-              <select
-                value={scope}
-                disabled={busy}
-                onChange={(e) => {
-                  setScope(e.target.value as typeof scope);
-                  setResult("");
-                }}
-              >
-                <option value="all">整份正文</option>
-                <option value="selection" disabled={!selection}>
-                  选中内容所在段落
-                </option>
-              </select>
-            </label>
+            <StudioSelect
+              label="AI 任务"
+              showLabel
+              value={task}
+              disabled={busy}
+              onChange={(value) => {
+                setTask(value as typeof task);
+                setResult("");
+              }}
+              options={[
+                { id: "diagnose", label: "简历诊断" },
+                { id: "polish", label: "内容润色" },
+                { id: "translate", label: "翻译（目标语言由任务配置）" },
+              ]}
+            />
+            <StudioSelect
+              label="发送范围"
+              showLabel
+              value={scope}
+              disabled={busy}
+              onChange={(value) => {
+                setScope(value as typeof scope);
+                setResult("");
+              }}
+              options={[
+                { id: "all", label: "整份正文" },
+                {
+                  id: "selection",
+                  label: "选中内容所在段落",
+                  disabled: !selection,
+                },
+              ]}
+            />
           </div>
           <section className="ai-consent">
             <b>将发送给：{route?.name || "未配置"}</b>

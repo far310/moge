@@ -2,14 +2,15 @@
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
-import { Button } from "@heroui/react";
+import { Button, buttonVariants } from "@heroui/react";
 import { DataGrid, type GridColumn } from "../ui/data-grid";
 import { AdminField, AdminTextArea } from "./controls";
 import { useQuery } from "@tanstack/react-query";
 import { Plus, ArrowUpRight, Copy, Check } from "lucide-react";
 import { api } from "@/lib/platform-client";
-import { Dialog } from "../dialog";
+import { AdminDialog as Dialog } from "./shared";
 import {
+  AdminAlert,
   Heading,
   Panel,
   ListTools,
@@ -526,7 +527,10 @@ export function AdminList({ kind }: { kind: ListKind }) {
         description={def.description}
         action={
           kind === "templates" || kind === "themes" ? (
-            <Link className="adm-link-button primary" href={path + "/new"}>
+            <Link
+              className={buttonVariants({ variant: "primary" })}
+              href={path + "/new"}
+            >
               <Plus size={16} />
               新增{kind === "templates" ? "模板" : "主题"}
             </Link>
@@ -534,11 +538,7 @@ export function AdminList({ kind }: { kind: ListKind }) {
         }
       />
       <Panel>
-        {action.error && (
-          <p className="adm-inline-error" role="alert">
-            {action.error}
-          </p>
-        )}
+        {action.error && <AdminAlert>{action.error}</AdminAlert>}
         <DataGrid
           key={kind}
           label={def.title}
@@ -610,11 +610,7 @@ export function AdminList({ kind }: { kind: ListKind }) {
             value={reason}
             onChange={(e) => setReason(e.target.value)}
           />
-          {action.error && (
-            <p role="alert" className="adm-inline-error">
-              {action.error}
-            </p>
-          )}
+          {action.error && <AdminAlert>{action.error}</AdminAlert>}
           <Button type="submit" isPending={action.busy}>
             确认调整并记录审计
           </Button>
@@ -730,11 +726,7 @@ export function AdminList({ kind }: { kind: ListKind }) {
               )}
             </>
           )}
-          {action.error && (
-            <p role="alert" className="adm-inline-error">
-              {action.error}
-            </p>
-          )}
+          {action.error && <AdminAlert>{action.error}</AdminAlert>}
         </div>
       </Dialog>
       <Confirmation

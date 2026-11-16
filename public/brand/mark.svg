@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1560" height="1080" viewBox="0 0 1560 1080" fill="none">
+  <title>墨格折页 M 品牌标志</title>
+  <defs>
+    <linearGradient id="front" x1="200" y1="80" x2="650" y2="1010" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#079fff"/><stop offset=".48" stop-color="#2048fa"/><stop offset="1" stop-color="#792cff"/>
+    </linearGradient>
+    <linearGradient id="back" x1="1140" y1="70" x2="1390" y2="910" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#079fff"/><stop offset=".52" stop-color="#0755ff"/><stop offset="1" stop-color="#5d4bff"/>
+    </linearGradient>
+    <linearGradient id="paper" x1="1020" y1="300" x2="1360" y2="1020" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#e8edff"/><stop offset="1" stop-color="#cdd6fb"/>
+    </linearGradient>
+  </defs>
+  <path d="M742 377 1261 71C1367 9 1487 82 1487 185V686L1423 677V267C1423 216 1389 187 1348 208L1044 368C1002 390 980 421 980 469V813C981 855 952 878 905 890L742 377Z" fill="url(#back)"/>
+  <path d="M1423 735C1456 717 1487 732 1487 765V799C1487 850 1442 881 1381 888L1342 889C1396 866 1423 829 1423 785V735Z" fill="url(#back)"/>
+  <path d="M66 931V193C66 82 166 11 261 65L977 531V812C977 875 900 924 825 879L407 623V908C407 946 396 967 363 984L233 1033C151 1065 66 1018 66 931Z" fill="url(#front)"/>
+  <path d="M992 473C992 430 1005 405 1045 383L1349 221C1382 204 1408 226 1408 265V807C1408 850 1391 874 1355 893L1042 1033C1015 1046 980 1034 980 999L992 473Z" fill="url(#paper)"/>
+  <g stroke="#1558ff" stroke-width="48" stroke-linecap="round">
+    <path d="m1100 521 207-105"/><path d="m1101 660 206-105"/><path d="m1102 797 205-105"/>
+  </g>
+</svg>

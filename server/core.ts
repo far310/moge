@@ -73,10 +73,29 @@ export function platformOrigin() {
 }
 export function assertOrigin(request: Request) {
   requireThat(
-    request.headers.get("origin") === platformOrigin(),
+    matchesPlatformOrigin(request.headers.get("origin")),
     403,
     "请求来源不匹配",
   );
+}
+export function matchesPlatformOrigin(origin: string | null) {
+  const expected = platformOrigin();
+  if (origin === expected) return true;
+  if (!origin || process.env.NODE_ENV !== "development") return false;
+  try {
+    const actual = new URL(origin);
+    const configured = new URL(expected);
+    const loopback = new Set(["localhost", "127.0.0.1", "[::1]"]);
+    return (
+      actual.origin === origin &&
+      loopback.has(actual.hostname) &&
+      loopback.has(configured.hostname) &&
+      actual.protocol === configured.protocol &&
+      actual.port === configured.port
+    );
+  } catch {
+    return false;
+  }
 }
 export async function body(request: Request) {
   const txt = await request.text();

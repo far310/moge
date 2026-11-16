@@ -1,5 +1,5 @@
 /** Positions are CSS pixels on the unscaled paper. Allow one pixel of rounding
- * so an A4 sheet with an integer DOM height does not create a blank last page. */
+ * so a sheet with an integer DOM height does not create a blank last page. */
 export function paginate(
   totalHeight: number,
   pageHeight: number,

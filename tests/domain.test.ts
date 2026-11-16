@@ -9,6 +9,7 @@ import {
 import { checkMarkdown, fixIssues } from "../lib/checker";
 import { splitLayout, scopeCss } from "../lib/markdown";
 import { templates } from "../lib/templates";
+import { getPaperSize, paperSizes } from "../lib/paper";
 describe("简历备份与恢复", () => {
   it("恢复时先保护当前状态，并保留稳定的简历身份", () => {
     const resume = createResume("投递版", "# 第一版");
@@ -37,6 +38,9 @@ describe("简历备份与恢复", () => {
     const resume = createResume("备份测试", "# 经历", {
       color: "#14816c",
       photo: "data:image/png;base64,test",
+      photoScale: 12,
+      photoScaleY: 28,
+      photoPosition: { x: 320, y: 180, unit: "px" },
     });
     const library = addSnapshot(
       { ...emptyLibrary(), resumes: [resume] },
@@ -45,6 +49,34 @@ describe("简历备份与恢复", () => {
     expect(parseLibrary(JSON.stringify(library))).toEqual(library);
     expect(() => parseLibrary('{"version":9,"resumes":[]}')).toThrow();
     expect(() => parseLibrary("invalid")).toThrow();
+  });
+  it("旧版照片数据和历史版本补齐尺寸与位置默认值", () => {
+    const resume = createResume("旧版照片", "# 经历", {
+      photo: "data:image/png;base64,test",
+      photoScale: 1.5,
+    });
+    const library = addSnapshot(
+      { ...emptyLibrary(), resumes: [resume] },
+      resume,
+    );
+    for (const appearance of [
+      library.resumes[0].appearance,
+      library.history[resume.id][0].resume.appearance,
+    ]) {
+      Reflect.deleteProperty(appearance, "photoScaleY");
+      Reflect.deleteProperty(appearance, "photoPosition");
+    }
+    const restored = parseLibrary(JSON.stringify(library));
+    for (const appearance of [
+      restored.resumes[0].appearance,
+      restored.history[resume.id][0].resume.appearance,
+    ]) {
+      expect(appearance).toMatchObject({
+        photoScale: 1.5,
+        photoScaleY: null,
+        photoPosition: null,
+      });
+    }
   });
 });
 describe("内容解析与纠错", () => {
@@ -91,7 +123,72 @@ describe("内容解析与纠错", () => {
   });
 });
 
-describe("A4 导出分页", () => {
+describe("纸张设置与导出分页", () => {
+  it("旧简历和历史版本默认使用纯白 A4，导入后仍可恢复", () => {
+    const resume = createResume("旧版简历", "# 经历");
+    const library = addSnapshot(
+      { ...emptyLibrary(), resumes: [resume] },
+      resume,
+    );
+    for (const appearance of [
+      library.resumes[0].appearance,
+      library.history[resume.id][0].resume.appearance,
+    ]) {
+      Reflect.deleteProperty(appearance, "paperSize");
+      Reflect.deleteProperty(appearance, "paperColor");
+    }
+    const restored = parseLibrary(JSON.stringify(library));
+    expect(restored.resumes[0].appearance).toMatchObject({
+      paperSize: "a4",
+      paperColor: "#ffffff",
+    });
+    expect(restored.history[resume.id][0].resume.appearance).toMatchObject({
+      paperSize: "a4",
+      paperColor: "#ffffff",
+    });
+  });
+  it("备份和历史恢复保留纸张大小与底色", () => {
+    const resume = createResume("纸张设置", "# 经历", {
+      paperSize: "letter",
+      paperColor: "#fffcf5",
+    });
+    const library = addSnapshot(
+      { ...emptyLibrary(), resumes: [resume] },
+      resume,
+    );
+    const backup = parseLibrary(JSON.stringify(library));
+    expect(backup.resumes[0].appearance).toMatchObject({
+      paperSize: "letter",
+      paperColor: "#fffcf5",
+    });
+    const changed = {
+      ...backup,
+      resumes: [
+        {
+          ...resume,
+          appearance: { ...resume.appearance, paperSize: "a5" as const },
+        },
+      ],
+    };
+    expect(
+      restoreSnapshot(changed, resume.id, backup.history[resume.id][0])
+        .resumes[0].appearance,
+    ).toEqual(resume.appearance);
+  });
+  it.each(paperSizes)(
+    "$label 的单页不会因毫米到像素的取整多出空白页",
+    async ({ id }) => {
+      const { paginate } = await import("../lib/pagination");
+      const paper = getPaperSize(id);
+      expect(
+        paginate(
+          paper.height,
+          (paper.width * paper.heightMm) / paper.widthMm,
+          [],
+        ),
+      ).toHaveLength(1);
+    },
+  );
   it("整数像素的单页不会多出空白页", async () => {
     const { paginate } = await import("../lib/pagination");
     expect(paginate(1123, (794 * 297) / 210, [])).toHaveLength(1);

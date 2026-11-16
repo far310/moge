@@ -11,6 +11,7 @@ import { Copy, Share2, History, BarChart3, HardDrive } from "lucide-react";
 type Share = {
   id: string;
   token: string;
+  shortCode?: string | null;
   mode: "preview" | "edit";
   enabled: boolean;
   pdf: boolean;
@@ -200,7 +201,9 @@ export function DocumentTools({
                             typeof window !== "undefined"
                               ? window.location.origin +
                                 (mode === "preview" ? "/s/" : "/c/") +
-                                s.token
+                                (mode === "preview"
+                                  ? (s.shortCode ?? s.token)
+                                  : s.token)
                               : ""
                           }
                         />
@@ -212,7 +215,9 @@ export function DocumentTools({
                             await navigator.clipboard.writeText(
                               window.location.origin +
                                 (mode === "preview" ? "/s/" : "/c/") +
-                                s.token,
+                                (mode === "preview"
+                                  ? (s.shortCode ?? s.token)
+                                  : s.token),
                             );
                             notice("链接已复制");
                           }}

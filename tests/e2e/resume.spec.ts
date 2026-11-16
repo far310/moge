@@ -8,7 +8,7 @@ test("工作台首访引导、最近编辑、搜索与卡片菜单", async ({ pa
   await expect(
     page.getByRole("region", { name: "开始准备简历" }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "开始写第一份" }).click();
+  await page.getByRole("button", { name: "新建简历" }).click();
   await page
     .getByRole("textbox", { name: "简历名称（可选）" })
     .fill("产品设计师");
@@ -30,7 +30,7 @@ test("工作台首访引导、最近编辑、搜索与卡片菜单", async ({ pa
   await expect(page.locator(".new-resume-card")).toHaveCount(0);
   await page.getByRole("button", { name: "清除搜索简历" }).click();
   await expect(page.locator(".resume-card")).toHaveCount(2);
-  await page.getByRole("button", { name: "列表视图" }).click();
+  await page.getByRole("radio", { name: "列表视图" }).click();
   await expect(page.getByRole("grid", { name: "我的简历列表" })).toBeVisible();
   await expect(page.getByRole("row")).toHaveCount(3);
   expect(errors).toEqual([]);
@@ -63,7 +63,10 @@ test("手机导航可关闭并跳转，减少动画时页面可直接阅读", as
 
 async function create(page: Page, title = "功能验证简历") {
   await page.goto("/resumes");
-  await page.getByRole("button", { name: "新建简历", exact: true }).click();
+  await page
+    .getByRole("button", { name: "新建简历", exact: true })
+    .last()
+    .click();
   await page
     .getByRole("textbox", { name: "简历名称（可选）", exact: true })
     .fill(title);
@@ -75,15 +78,16 @@ test("新建、自动保存、双模式编辑、主题与历史恢复", async ({
   page.on("pageerror", (e) => errors.push(e.message));
   await create(page);
   const initial = await page.getByTestId("markdown-source").inputValue();
-  await page.getByRole("button", { name: "可视化", exact: true }).click();
+  await page.getByRole("radio", { name: "可视化", exact: true }).click();
   await expect(
     page.getByRole("textbox", { name: "可视化简历编辑区" }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Markdown", exact: true }).click();
+  await page.getByRole("radio", { name: "Markdown", exact: true }).click();
   await expect(page.getByTestId("markdown-source")).toHaveValue(initial);
   await page
     .getByTestId("markdown-source")
     .fill(initial + "\n## 版本恢复验证\n熟练撑握 Javascript 和 Typescript。\n");
+  await page.getByTestId("markdown-source").press("ControlOrMeta+End");
   await page.getByRole("button", { name: "保存版本", exact: true }).click();
   await page.getByRole("button", { name: "规则纠错", exact: false }).click();
   await expect(page.getByText("发现 3 处可以改进的表达")).toBeVisible();
@@ -92,6 +96,7 @@ test("新建、自动保存、双模式编辑、主题与历史恢复", async ({
   await expect(page.getByTestId("markdown-source")).toHaveValue(
     /熟练掌握 JavaScript 和 TypeScript/,
   );
+  await page.getByRole("radio", { name: "模板", exact: true }).click();
   await page.getByRole("button", { name: "留白 · 极简", exact: true }).click();
   await expect(page.getByTestId("resume-paper")).toHaveClass(/theme-minimal/);
   await page.reload();
@@ -113,13 +118,13 @@ test("新建、自动保存、双模式编辑、主题与历史恢复", async ({
   await expect(page.getByTestId("markdown-source")).toHaveValue(
     /熟练撑握 Javascript 和 Typescript/,
   );
-  await page.getByRole("button", { name: "可视化", exact: true }).click();
+  await page.getByRole("radio", { name: "可视化", exact: true }).click();
   const rich = page.getByRole("textbox", { name: "可视化简历编辑区" });
   await expect(rich).toBeVisible();
   await rich.press("ControlOrMeta+End");
   await rich.press("Enter");
   await rich.pressSequentially("可视化追加内容");
-  await page.getByRole("button", { name: "Markdown", exact: true }).click();
+  await page.getByRole("radio", { name: "Markdown", exact: true }).click();
   await expect(page.getByTestId("markdown-source")).toHaveValue(
     /可视化追加内容/,
   );
@@ -130,13 +135,13 @@ test("新建、自动保存、双模式编辑、主题与历史恢复", async ({
 test("MD、PNG、PDF 与完整备份可以下载并重新合并", async ({ page }) => {
   await create(page, "导出验证");
   await page.getByRole("button", { name: "导出简历" }).click();
-  await page.getByRole("button", { name: /Markdown 保留完整源码/ }).click();
+  await page.getByRole("radio", { name: /Markdown 保留完整源码/ }).click();
   let pending = page.waitForEvent("download");
   await page.getByRole("button", { name: "导出并下载" }).click();
   let download = await pending;
   let path = await download.path();
   expect(await readFile(path!, "utf8")).toContain("# 墨格");
-  await page.getByRole("button", { name: /高清长图/ }).click();
+  await page.getByRole("radio", { name: /高清长图/ }).click();
   pending = page.waitForEvent("download");
   await page.getByRole("button", { name: "导出并下载" }).click();
   download = await pending;
@@ -144,7 +149,7 @@ test("MD、PNG、PDF 与完整备份可以下载并重新合并", async ({ page 
   const png = await readFile(path!);
   expect(png.subarray(0, 8).toString("hex")).toBe("89504e470d0a1a0a");
   expect(png.length).toBeGreaterThan(20000);
-  await page.getByRole("button", { name: /PDF 文档/ }).click();
+  await page.getByRole("radio", { name: /PDF 文档/ }).click();
   pending = page.waitForEvent("download");
   await page.getByRole("button", { name: "导出并下载" }).click();
   download = await pending;
@@ -166,7 +171,7 @@ test("MD、PNG、PDF 与完整备份可以下载并重新合并", async ({ page 
     buffer: await readFile(path!),
   });
   await expect(page.locator(".resume-card")).toHaveCount(2);
-  await page.getByRole("button", { name: "列表视图" }).click();
+  await page.getByRole("radio", { name: "列表视图" }).click();
   await expect(page.getByRole("grid", { name: "我的简历列表" })).toBeVisible();
   await expect(page.getByRole("row")).toHaveCount(3);
 });
@@ -178,9 +183,7 @@ test("模板筛选、源码详情与创建", async ({ page }) => {
   await page.getByRole("button", { name: "双栏", exact: true }).click();
   await expect(page.locator(".template-card")).toHaveCount(1);
   await page.locator(".template-card").click();
-  await page
-    .getByRole("button", { name: "Markdown 源码", exact: true })
-    .click();
+  await page.getByRole("radio", { name: "Markdown 源码", exact: true }).click();
   await expect(page.locator(".template-detail-preview pre")).toContainText(
     "UI / UX 设计师",
   );
@@ -202,12 +205,14 @@ test("手机可编辑与预览，无页面水平溢出", async ({ page }) => {
     ),
   ).toBe(true);
   await create(page, "手机简历");
-  await expect(page.getByRole("button", { name: "展开设置" })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "展开排版设置" }),
+  ).toBeVisible();
   await expect(page.getByTestId("markdown-source")).toBeVisible();
   await page
     .getByTestId("markdown-source")
     .fill("# 手机墨格\n## 个人简介\n移动端编辑验证");
-  await page.getByRole("button", { name: "预览", exact: true }).click();
+  await page.getByRole("radio", { name: "预览", exact: true }).click();
   await expect(page.getByTestId("resume-paper")).toContainText("手机墨格");
   await expect(page.getByTestId("resume-paper")).toBeVisible();
   expect(
@@ -215,7 +220,7 @@ test("手机可编辑与预览，无页面水平溢出", async ({ page }) => {
       () => document.documentElement.scrollWidth <= window.innerWidth,
     ),
   ).toBe(true);
-  await page.getByRole("button", { name: "编辑", exact: true }).click();
+  await page.getByRole("radio", { name: "编辑", exact: true }).click();
   await expect(page.getByTestId("markdown-source")).toHaveValue(
     /移动端编辑验证/,
   );
@@ -233,4 +238,105 @@ test("名称可留空并从 Markdown 标题获取，后续正文修改不重命�
   await expect(
     page.getByRole("textbox", { name: "简历名称", exact: true }),
   ).toHaveValue("墨格");
+});
+
+test("重命名、跨视图排序和视图偏好保持一致", async ({ page }) => {
+  await create(page, "A 投递版本");
+  await page.getByRole("link", { name: "返回我的简历" }).click();
+  await page
+    .getByRole("button", { name: "新建简历", exact: true })
+    .last()
+    .click();
+  await page
+    .getByRole("textbox", { name: "简历名称（可选）" })
+    .fill("B 投递版本");
+  await page.getByRole("button", { name: "创建并开始编辑" }).click();
+  await expect(page.getByTestId("markdown-source")).toBeVisible();
+  await page.getByRole("link", { name: "返回我的简历" }).click();
+  await page.getByRole("button", { name: "B 投递版本的更多操作" }).click();
+  await page.getByRole("menuitem", { name: "重命名", exact: true }).click();
+  const rename = page.getByRole("dialog", { name: "重命名简历", exact: true });
+  await rename.getByRole("textbox", { name: "简历名称" }).fill("   ");
+  await expect(rename.getByRole("button", { name: "保存名称" })).toBeDisabled();
+  await rename.getByRole("textbox", { name: "简历名称" }).fill("C 新名称");
+  await rename.getByRole("button", { name: "保存名称" }).click();
+  await expect(
+    page.getByRole("link", { name: "编辑 C 新名称", exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: /简历排序/ }).click();
+  await page.getByRole("option", { name: "名称 A → Z" }).click();
+  await expect(page.locator(".resume-card h3")).toHaveText([
+    "A 投递版本",
+    "C 新名称",
+  ]);
+  await page.getByRole("radio", { name: "列表视图" }).click();
+  await expect(page.locator(".mg-resume-table .table-title")).toHaveText([
+    "A 投递版本",
+    "C 新名称",
+  ]);
+  await page.reload();
+  await expect(page.getByRole("radio", { name: "列表视图" })).toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
+  await expect(page.locator(".mg-resume-table .table-title")).toHaveText([
+    "A 投递版本",
+    "C 新名称",
+  ]);
+});
+
+test("导入正文先确认，取消不修改，确认可从历史恢复", async ({ page }) => {
+  await create(page, "安全导入");
+  const source = page.getByTestId("markdown-source"),
+    original = await source.inputValue();
+  const imported = "# 导入的标题\n\n## 经历\n导入确认验收";
+  const upload = () =>
+    page.locator('input[type="file"][accept=".md,.markdown"]').setInputFiles({
+      name: "confirm.md",
+      mimeType: "text/markdown",
+      buffer: Buffer.from(imported),
+    });
+  await upload();
+  const confirm = page.getByRole("dialog", { name: "替换当前简历正文？" });
+  await expect(confirm).toBeVisible();
+  await expect(source).toHaveValue(original);
+  await confirm.getByRole("button", { name: "取消", exact: true }).click();
+  await expect(source).toHaveValue(original);
+  await upload();
+  await confirm.getByRole("button", { name: "确认替换正文" }).click();
+  await expect(source).toHaveValue(imported);
+  await page.getByRole("button", { name: "历史版本", exact: true }).click();
+  await page.getByRole("button", { name: /导入前备份/ }).click();
+  await expect(page.locator(".history-preview pre")).toHaveText(original);
+  await page.getByRole("button", { name: "恢复此版本" }).click();
+  await expect(source).toHaveValue(original);
+});
+
+test("手机设置抽屉键盘可关闭，恢复排版取消后保留修改", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await create(page, "手机设置验收");
+  await page.getByRole("button", { name: "展开排版设置", exact: true }).click();
+  const settings = page.getByRole("dialog", { name: "简历设置", exact: true });
+  await settings.getByRole("radio", { name: "排版", exact: true }).click();
+  const slider = settings.getByRole("slider", {
+    name: "正文大小",
+    exact: true,
+  });
+  await slider.press("ArrowRight");
+  await expect(slider).toHaveValue("12.5");
+  await settings
+    .getByRole("button", { name: "恢复默认排版", exact: true })
+    .click();
+  await page
+    .getByRole("dialog", { name: "恢复默认排版？" })
+    .getByRole("button", { name: "取消", exact: true })
+    .click();
+  await expect(slider).toHaveValue("12.5");
+  await settings.press("Escape");
+  await expect(settings).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "展开排版设置" }),
+  ).toBeFocused();
+  await page.getByRole("radio", { name: "预览", exact: true }).click();
+  await expect(page.getByTestId("resume-paper")).toBeVisible();
 });

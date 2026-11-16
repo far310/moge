@@ -4,11 +4,13 @@ import { aiJobs } from "../db/schema";
 import { getConfig } from "../config";
 import { decrypt, requireThat, shanghaiDay, Problem, hash } from "../core";
 import type { User } from "../auth";
+import type { TranslationLanguage } from "@/lib/translation";
 export async function runAI(
   user: User,
   task: "diagnose" | "polish" | "translate",
   text: string,
   expectedRevision?: string,
+  targetLanguage?: TranslationLanguage,
 ) {
   const config = await getConfig(),
     route = config.ai[task];
@@ -91,7 +93,7 @@ export async function runAI(
         ? "诊断简历并给出具体建议，不输出替换全文。"
         : task === "polish"
           ? "润色输入内容，只返回替换用的 Markdown，不添加代码围栏。"
-          : "翻译输入内容，保留 Markdown 格式，只返回替换文本。";
+          : `将输入内容${targetLanguage ? `翻译为${targetLanguage}` : "翻译"}，保留 Markdown 格式，只返回替换文本。`;
     const result = await fetch(
       `${route.endpoint.replace(/\/$/, "")}/chat/completions`,
       {

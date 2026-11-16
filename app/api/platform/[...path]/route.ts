@@ -1,6 +1,7 @@
 import { adminList } from "@/server/services/admin-lists";
 import { sameResumeContent } from "@/lib/resume-content";
 import { resumeSchema } from "@/lib/model";
+import { translationLanguages } from "@/lib/translation";
 import { z } from "zod";
 import { and, eq, desc, sql } from "drizzle-orm";
 import { db, lock } from "@/server/db";
@@ -70,7 +71,12 @@ import {
   checkGrowth,
 } from "@/server/services/documents";
 import { collaborationURL, ticket } from "@/server/collaboration/access";
-import { setShare, preview, recordEvent } from "@/server/services/sharing";
+import {
+  setShare,
+  listShares,
+  preview,
+  recordEvent,
+} from "@/server/services/sharing";
 import { upload, readAsset, storage } from "@/server/services/storage";
 import {
   createOrder,
@@ -156,7 +162,11 @@ async function handle(request: Request, context: Context) {
     }
     if (path[0] === "share" && path[1]) {
       const token = path[1];
-      requireThat(/^[\w-]{40,80}$/.test(token), 404, "分享链接无效");
+      requireThat(
+        /^(?:[A-Za-z0-9]{5}|[\w-]{40,80})$/.test(token),
+        404,
+        "分享链接无效",
+      );
       const s = await preview(token, path[2] === "pdf");
       if (method === "GET" && !path[2])
         return json({ resume: s.snapshot, pdf: s.pdf });
@@ -404,10 +414,7 @@ async function handle(request: Request, context: Context) {
         return json({ ok: true });
       }
       if (action === "shares" && method === "GET") {
-        await owner(u, id);
-        return json(
-          await db().select().from(shares).where(eq(shares.documentId, id)),
-        );
+        return json(await listShares(u, id));
       }
       if (action === "shares" && method === "POST") {
         await owner(u, id);
@@ -417,9 +424,25 @@ async function handle(request: Request, context: Context) {
             enabled: z.boolean(),
             pdf: z.boolean().optional(),
             publish: z.boolean().default(false),
+            snapshot: resumeSchema.optional(),
           })
           .parse(await body(request));
-        return json(await setShare(u, id, b.mode, b.enabled, b.pdf, b.publish));
+        requireThat(
+          !b.snapshot || (b.mode === "preview" && b.publish),
+          400,
+          "本地快照仅用于发布预览",
+        );
+        return json(
+          await setShare(
+            u,
+            id,
+            b.mode,
+            b.enabled,
+            b.pdf,
+            b.publish,
+            b.snapshot,
+          ),
+        );
       }
       if (action === "analytics" && method === "GET") {
         await owner(u, id);
@@ -546,6 +569,7 @@ async function handle(request: Request, context: Context) {
           text: str,
           consent: z.literal(true),
           revision: z.string().length(64),
+          targetLanguage: z.enum(translationLanguages).optional(),
         })
         .parse(await body(request));
       return json(
@@ -557,6 +581,7 @@ async function handle(request: Request, context: Context) {
             .replace(/<img\b[^>]*>/gi, "")
             .replace(/data:image\/[^\s"'<>]+/gi, ""),
           b.revision,
+          b.task === "translate" ? b.targetLanguage : undefined,
         ),
       );
     }
@@ -824,7 +849,18 @@ async function handle(request: Request, context: Context) {
       );
     console.error(
       "Platform request failed:",
-      error instanceof Error ? error.name : "Unknown",
+      JSON.stringify({
+        path: new URL(request.url).pathname,
+        name: error instanceof Error ? error.name : "Unknown",
+        stack:
+          error instanceof Error
+            ? error.stack?.split("\n").slice(1, 6).join("\n")
+            : undefined,
+        cause:
+          error instanceof Error && error.cause instanceof Error
+            ? error.cause.name
+            : undefined,
+      }),
     );
     return json(
       {

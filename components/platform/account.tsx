@@ -2,7 +2,14 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button } from "@heroui/react";
+import {
+  Button,
+  Checkbox,
+  TextField,
+  Label,
+  Input,
+  TextArea,
+} from "@heroui/react";
 import {
   Cloud,
   Plus,
@@ -42,6 +49,7 @@ export function Account() {
     [busy, setBusy] = useState(false),
     [conflicts, setConflicts] = useState<Conflict[]>([]),
     [creating, setCreating] = useState(false),
+    [deleting, setDeleting] = useState<CloudRow | null>(null),
     [title, setTitle] = useState(""),
     [markdown, setMarkdown] = useState("# 你的姓名\n\n## 个人简介\n");
   const docs = useQuery({
@@ -197,13 +205,25 @@ export function Account() {
                   MB，历史和附件也计入容量
                 </p>
               </div>
-              <Button className="primary-btn" onPress={() => setCreating(true)}>
+              <Button
+                className="primary-btn"
+                onPress={() => {
+                  setTitle("");
+                  setMarkdown("# 你的姓名\n\n## 个人简介\n");
+                  setCreating(true);
+                }}
+              >
                 <Plus size={16} />
                 新建云端简历
               </Button>
             </div>
             {docs.error ? (
-              <p role="alert">{docs.error.message}</p>
+              <div className="platform-panel" role="alert">
+                <p>{docs.error.message}</p>
+                <Button variant="outline" onPress={() => docs.refetch()}>
+                  重新加载
+                </Button>
+              </div>
             ) : docs.isPending ? (
               <p>正在读取云端简历…</p>
             ) : (
@@ -227,20 +247,7 @@ export function Account() {
                         variant="ghost"
                         isIconOnly
                         aria-label={"删除 " + d.resume.title}
-                        onPress={async () => {
-                          if (
-                            !window.confirm(
-                              "删除这份云端简历并关闭所有分享？本地副本保留。",
-                            )
-                          )
-                            return;
-                          try {
-                            await api("resumes/" + d.id, "DELETE");
-                            await reload();
-                          } catch (e) {
-                            notice((e as Error).message);
-                          }
-                        }}
+                        onPress={() => setDeleting(d)}
                       >
                         <Trash2 size={15} />
                       </Button>
@@ -274,29 +281,33 @@ export function Account() {
               </div>
               <div className="claim-list">
                 {library.resumes.map((r) => (
-                  <label key={r.id}>
-                    <input
-                      type="checkbox"
-                      checked={selected.includes(r.id)}
-                      onChange={(e) =>
-                        setSelected((s) =>
-                          e.target.checked
-                            ? [...s, r.id]
-                            : s.filter((x) => x !== r.id),
-                        )
-                      }
-                    />
-                    <span>
-                      <b>{r.title}</b>
-                      <small>
-                        {claimRecords.data?.some((c) => c.localId === r.id)
-                          ? "已认领到当前账号 · "
-                          : "未认领到当前账号 · "}
-                        {new Date(r.updatedAt).toLocaleString("zh-CN")}
-                      </small>
-                    </span>
-                    <Check size={16} />
-                  </label>
+                  <Checkbox
+                    key={r.id}
+                    className="studio-claim"
+                    aria-label={"认领 " + r.title}
+                    isDisabled={busy}
+                    isSelected={selected.includes(r.id)}
+                    onChange={(checked) =>
+                      setSelected((s) =>
+                        checked ? [...s, r.id] : s.filter((x) => x !== r.id),
+                      )
+                    }
+                  >
+                    <Checkbox.Content>
+                      <Checkbox.Control>
+                        <Checkbox.Indicator />
+                      </Checkbox.Control>
+                      <span>
+                        <Label>{r.title}</Label>
+                        <small>
+                          {claimRecords.data?.some((c) => c.localId === r.id)
+                            ? "已认领到当前账号 · "
+                            : "未认领到当前账号 · "}
+                          {new Date(r.updatedAt).toLocaleString("zh-CN")}
+                        </small>
+                      </span>
+                    </Checkbox.Content>
+                  </Checkbox>
                 ))}
                 {!library.resumes.length && <p>当前浏览器没有本地简历。</p>}
               </div>
@@ -304,7 +315,46 @@ export function Account() {
           </>
         )}
         <Dialog
+          open={!!deleting}
+          dismissible={!busy}
+          onClose={() => setDeleting(null)}
+          title="删除云端简历？"
+          description="云端原稿、历史与分享会被移除，本地副本保留。此操作无法撤销。"
+        >
+          <p className="delete-name">{deleting?.resume.title}</p>
+          <div className="dialog-actions">
+            <Button
+              variant="outline"
+              isDisabled={busy}
+              onPress={() => setDeleting(null)}
+            >
+              取消
+            </Button>
+            <Button
+              variant="danger"
+              isPending={busy}
+              onPress={async () => {
+                if (!deleting || busy) return;
+                setBusy(true);
+                try {
+                  await api("resumes/" + deleting.id, "DELETE");
+                  setDeleting(null);
+                  await reload();
+                  notice("云端简历已删除");
+                } catch (e) {
+                  notice((e as Error).message);
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              确认删除
+            </Button>
+          </div>
+        </Dialog>
+        <Dialog
           open={creating}
+          dismissible={!busy}
           onClose={() => setCreating(false)}
           title="新的云端简历"
           description="名称可留空，将从 Markdown 的一级标题获取。"
@@ -326,23 +376,22 @@ export function Account() {
               }
             }}
           >
-            <label>
-              简历名称（可选）
-              <input
-                value={title}
+            <TextField value={title} onChange={setTitle} isDisabled={busy}>
+              <Label>简历名称（可选）</Label>
+              <Input
+                autoFocus
                 maxLength={80}
-                onChange={(e) => setTitle(e.target.value)}
                 placeholder="留空，自动获取标题"
               />
-            </label>
-            <label>
-              Markdown 内容
-              <textarea
-                value={markdown}
-                onChange={(e) => setMarkdown(e.target.value)}
-                rows={10}
-              />
-            </label>
+            </TextField>
+            <TextField
+              value={markdown}
+              onChange={setMarkdown}
+              isDisabled={busy}
+            >
+              <Label>Markdown 内容</Label>
+              <TextArea rows={10} maxLength={150000} />
+            </TextField>
             <Button type="submit" className="primary-btn" isPending={busy}>
               创建并编辑
             </Button>
@@ -350,6 +399,7 @@ export function Account() {
         </Dialog>
         <Dialog
           open={!!conflicts.length}
+          dismissible={!busy}
           onClose={() => setConflicts([])}
           title="这份简历已有不同的云端版本"
           description="请选择如何处理，覆盖前保留云端历史，本地副本不受影响。"
