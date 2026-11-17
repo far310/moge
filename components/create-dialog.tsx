@@ -17,8 +17,10 @@ import {
 import { FileText, PenLine, ShieldCheck, ArrowUpRight } from "lucide-react";
 import { Dialog } from "./dialog";
 import { createResume } from "@/lib/model";
-import { insertResume } from "@/lib/store";
+import { useState } from "react";
 import { sampleMarkdown } from "@/lib/templates";
+import { api, useSession } from "@/lib/platform-client";
+import { WalletControl } from "./platform/wallet";
 const schema = z.object({
   title: z.string().trim().max(80, "名称最多 80 个字"),
   start: z.enum(["sample", "blank"]),
@@ -32,6 +34,8 @@ export function CreateDialog({
 }) {
   const router = useRouter();
   const notice = useNotice();
+  const session = useSession();
+  const [busy,setBusy]=useState(false);
   const {
     reset,
     watch,
@@ -50,22 +54,37 @@ export function CreateDialog({
       open={open}
       onClose={onClose}
       title="新建简历"
-      description="可直接开始，留空名称时自动使用 Markdown 的一级标题。"
+      description="创建后直接进入云端实时编辑器，编辑内容会持续同步。"
     >
+      {!session.isPending && !session.data?.user && (
+        <div className="platform-panel create-login-panel">
+          <p>连接钱包后，简历会直接创建到你的云端空间。</p>
+          <WalletControl />
+        </div>
+      )}
       <form
-        onSubmit={handleSubmit((values) => {
+        onSubmit={handleSubmit(async (values) => {
           const resume = createResume(
             values.title,
             values.start === "sample"
               ? sampleMarkdown
               : "# 你的姓名\n求职意向\n\n## 个人简介\n写一段简短而有力量的自我介绍。\n",
           );
-          if (!insertResume(resume)) {
-            notice("简历暂存于内存，浏览器保存失败，请下载备份后重试");
+          if (busy) return;
+          if (!session.data?.user) {
+            notice("请先连接钱包，简历会直接创建到云端");
             return;
           }
-          router.push(`/editor/${resume.id}`);
-          onClose();
+          setBusy(true);
+          try {
+            const saved = await api<{ id: string }>("resumes", "POST", {
+              resume,
+              requestId: crypto.randomUUID(),
+            });
+            router.push("/editor/" + saved.id);
+            onClose();
+          } catch (e) { notice((e as Error).message || "云端创建失败，请重试"); }
+          finally { setBusy(false); }
         })}
         className="mg-create-form"
       >
@@ -117,13 +136,13 @@ export function CreateDialog({
           <Button variant="outline" onPress={onClose}>
             取消
           </Button>
-          <Button type="submit" className="primary-btn">
+          <Button type="submit" className="primary-btn" isPending={busy}>
             创建并开始编辑 <ArrowUpRight size={16} />
           </Button>
         </div>
         <p className="privacy-note">
           <ShieldCheck size={12} />
-          仅保存在当前浏览器，建议定期下载备份。
+          连接中断时会自动暂存编辑内容，恢复连接后继续同步。
         </p>
       </form>
     </Dialog>

@@ -12,7 +12,7 @@ export const metadata: Metadata = {
     template: "%s · 墨格 MOGE",
   },
   description:
-    "专注内容，自由排版。墨格是一款无需登录的 Markdown 简历制作工具，支持实时预览、主题定制、本地保存与导出。",
+    "专注内容，自由排版。墨格是一个云端 Markdown 简历工作台，支持实时预览、主题定制、协作与导出。",
 };
 export default function RootLayout({
   children,

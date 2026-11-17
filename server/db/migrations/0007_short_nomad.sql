@@ -1,0 +1,1 @@
+ALTER TABLE "moge"."template_unlocks" ADD COLUMN "acquiredVersions" jsonb DEFAULT '[]'::jsonb NOT NULL;

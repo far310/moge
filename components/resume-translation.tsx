@@ -19,7 +19,7 @@ export function ResumeTranslation({
 }: {
   markdown: string;
   onClose: () => void;
-  onApply: (original: string, translated: string) => boolean;
+  onApply: (original: string, translated: string) => boolean | Promise<boolean>;
 }) {
   const [language, setLanguage] = useState<TranslationLanguage>("英语");
   const [busy, setBusy] = useState(false);
@@ -129,8 +129,8 @@ export function ResumeTranslation({
               </span>
               <Button
                 className="primary-btn"
-                onPress={() => {
-                  if (onApply(original, result)) onClose();
+                onPress={async () => {
+                  if (await onApply(original, result)) onClose();
                 }}
               >
                 应用译文

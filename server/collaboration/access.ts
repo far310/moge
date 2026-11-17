@@ -65,7 +65,9 @@ export async function ticket(
     token: jwt,
     room: id + ":" + d.epoch,
     epoch: d.epoch,
-    readonly: !!lease && lease.expiresAt > new Date(),
+    // A source lease only makes other collaborators read-only. The owner
+    // must remain able to reopen and edit their own document.
+    readonly: d.ownerId !== user.id && !!lease && lease.expiresAt > new Date(),
     owner: d.ownerId === user.id,
     wallet: user.wallet,
     url: collaborationURL(),

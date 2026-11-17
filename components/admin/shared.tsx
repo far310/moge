@@ -17,7 +17,7 @@ import {
   TextField,
 } from "@heroui/react";
 import { AdminSelect } from "./controls";
-import { AlertCircle, Search } from "lucide-react";
+import { AlertCircle, Search, ListFilter } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNotice } from "../providers";
 
@@ -199,6 +199,7 @@ export function ListTools({
       </form>
       <AdminSelect
         label="筛选列表"
+        prefix={<ListFilter size={14} />}
         value={filter}
         onChange={(value) => update({ filter: value, page: "1" })}
         options={filters}

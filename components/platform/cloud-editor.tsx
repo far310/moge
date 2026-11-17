@@ -1,17 +1,12 @@
 "use client";
-import dynamic from "next/dynamic";
 import { useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { api, useSession, useStatus } from "@/lib/platform-client";
 import { WalletControl } from "./wallet";
 import { Brand } from "../shell";
-import { BrandLoading } from "../brand/folded-paper-loader";
 import type { Resume } from "@/lib/model";
-const Canvas = dynamic(() => import("./collaborative-canvas"), {
-  ssr: false,
-  loading: () => <BrandLoading label="正在载入协作编辑器…" />,
-});
+import { CloudStudio } from "./cloud-studio";
 export type Join = {
   token: string;
   room: string;
@@ -22,7 +17,6 @@ export type Join = {
   url: string;
 };
 export function CloudEditor({ id, share }: { id: string; share?: string }) {
-  const [exclusive, setExclusive] = useState(false);
   const session = useSession(),
     status = useStatus(),
     u = session.data?.user;
@@ -30,19 +24,28 @@ export function CloudEditor({ id, share }: { id: string; share?: string }) {
   const document = useQuery({
     queryKey: ["private-document", u?.id, id, share],
     queryFn: () =>
-      api<{ resume: Resume; owner: boolean }>("resumes/" + id + suffix),
+      api<{
+        resume: Resume;
+        owner: boolean;
+        collaborative?: boolean;
+        state?: string;
+        epoch?: number;
+      }>("resumes/" + id + suffix),
     enabled: !!u,
     retry: false,
     staleTime: 0,
   });
+  const realtime = !!share || document.data?.collaborative !== false;
   const join = useQuery({
     queryKey: ["private-join", u?.id, id, share],
     queryFn: () => api<Join>("resumes/" + id + "/join" + suffix, "POST"),
-    enabled: !!u && !!document.data && !!status.data?.collaboration,
-    refetchInterval: exclusive ? false : 5000,
+    enabled: !!u && !!document.data && realtime && !!status.data?.collaboration,
+    refetchInterval: 5000,
     staleTime: 0,
     retry: false,
   });
+  if (session.isPending)
+    return <div className="empty-state">正在检查账号身份…</div>;
   if (!u)
     return (
       <div className="public-shell">
@@ -57,39 +60,65 @@ export function CloudEditor({ id, share }: { id: string; share?: string }) {
         </section>
       </div>
     );
-  if ((!document.data && document.error) || (!join.data && join.error))
+  if (
+    (!document.data && document.error) ||
+    (realtime && !join.data && join.error)
+  )
     return (
       <div className="public-shell">
         <Brand />
         <section className="platform-panel" role="alert">
           <h1>暂时无法打开这份简历</h1>
           <p>{document.error?.message || join.error?.message}</p>
-          <Link href="/account">返回云端空间</Link>
+          <Link href="/resumes">返回我的简历</Link>
         </section>
       </div>
     );
-  if (!status.data?.collaboration && document.data)
+  if (document.data && u && !realtime && document.data.state) {
+    const soloJoin: Join = {
+      token: "",
+      room: id + ":" + document.data.epoch,
+      epoch: document.data.epoch ?? 0,
+      readonly: false,
+      owner: document.data.owner,
+      wallet: u.wallet,
+      url: "",
+    };
+    return (
+      <CloudStudio
+        key={JSON.stringify([u.id, id, soloJoin.epoch, "http"])}
+        id={id}
+        initial={document.data.resume}
+        join={soloJoin}
+        httpState={document.data.state}
+        accessError={document.error?.message}
+        onRefresh={() => {
+          void document.refetch();
+        }}
+      />
+    );
+  }
+  if (realtime && !status.data?.collaboration && document.data)
     return (
       <div className="public-shell">
         <Brand />
         <section className="platform-panel">
           <h1>{document.data.resume.title}</h1>
           <p>实时协作服务尚未配置。请配置协作地址与服务端密钥后再编辑。</p>
-          <Link href="/account">返回云端空间</Link>
+          <Link href="/resumes">返回我的简历</Link>
         </section>
       </div>
     );
   if (!document.data || !join.data)
     return <div className="empty-state">正在安全连接云端原稿…</div>;
   return (
-    <Canvas
-      key={join.data.room + ":" + u.id}
+    <CloudStudio
+      key={JSON.stringify([u.id, share, join.data.room, join.data.url])}
       id={id}
       share={share}
       initial={document.data.resume}
       accessError={document.error?.message || join.error?.message}
       join={join.data}
-      onExclusive={setExclusive}
       onRefresh={() => {
         void document.refetch();
         void join.refetch();

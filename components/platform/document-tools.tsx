@@ -3,6 +3,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@heroui/react";
 import { Dialog } from "../dialog";
+import { DataGrid } from "../ui/data-grid";
 import { api } from "@/lib/platform-client";
 import { useNotice } from "../providers";
 import { ResumePaper } from "../resume-paper";
@@ -134,10 +135,12 @@ export function DocumentTools({
           setChosen(null);
         }}
         title={titles[tab] || ""}
-        wide={tab === "history"}
+        wide={tab === "history" || tab === "stats"}
       >
-        {activeQuery?.isPending && <p role="status">正在加载…</p>}
-        {activeQuery?.isError && (
+        {tab !== "stats" && activeQuery?.isPending && (
+          <p role="status">正在加载…</p>
+        )}
+        {tab !== "stats" && activeQuery?.isError && (
           <div role="alert">
             <p>加载失败：{activeQuery.error.message}</p>
             <Button
@@ -325,55 +328,81 @@ export function DocumentTools({
             </div>
           </>
         )}
-        {tab === "stats" && stats.isSuccess && (
+        {tab === "stats" && (
           <>
             <p className="muted">
               访客数为每日匿名去重估计；不展示访客身份。来源与明细保留 90 天。
             </p>
-            <div className="metric-grid">
-              {["views", "visitors", "downloads"].map((key, i) => (
-                <div className="metric-card" key={key}>
-                  <small>
-                    {["访问", "访客估计（按日累计）", "PDF 请求"][i]}
-                  </small>
-                  <strong>
-                    {stats.data?.totals.reduce(
-                      (n, r) => n + r[key as "views"],
-                      0,
-                    ) || 0}
-                  </strong>
-                </div>
-              ))}
-            </div>
-            <table className="platform-table">
-              <thead>
-                <tr>
-                  <th>日期</th>
-                  <th>访问</th>
-                  <th>访客估计</th>
-                  <th>PDF</th>
-                </tr>
-              </thead>
-              <tbody>
-                {stats.data?.totals.map((r) => (
-                  <tr key={r.day}>
-                    <td>{r.day}</td>
-                    <td>{r.views}</td>
-                    <td>{r.visitors}</td>
-                    <td>{r.downloads}</td>
-                  </tr>
+            {stats.isSuccess && (
+              <div className="metric-grid">
+                {["views", "visitors", "downloads"].map((key, i) => (
+                  <div className="metric-card" key={key}>
+                    <small>
+                      {["访问", "访客估计（按日累计）", "PDF 请求"][i]}
+                    </small>
+                    <strong>
+                      {stats.data?.totals.reduce(
+                        (n, r) => n + r[key as "views"],
+                        0,
+                      ) || 0}
+                    </strong>
+                  </div>
                 ))}
-              </tbody>
-            </table>
-            <p>来源汇总</p>
+              </div>
+            )}
+            <DataGrid
+              label="分享访问统计"
+              rows={stats.data?.totals ?? []}
+              getRowId={(row) => row.day}
+              pending={stats.isPending}
+              error={stats.error}
+              refreshing={stats.isFetching}
+              onRefresh={() => stats.refetch()}
+              clientPagination
+              allowsColumnResize
+              emptyTitle="还没有分享访问记录"
+              emptyDescription="发布分享链接后，可在这里查看每日访问和 PDF 请求。"
+              columns={[
+                {
+                  id: "day",
+                  title: "日期",
+                  accessorKey: "day",
+                  rowHeader: true,
+                  sortable: true,
+                  minWidth: 140,
+                },
+                {
+                  id: "views",
+                  title: "访问",
+                  accessorKey: "views",
+                  sortable: true,
+                  align: "end",
+                  minWidth: 90,
+                },
+                {
+                  id: "visitors",
+                  title: "访客估计",
+                  accessorKey: "visitors",
+                  sortable: true,
+                  align: "end",
+                  minWidth: 100,
+                },
+                {
+                  id: "downloads",
+                  title: "PDF",
+                  accessorKey: "downloads",
+                  sortable: true,
+                  align: "end",
+                  minWidth: 90,
+                },
+              ]}
+            />
+            {stats.isSuccess && <p>来源汇总</p>}
             {stats.data?.sources.map((s) => (
               <p key={s.source}>
                 {s.source} · {s.count}
               </p>
             ))}
-            {!stats.data?.totals.length && (
-              <p className="muted">还没有分享访问记录。</p>
-            )}
           </>
         )}
         {tab === "files" && files.isSuccess && (

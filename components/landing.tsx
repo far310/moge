@@ -543,10 +543,10 @@ export function Landing() {
                 </div>
                 <div className="b-hero-promises">
                   <span>
-                    <Check size={14} /> 无需登录
+                    <Check size={14} /> 钱包登录
                   </span>
                   <span>
-                    <Check size={14} /> 本地保存
+                    <Check size={14} /> 云端保存
                   </span>
                   <span>
                     <Check size={14} /> 免费导出 PDF
@@ -639,12 +639,12 @@ export function Landing() {
                 再决定，让谁看见。
               </h2>
               <p>
-                无需注册，在本地开始。需要时再用钱包登录，将选中的简历认领到云端。分享只读预览或邀请伙伴编辑，开启与关闭都由你决定。
+                钱包签名登录，简历与版本保存到你的云端空间。旧浏览器简历可由你选择迁移。分享只读预览或邀请伙伴编辑，开启与关闭都由你决定。
               </p>
               <div className="b-manifesto-details">
                 <span>
                   <ShieldCheck size={18} />
-                  本地优先
+                  云端创作
                 </span>
                 <span>
                   <Cloud size={18} />
@@ -674,7 +674,7 @@ export function Landing() {
                 </h2>
               </div>
               <p>
-                本地写作与导出，免费开始。
+                云端写作与导出，免费开始。
                 <br />
                 想要更多，再选择永久 VIP。
               </p>
@@ -689,7 +689,7 @@ export function Landing() {
                 <ul>
                   <li>
                     <Check />
-                    本地编辑与免费导出
+                    云端编辑与免费导出
                   </li>
                   <li>
                     <Check />

@@ -1,4 +1,5 @@
-import { test, expect, type Page, type Locator } from "@playwright/test";
+import { expect, sourceSnapshot } from "./helpers/markdown-source";
+import { test, type Page, type Locator } from "@playwright/test";
 import { defaultAppearance } from "../../lib/model";
 
 const header = "# 林墨\n产品设计师\n\n";
@@ -82,11 +83,7 @@ test("章节高亮跟随光标，常用和自定义章节可添加、撤销并�
     "aria-current",
     "location",
   );
-  expect(
-    await source.evaluate((el: HTMLTextAreaElement) =>
-      el.value.slice(el.selectionStart, el.selectionEnd),
-    ),
-  ).toBe("## 项目经验");
+  expect((await sourceSnapshot(source)).selected).toBe("## 项目经验");
   for (let line = 0; line < 15; line++) await source.press("ArrowDown");
   await expect(chapter(page, "专业技能")).toHaveAttribute(
     "aria-current",
@@ -104,7 +101,7 @@ test("章节高亮跟随光标，常用和自定义章节可添加、撤销并�
   await expect(dialog).toContainText("工作经历");
   await dialog.getByRole("button", { name: "教育背景", exact: true }).click();
   await expect(dialog).toBeHidden();
-  await expect(source).toHaveValue(
+  await expect(source).toHaveMarkdown(
     header + work + "## 教育背景\n\n\n" + project + skills,
   );
   await expect(source).toBeFocused();
@@ -114,7 +111,7 @@ test("章节高亮跟随光标，常用和自定义章节可添加、撤销并�
   );
   await source.pressSequentially("上海大学");
   await expect(page.getByTestId("resume-paper")).toContainText("上海大学");
-  await page.getByRole("button", { name: "撤销源码修改", exact: true }).click();
+  await page.getByRole("button", { name: "撤销", exact: true }).click();
   // Typing generates its own undo steps. Restore through the keyboard, then
   // verify the addition is one complete action with a second independent add.
   await source.fill(original);
@@ -129,14 +126,14 @@ test("章节高亮跟随光标，常用和自定义章节可添加、撤销并�
     .getByRole("button", { name: "添加并开始写", exact: true })
     .click();
   const added = header + work + project + "## 开源贡献\n\n\n" + skills;
-  await expect(source).toHaveValue(added);
-  await page.getByRole("button", { name: "撤销源码修改", exact: true }).click();
-  await expect(source).toHaveValue(original);
-  await page.getByRole("button", { name: "重做源码修改", exact: true }).click();
-  await expect(source).toHaveValue(added);
+  await expect(source).toHaveMarkdown(added);
+  await page.getByRole("button", { name: "撤销", exact: true }).click();
+  await expect(source).toHaveMarkdown(original);
+  await page.getByRole("button", { name: "重做", exact: true }).click();
+  await expect(source).toHaveMarkdown(added);
   await page.reload();
   await expect(source).toBeVisible({ timeout: 30000 });
-  await expect(source).toHaveValue(added);
+  await expect(source).toHaveMarkdown(added);
   await page.screenshot({
     path: "outputs/ui-review/editor-sections-desktop.png",
   });
@@ -155,12 +152,8 @@ test("章节标签过滤特殊符号且最多四字，完整标题仍用于定�
   await tag.click();
   await expect(tag).toHaveAttribute("aria-current", "location");
   const source = page.getByTestId("markdown-source");
-  await expect(source).toHaveValue(markdown);
-  expect(
-    await source.evaluate((el: HTMLTextAreaElement) =>
-      el.value.slice(el.selectionStart, el.selectionEnd),
-    ),
-  ).toBe("## " + title);
+  await expect(source).toHaveMarkdown(markdown);
+  expect((await sourceSnapshot(source)).selected).toBe("## " + title);
   await expect(
     page.getByTestId("resume-paper").locator("h2").first(),
   ).toHaveText(title);
@@ -176,7 +169,7 @@ test("拖拽移动整章、落点反馈、取消与键盘排序可用", async ({
   );
   await page.screenshot({ path: "outputs/ui-review/editor-sections-drag.png" });
   await page.mouse.up();
-  await expect(source).toHaveValue(header + skills + work + project);
+  await expect(source).toHaveMarkdown(header + skills + work + project);
   await expect(chapter(page, "专业技能")).toHaveAttribute(
     "aria-current",
     "location",
@@ -192,19 +185,19 @@ test("拖拽移动整章、落点反馈、取消与键盘排序可用", async ({
     "工作经历",
     "项目经验",
   ]);
-  await page.getByRole("button", { name: "撤销源码修改", exact: true }).click();
-  await expect(source).toHaveValue(original);
+  await page.getByRole("button", { name: "撤销", exact: true }).click();
+  await expect(source).toHaveMarkdown(original);
   await startDrag(page, chapter(page, "工作经历"), chapter(page, "专业技能"));
   await page.keyboard.press("Escape");
   await page.mouse.up();
-  await expect(source).toHaveValue(original);
+  await expect(source).toHaveMarkdown(original);
   await expect(page.locator(".editor-section-drag-preview")).toHaveCount(0);
   await chapter(page, "工作经历").focus();
   await chapter(page, "工作经历").press("Alt+ArrowRight");
-  await expect(source).toHaveValue(header + project + work + skills);
+  await expect(source).toHaveMarkdown(header + project + work + skills);
   await expect(chapter(page, "工作经历")).toBeFocused();
   await navigation(page).getByRole("button", { name: "下移当前章节" }).click();
-  await expect(source).toHaveValue(header + project + skills + work);
+  await expect(source).toHaveMarkdown(header + project + skills + work);
   await expect(
     navigation(page).getByRole("button", { name: "下移当前章节" }),
   ).toBeDisabled();
@@ -214,7 +207,7 @@ test("拖拽移动整章、落点反馈、取消与键盘排序可用", async ({
   ).toBeDisabled();
   await page.reload();
   await expect(source).toBeVisible({ timeout: 30000 });
-  await expect(source).toHaveValue(header + project + skills + work);
+  await expect(source).toHaveMarkdown(header + project + skills + work);
 });
 
 test("可视化模式同步章节高亮、排序与新增，原生撤销保留内容", async ({
@@ -291,7 +284,7 @@ test("可视化模式同步章节高亮、排序与新增，原生撤销保留�
     rich.locator("p").filter({ hasText: "维护开源项目" }),
   ).toHaveCount(1);
   await page.getByRole("radio", { name: "Markdown", exact: true }).click();
-  await expect(page.getByTestId("markdown-source")).toHaveValue(
+  await expect(page.getByTestId("markdown-source")).toHaveMarkdown(
     /## 开源贡献\n\n维护开源项目/,
   );
 });
@@ -333,7 +326,7 @@ test("章节较多时拖到边缘会自动滚动，空文档也可添加章节",
     .poll(() => list.evaluate((element) => element.scrollLeft))
     .toBe(0);
   await page.mouse.up();
-  await expect(source).toHaveValue(
+  await expect(source).toHaveMarkdown(
     header + chapters[9] + chapters.slice(0, 9).join(""),
   );
 });
@@ -370,7 +363,7 @@ test.describe("手机触摸章节排序", () => {
       type: "touchEnd",
       touchPoints: [],
     });
-    await expect(page.getByTestId("markdown-source")).toHaveValue(
+    await expect(page.getByTestId("markdown-source")).toHaveMarkdown(
       header + project + work,
     );
     await expect(chapter(page, "项目经验")).toHaveAttribute(

@@ -14,8 +14,9 @@ import { bytesOf, hash, requireThat, token } from "../core";
 import { getConfig } from "../config";
 import type { User } from "../auth";
 import { fromResume, project, decode } from "../collaboration/content";
+import { idempotent } from "./credits";
 import { resumeTitle } from "../../lib/resume-title";
-import { resumeSchema, type Resume } from "../../lib/model";
+import { resumeSchema, snapshotSchema, type Resume, type Snapshot } from "../../lib/model";
 export async function documentAccess(
   user: User,
   id: string,
@@ -114,7 +115,7 @@ export async function capacity(
       used.bytes + delta <=
         (u.vip ? config.quotas.vipMB : config.quotas.freeMB) * 1024 * 1024,
     409,
-    "云端容量不足，请清理后重试。未同步修改仍保存在本地。",
+    "云端容量不足，请清理历史或附件后重试；当前编辑内容会在恢复连接后继续同步。",
     "QUOTA",
   );
 }
@@ -127,7 +128,7 @@ export async function checkGrowth(tx: TX, userId: string, before: number) {
     after.bytes <= before ||
       after.bytes <= (u.vip ? c.quotas.vipMB : c.quotas.freeMB) * 1024 * 1024,
     409,
-    "云端容量不足，未同步改动请保留本地副本并清理历史或附件",
+    "云端容量不足，请清理历史或附件后重试；当前编辑内容会在恢复连接后继续同步。",
     "QUOTA",
   );
 }
@@ -163,37 +164,47 @@ export async function snapshot(tx: TX, id: string, label: string) {
 export async function notify(tx: TX, id: string) {
   await tx.execute(sql`select pg_notify('moge_document',${id})`);
 }
-export async function createCloud(user: User, value: unknown) {
-  requireThat(value && typeof value === "object", 400, "简历格式无效");
-  const raw = value as Partial<Resume>;
-  requireThat(
-    typeof raw.markdown === "string" &&
-      (!raw.title || typeof raw.title === "string"),
-    400,
-    "简历标题或正文格式无效",
-  );
-  const resume = resumeSchema.parse({
-    ...raw,
-    title: resumeTitle(raw.markdown || "", raw.title),
+export function parseResumeInput(value: unknown) {
+  requireThat(value && typeof value === 'object',400,'简历格式无效');
+  const raw=value as Partial<Resume>;
+  return resumeSchema.parse({...raw,title:resumeTitle(raw.markdown||'',raw.title)});
+}
+export async function createCloudInTransaction(tx: TX, user: User, value: unknown,
+  provenance: { sourceTemplate?: string; sourceVersion?: string; sourceKind?: string } = {}) {
+  const resume = parseResumeInput(value);
+  const id = crypto.randomUUID(), r = { ...resume, id };
+  requireThat(!JSON.stringify(r).includes('moge-photo:'), 400, '照片尚未还原，请重新读取本地备份');
+  const refs = JSON.stringify(r).matchAll(/\/api\/platform\/assets\/([a-f0-9-]{36})/g);
+  for (const m of refs) {
+    const [asset] = await tx.select().from(assets).where(and(eq(assets.id,m[1]),eq(assets.ownerId,user.id)));
+    requireThat(asset,403,'简历包含无权访问的私有素材');
+  }
+  const ystate = Buffer.from(Y.encodeStateAsUpdate(fromResume(r)));
+  await capacity(tx, user.id, ystate.length + bytesOf(r), 1);
+  const [saved] = await tx.insert(documents).values({ id, ownerId:user.id, resume:r, ystate,
+    bytes:ystate.length+bytesOf(r), ...provenance }).returning();
+  return saved;
+}
+export async function createCloud(user: User, value: unknown, requestId?: string,
+  provenance: { sourceTemplate?: string; sourceVersion?: string; sourceKind?: string } = {}) {
+  return db().transaction(async tx => {
+    const create = async () => {
+      await lock(tx, 'user:' + user.id);
+      return createCloudInTransaction(tx,user,value,provenance);
+    };
+    if (requestId) { const parsed=parseResumeInput(value); return idempotent(tx,user.id,'create:'+requestId,{resume:{...parsed,id:'',createdAt:'',updatedAt:''},provenance},create); }
+    return create();
   });
-  return db().transaction(async (tx) => {
-    await lock(tx, `user:${user.id}`);
-    const id = crypto.randomUUID();
-    const r = { ...resume, id };
+}
+async function migrateHistory(tx: TX, id: string, history: Snapshot[]) {
+  for (const h of history) {
+    const r = { ...h.resume, id };
+    requireThat(!JSON.stringify(r).includes('moge-photo:'),400,'历史照片尚未还原');
     const ystate = Buffer.from(Y.encodeStateAsUpdate(fromResume(r)));
-    await capacity(tx, user.id, ystate.length + bytesOf(r), 1);
-    const [saved] = await tx
-      .insert(documents)
-      .values({
-        id,
-        ownerId: user.id,
-        resume: r,
-        ystate,
-        bytes: ystate.length + bytesOf(r),
-      })
-      .returning();
-    return saved;
-  });
+    await tx.insert(versions).values({documentId:id,resume:r,ystate,label:'迁移 · '+h.label,createdAt:new Date(h.savedAt)});
+  }
+  const rows = await tx.select({id:versions.id}).from(versions).where(eq(versions.documentId,id)).orderBy(desc(versions.createdAt));
+  for (const v of rows.slice(30)) await tx.delete(versions).where(eq(versions.id,v.id));
 }
 function canonical(v: unknown): unknown {
   if (Array.isArray(v)) return v.map(canonical);
@@ -215,9 +226,11 @@ export async function claimResume(
   user: User,
   value: unknown,
   choice: "copy" | "replace" | "skip" | "inspect",
+  historyValue: unknown = [],
 ) {
   const local = resumeSchema.parse(value);
-  const fingerprint = contentHash(local);
+  const history = snapshotSchema.array().max(30).parse(historyValue);
+  const fingerprint = hash(JSON.stringify({content:contentHash(local),history}));
   return db().transaction(async (tx) => {
     await lock(tx, `user:${user.id}`);
     const [previous] = await tx
@@ -238,7 +251,7 @@ export async function claimResume(
       if (d) {
         const live = await materialize(d.id, tx);
         const currentHash = contentHash(live.resume);
-        if (previous.hash === fingerprint && currentHash === fingerprint)
+        if (previous.hash === fingerprint && currentHash === contentHash(local))
           return { status: "skipped", id: d.id };
         if (choice === "inspect")
           return { status: "conflict", cloud: live.resume, id: d.id };
@@ -275,6 +288,7 @@ export async function claimResume(
             .where(
               and(eq(claims.userId, user.id), eq(claims.localId, local.id)),
             );
+          await migrateHistory(tx,d.id,history);
           await checkGrowth(tx, user.id, before);
           await notify(tx, d.id);
           return { status: "replaced", id: d.id };
@@ -294,6 +308,9 @@ export async function claimResume(
       ystate,
       bytes: ystate.length + bytesOf(resume),
     });
+    const beforeHistory = (await getUsage(tx,user.id)).bytes;
+    await migrateHistory(tx,id,history);
+    await checkGrowth(tx,user.id,beforeHistory);
     await tx
       .insert(claims)
       .values({
@@ -467,16 +484,17 @@ export async function restoreVersion(
   user: User,
   id: string,
   versionId: string,
+  shareToken?: string,
 ) {
-  await owner(user, id);
+  await documentAccess(user, id, shareToken);
   const [v] = await db()
     .select()
     .from(versions)
     .where(and(eq(versions.id, versionId), eq(versions.documentId, id)));
   requireThat(v, 404, "版本不存在");
-  const lease = await acquireLease(user, id);
+  const lease = await acquireLease(user, id, shareToken);
   try {
-    return await commitLease(user, id, lease.token, v.resume);
+    return await commitLease(user, id, lease.token, v.resume, shareToken);
   } finally {
     await releaseLease(user, id, lease.token);
   }

@@ -4,7 +4,6 @@ import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@heroui/react";
 import { Check, Crown, ArrowUpRight, ShieldCheck } from "lucide-react";
-import { WorkspaceShell } from "../shell";
 import { WalletControl, type PayOrder } from "./wallet";
 import {
   api,
@@ -13,6 +12,7 @@ import {
   usePlatformRefresh,
 } from "@/lib/platform-client";
 import { useNotice } from "../providers";
+import { DataGrid } from "../ui/data-grid";
 export function VIP() {
   const session = useSession(),
     status = useStatus(),
@@ -66,7 +66,7 @@ export function VIP() {
     review: "待人工处理",
   };
   return (
-    <WorkspaceShell>
+    <>
       <div className="page-content platform-page">
         <div className="page-heading">
           <div>
@@ -214,43 +214,76 @@ export function VIP() {
             </form>
           </section>
         )}
-        {!!orders.data?.length && (
+        {u && (
           <section className="platform-panel">
             <h2>订单记录</h2>
-            <div className="table-overflow">
-              <table className="platform-table">
-                <thead>
-                  <tr>
-                    <th>日期</th>
-                    <th>订单</th>
-                    <th>金额 / 网络</th>
-                    <th>状态</th>
-                    <th>说明</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {orders.data.map((o) => (
-                    <tr key={o.id}>
-                      <td>
-                        {new Date(o.createdAt).toLocaleDateString("zh-CN")}
-                      </td>
-                      <td>{o.id.slice(0, 8)}</td>
-                      <td>
-                        {o.payment.amount} {o.payment.symbol} / {o.payment.name}
-                      </td>
-                      <td>{labels[o.status]}</td>
-                      <td>{o.reason || "—"}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <DataGrid
+              label="VIP 订单记录"
+              rows={orders.data ?? []}
+              pending={orders.isPending}
+              error={orders.error}
+              refreshing={orders.isFetching}
+              onRefresh={() => orders.refetch()}
+              searchable
+              searchPlaceholder="搜索订单、网络或状态…"
+              clientPagination
+              allowsColumnResize
+              emptyTitle="还没有订单记录"
+              emptyDescription="创建永久 VIP 订单后，可在这里查看支付状态。"
+              columns={[
+                {
+                  id: "createdAt",
+                  title: "日期",
+                  sortable: true,
+                  sortValue: (order) => new Date(order.createdAt),
+                  searchValue: (order) =>
+                    new Date(order.createdAt).toLocaleDateString("zh-CN"),
+                  render: (order) =>
+                    new Date(order.createdAt).toLocaleDateString("zh-CN"),
+                  minWidth: 120,
+                },
+                {
+                  id: "id",
+                  title: "订单",
+                  accessorKey: "id",
+                  rowHeader: true,
+                  sortable: true,
+                  render: (order) => order.id.slice(0, 8),
+                  minWidth: 100,
+                },
+                {
+                  id: "payment",
+                  title: "金额 / 网络",
+                  searchValue: (order) =>
+                    `${order.payment.amount} ${order.payment.symbol} / ${order.payment.name}`,
+                  render: (order) =>
+                    `${order.payment.amount} ${order.payment.symbol} / ${order.payment.name}`,
+                  minWidth: 180,
+                },
+                {
+                  id: "status",
+                  title: "状态",
+                  sortable: true,
+                  sortValue: (order) => labels[order.status] ?? order.status,
+                  searchValue: (order) => labels[order.status] ?? order.status,
+                  render: (order) => labels[order.status] ?? order.status,
+                  minWidth: 150,
+                },
+                {
+                  id: "reason",
+                  title: "说明",
+                  accessorKey: "reason",
+                  render: (order) => order.reason || "—",
+                  minWidth: 160,
+                },
+              ]}
+            />
           </section>
         )}
         <Link className="text-btn" href="/templates">
           看看精选模板 <ArrowUpRight size={16} />
         </Link>
       </div>
-    </WorkspaceShell>
+    </>
   );
 }

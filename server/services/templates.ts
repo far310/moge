@@ -4,8 +4,8 @@ import { db } from "../db";
 import { templateRows, templateVersions } from "../db/schema";
 import { templates as bundled, themes } from "../../lib/templates";
 import { publishedThemes } from "./themes";
-import { createResume } from "../../lib/model";
-import { requireThat } from "../core";
+import { appearanceSchema, createResume } from "../../lib/model";
+import { hash, requireThat } from "../core";
 import { log } from "../config";
 import { createCloud } from "./documents";
 import type { User } from "../auth";
@@ -19,6 +19,7 @@ export const templateSchema = z.object({
   color: z.string().regex(/^#[a-f\d]{6}$/i),
   description: z.string().max(1000),
   markdown: z.string().min(1).max(150000),
+  publishedAppearance: appearanceSchema.optional(),
   premium: z.boolean().default(false),
   cover: z.string().max(500).default(""),
 });
@@ -85,7 +86,10 @@ export async function publishTemplate(
       .from(templateRows)
       .where(eq(templateRows.id, id));
     requireThat(t, 404, "模板不存在");
-    const value = templateSchema.parse(t.draft);
+    const draft = templateSchema.parse(t.draft);
+    const theme=(await publishedThemes()).find(x=>x.id===draft.theme);
+    requireThat(theme,409,"关联主题尚未发布");
+    const value={...draft,publishedAppearance:appearanceSchema.parse({theme:draft.theme,color:draft.color,layout:theme.style,css:theme.css,fit:draft.style==="一页纸"})};
     await tx
       .update(templateRows)
       .set({ active, published: value, updatedAt: new Date() })
@@ -94,7 +98,7 @@ export async function publishTemplate(
   });
   await log(wallet, active ? "template.publish" : "template.unpublish", id);
 }
-export async function fromTemplate(user: User, id: string) {
+export async function fromTemplate(user: User, id: string, requestId?: string) {
   const [row] = await db()
     .select()
     .from(templateRows)
@@ -112,11 +116,14 @@ export async function fromTemplate(user: User, id: string) {
   return createCloud(
     user,
     createResume(t.name + " · 我的简历", t.markdown, {
+      ...t.publishedAppearance,
       theme: t.theme,
       color: t.color,
-      layout: theme.style,
-      css: theme.css,
+      layout: t.publishedAppearance?.layout || theme.style,
+      css: t.publishedAppearance?.css ?? theme.css,
       fit: t.style === "一页纸",
     }),
+    requestId,
+    {sourceKind:"platform",sourceTemplate:id,sourceVersion:hash(JSON.stringify(t))},
   );
 }

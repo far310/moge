@@ -31,6 +31,10 @@ const route = z.object({
   outputRate: z.number().min(0).default(0),
 });
 export const configSchema = z.object({
+  credits: z.object({
+    initialGrant: z.number().int().min(0).max(1000000).default(20),
+    maxTemplatePrice: z.number().int().min(1).max(1000000).default(100),
+  }).prefault({}),
   payment: paymentSchema.prefault({}),
   quotas: z
     .object({

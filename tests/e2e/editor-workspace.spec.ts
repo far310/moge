@@ -1,4 +1,6 @@
-import { test, expect } from "@playwright/test";
+import { expect, sourceSnapshot } from "./helpers/markdown-source";
+import { test } from "@playwright/test";
+import { createResume } from "../../lib/model";
 
 async function expectModeAtToolbarEnd(
   page: import("@playwright/test").Page,
@@ -27,15 +29,23 @@ async function expectModeAtToolbarEnd(
 }
 
 async function openEditor(page: import("@playwright/test").Page) {
-  await page.goto("/resumes");
-  await page
-    .getByRole("region", { name: "开始准备简历" })
-    .getByRole("button", { name: "新建简历", exact: true })
-    .click();
-  await page
-    .getByRole("textbox", { name: "简历名称（可选）" })
-    .fill("产品设计师 · 2026");
-  await page.getByRole("button", { name: "创建并开始编辑" }).click();
+  // Exercise the editor independently of the cloud account/create flow.
+  const resume = createResume(
+    "产品设计师 · 2026",
+    "# 林墨\n\n## 工作经历\n负责产品体验设计。\n",
+  );
+  await page.addInitScript((resume) => {
+    if (localStorage.getItem("moge.library.v1")) return;
+    localStorage.setItem(
+      "moge.library.v1",
+      JSON.stringify({
+        version: 1,
+        history: {},
+        resumes: [resume],
+      }),
+    );
+  }, resume);
+  await page.goto("/editor/" + resume.id);
   await expect(page.getByTestId("markdown-source")).toBeVisible({
     timeout: 20000,
   });
@@ -99,7 +109,7 @@ async function exercisePreviewShortcuts(page: import("@playwright/test").Page) {
   await themeHex.press("Enter");
   await expect(paper).toHaveCSS("--resume-color", "#12ab34");
   await themeSwatches.nth(5).click();
-  await expect(themeTrigger.locator(".preview-theme-dot")).toHaveCSS(
+  await expect(themeTrigger.locator(".preview-theme-swatch")).toHaveCSS(
     "background-color",
     "rgb(59, 130, 246)",
   );
@@ -107,19 +117,26 @@ async function exercisePreviewShortcuts(page: import("@playwright/test").Page) {
   await expect(themePopover).toBeHidden();
 
   await expect(page.getByRole("button", { name: "上传证件照" })).toBeVisible();
-  await page
-    .locator('input[accept="image/png,image/jpeg,image/webp"]')
-    .setInputFiles({
-      name: "portrait.png",
-      mimeType: "image/png",
-      buffer: Buffer.from(
-        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADUlEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC",
-        "base64",
-      ),
-    });
+  await page.getByRole("button", { name: "上传证件照" }).click();
+  const photoDialog = page.getByRole("dialog", {
+    name: "上传证件照",
+    exact: true,
+  });
+  await photoDialog.locator('input[type="file"]').setInputFiles({
+    name: "portrait.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADUlEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC",
+      "base64",
+    ),
+  });
+  await photoDialog
+    .getByRole("button", { name: "确认使用", exact: true })
+    .click();
+  await expect(photoDialog).toBeHidden();
   await expect(paper.getByRole("img", { name: "证件照" })).toHaveAttribute(
     "src",
-    /^data:image\/png;base64,/,
+    /^data:image\/(?:png|jpeg|webp);base64,/,
   );
   await expect(page.getByRole("button", { name: "更换证件照" })).toBeVisible();
 
@@ -162,10 +179,17 @@ async function exercisePreviewShortcuts(page: import("@playwright/test").Page) {
   expect(
     await page.locator(".preview-tools").evaluate((element) => {
       const bounds = element.getBoundingClientRect();
-      return Array.from(element.children).every((child) => {
-        const box = child.getBoundingClientRect();
-        return box.top >= bounds.top && box.bottom <= bounds.bottom;
-      });
+      return Array.from(element.children)
+        .filter((child) => child.getClientRects().length > 0)
+        .every((child) => {
+          const box = child.getBoundingClientRect();
+          // Touch targets can exceed the visible toolbar height; controls must
+          // remain centered in the same row rather than wrap to another line.
+          return (
+            Math.abs((box.top + box.bottom - bounds.top - bounds.bottom) / 2) <=
+            1
+          );
+        });
     }),
   ).toBe(true);
 }
@@ -209,11 +233,7 @@ test("编辑工作室：章节定位、专注写作、缩放与模板切换", as
     .getByRole("navigation", { name: "简历章节导航" })
     .getByRole("button", { name: "项目经验" })
     .click();
-  expect(
-    await source.evaluate((el: HTMLTextAreaElement) =>
-      el.value.slice(el.selectionStart, el.selectionEnd),
-    ),
-  ).toBe("## 项目经验");
+  expect((await sourceSnapshot(source)).selected).toBe("## 项目经验");
   await page.getByRole("radio", { name: "可视化", exact: true }).click();
   await expect(
     page.getByRole("textbox", { name: "可视化简历编辑区" }),
@@ -227,7 +247,7 @@ test("编辑工作室：章节定位、专注写作、缩放与模板切换", as
     .scrollIntoViewIfNeeded();
   await expectModeAtToolbarEnd(page, ".rich-toolbar");
   await page.getByRole("radio", { name: "Markdown", exact: true }).click();
-  await expect(source).toHaveValue(/设计简历编辑器/);
+  await expect(source).toHaveMarkdown(/设计简历编辑器/);
   await expectModeAtToolbarEnd(page, ".source-toolbar");
   await page.getByRole("button", { name: "专注写作", exact: true }).click();
   await expect(page.locator(".preview-panel")).toBeHidden();
@@ -249,7 +269,7 @@ test("编辑工作室：章节定位、专注写作、缩放与模板切换", as
     path: "outputs/ui-review/editor-workspace-desktop.png",
   });
   await page.reload();
-  await expect(source).toHaveValue(/设计简历编辑器/);
+  await expect(source).toHaveMarkdown(/设计简历编辑器/);
   await expect(page.getByTestId("resume-paper")).toHaveClass(/theme-minimal/);
 });
 

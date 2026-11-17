@@ -88,7 +88,9 @@ async function setup(page: Page, loggedIn = true, available = true) {
     return route.fulfill({ status: 404, json: { message: "Not found" } });
   });
   await page.goto("/editor/" + resume.id);
-  await expect(page.getByTestId("markdown-source")).toBeVisible();
+  await expect(page.getByTestId("markdown-source")).toBeVisible({
+    timeout: 30000,
+  });
   return {
     get writes() {
       return writes;

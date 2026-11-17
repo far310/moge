@@ -1,4 +1,5 @@
-import { test, expect, type Page } from "@playwright/test";
+import { expect, sourceValue } from "./helpers/markdown-source";
+import { test, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 
 test("工作台首访引导、最近编辑、搜索与卡片菜单", async ({ page }) => {
@@ -77,13 +78,13 @@ test("新建、自动保存、双模式编辑、主题与历史恢复", async ({
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await create(page);
-  const initial = await page.getByTestId("markdown-source").inputValue();
+  const initial = await sourceValue(page.getByTestId("markdown-source"));
   await page.getByRole("radio", { name: "可视化", exact: true }).click();
   await expect(
     page.getByRole("textbox", { name: "可视化简历编辑区" }),
   ).toBeVisible();
   await page.getByRole("radio", { name: "Markdown", exact: true }).click();
-  await expect(page.getByTestId("markdown-source")).toHaveValue(initial);
+  await expect(page.getByTestId("markdown-source")).toHaveMarkdown(initial);
   await page
     .getByTestId("markdown-source")
     .fill(initial + "\n## 版本恢复验证\n熟练撑握 Javascript 和 Typescript。\n");
@@ -93,14 +94,14 @@ test("新建、自动保存、双模式编辑、主题与历史恢复", async ({
   await expect(page.getByText("发现 3 处可以改进的表达")).toBeVisible();
   await page.getByRole("button", { name: "修正全部 3 处" }).click();
   await page.getByRole("button", { name: "关闭", exact: true }).click();
-  await expect(page.getByTestId("markdown-source")).toHaveValue(
+  await expect(page.getByTestId("markdown-source")).toHaveMarkdown(
     /熟练掌握 JavaScript 和 TypeScript/,
   );
   await page.getByRole("radio", { name: "模板", exact: true }).click();
   await page.getByRole("button", { name: "留白 · 极简", exact: true }).click();
   await expect(page.getByTestId("resume-paper")).toHaveClass(/theme-minimal/);
   await page.reload();
-  await expect(page.getByTestId("markdown-source")).toHaveValue(
+  await expect(page.getByTestId("markdown-source")).toHaveMarkdown(
     /## 版本恢复验证/,
   );
   await expect(page.getByTestId("resume-paper")).toHaveClass(/theme-minimal/);
@@ -115,7 +116,7 @@ test("新建、自动保存、双模式编辑、主题与历史恢复", async ({
     "熟练撑握 Javascript 和 Typescript",
   );
   await page.getByRole("button", { name: "恢复此版本" }).click();
-  await expect(page.getByTestId("markdown-source")).toHaveValue(
+  await expect(page.getByTestId("markdown-source")).toHaveMarkdown(
     /熟练撑握 Javascript 和 Typescript/,
   );
   await page.getByRole("radio", { name: "可视化", exact: true }).click();
@@ -125,11 +126,13 @@ test("新建、自动保存、双模式编辑、主题与历史恢复", async ({
   await rich.press("Enter");
   await rich.pressSequentially("可视化追加内容");
   await page.getByRole("radio", { name: "Markdown", exact: true }).click();
-  await expect(page.getByTestId("markdown-source")).toHaveValue(
+  await expect(page.getByTestId("markdown-source")).toHaveMarkdown(
     /可视化追加内容/,
   );
-  await expect(page.getByTestId("markdown-source")).toHaveValue(/::: left/);
-  await expect(page.getByTestId("markdown-source")).toHaveValue(/## 工作经历/);
+  await expect(page.getByTestId("markdown-source")).toHaveMarkdown(/::: left/);
+  await expect(page.getByTestId("markdown-source")).toHaveMarkdown(
+    /## 工作经历/,
+  );
   expect(errors).toEqual([]);
 });
 test("MD、PNG、PDF 与完整备份可以下载并重新合并", async ({ page }) => {
@@ -188,7 +191,7 @@ test("模板筛选、源码详情与创建", async ({ page }) => {
     "UI / UX 设计师",
   );
   await page.getByRole("button", { name: "使用此模板" }).click();
-  await expect(page.getByTestId("markdown-source")).toHaveValue(
+  await expect(page.getByTestId("markdown-source")).toHaveMarkdown(
     /UI \/ UX 设计师/,
   );
   await expect(page.getByTestId("resume-paper")).toHaveClass(/theme-columns/);
@@ -221,7 +224,7 @@ test("手机可编辑与预览，无页面水平溢出", async ({ page }) => {
     ),
   ).toBe(true);
   await page.getByRole("radio", { name: "编辑", exact: true }).click();
-  await expect(page.getByTestId("markdown-source")).toHaveValue(
+  await expect(page.getByTestId("markdown-source")).toHaveMarkdown(
     /移动端编辑验证/,
   );
 });
@@ -288,7 +291,7 @@ test("重命名、跨视图排序和视图偏好保持一致", async ({ page }) 
 test("导入正文先确认，取消不修改，确认可从历史恢复", async ({ page }) => {
   await create(page, "安全导入");
   const source = page.getByTestId("markdown-source"),
-    original = await source.inputValue();
+    original = await sourceValue(source);
   const imported = "# 导入的标题\n\n## 经历\n导入确认验收";
   const upload = () =>
     page.locator('input[type="file"][accept=".md,.markdown"]').setInputFiles({
@@ -299,17 +302,17 @@ test("导入正文先确认，取消不修改，确认可从历史恢复", async
   await upload();
   const confirm = page.getByRole("dialog", { name: "替换当前简历正文？" });
   await expect(confirm).toBeVisible();
-  await expect(source).toHaveValue(original);
+  await expect(source).toHaveMarkdown(original);
   await confirm.getByRole("button", { name: "取消", exact: true }).click();
-  await expect(source).toHaveValue(original);
+  await expect(source).toHaveMarkdown(original);
   await upload();
   await confirm.getByRole("button", { name: "确认替换正文" }).click();
-  await expect(source).toHaveValue(imported);
+  await expect(source).toHaveMarkdown(imported);
   await page.getByRole("button", { name: "历史版本", exact: true }).click();
   await page.getByRole("button", { name: /导入前备份/ }).click();
   await expect(page.locator(".history-preview pre")).toHaveText(original);
   await page.getByRole("button", { name: "恢复此版本" }).click();
-  await expect(source).toHaveValue(original);
+  await expect(source).toHaveMarkdown(original);
 });
 
 test("手机设置抽屉键盘可关闭，恢复排版取消后保留修改", async ({ page }) => {

@@ -45,6 +45,12 @@ export type AccountUser = {
   wallet: string;
   vip: boolean;
   admin: boolean;
+  credits: number;
+  creditGranted: boolean;
+  nickname: string;
+  acquisitionPaused: boolean;
+  submissionPaused: boolean;
+  restrictionReason: string;
 };
 export type RouteInfo = {
   enabled: boolean;
@@ -53,6 +59,7 @@ export type RouteInfo = {
   revision: string;
 };
 export type PublicConfig = {
+  credits: { initialGrant: number; maxTemplatePrice: number };
   payment: {
     enabled: boolean;
     chainId: number;
@@ -85,17 +92,21 @@ export function useSession() {
   return useQuery({
     queryKey: ["platform-session"],
     queryFn: () => api<{ user: AccountUser | null }>("auth/session"),
-    staleTime: 0,
+    staleTime: 60000,
     retry: false,
-    refetchOnWindowFocus: true,
+    // Nested account controls mount after errors; keep them from restarting the query.
+    retryOnMount: false,
+    refetchOnWindowFocus: false,
   });
 }
 export function useStatus() {
   return useQuery({
     queryKey: ["platform-status"],
     queryFn: () => api<Status>("status"),
-    staleTime: 10000,
+    staleTime: 300000,
     retry: false,
+    retryOnMount: false,
+    refetchOnWindowFocus: false,
   });
 }
 export function usePlatformRefresh() {

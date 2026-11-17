@@ -24,7 +24,6 @@ import {
   Code2,
   Download,
   Cloud,
-  Users,
   IdCard,
   Underline,
   Highlighter,
@@ -101,7 +100,6 @@ function Session({
     [synced, setSynced] = useState(false),
     [pending, setPending] = useState(true),
     [error, setError] = useState(""),
-    [people, setPeople] = useState(1),
     [source, setSource] = useState<Source | null>(null),
     [sourceText, setSourceText] = useState(""),
     [busy, setBusy] = useState(false),
@@ -243,8 +241,6 @@ function Session({
         if (data.error) setError(data.error);
       } catch {}
     };
-    const awareness = ({ states }: { states: unknown[] }) =>
-      setPeople(states.length);
     doc.on("update", render);
     const rejected = ({ reason }: { reason: string }) => {
       setError(reason || "协作鉴权失败，请重新检查登录与分享权限");
@@ -256,7 +252,6 @@ function Session({
     provider.on("synced", sync);
     provider.on("unsyncedChanges", unsynced);
     provider.on("stateless", stateless);
-    provider.on("awarenessChange", awareness);
     setStatus(provider.configuration.websocketProvider.status);
     if (provider.synced) {
       setSynced(true);
@@ -271,7 +266,6 @@ function Session({
       provider.off("synced", sync);
       provider.off("unsyncedChanges", unsynced);
       provider.off("stateless", stateless);
-      provider.off("awarenessChange", awareness);
     };
   }, [doc, provider, draftKey, join.epoch, initial]);
   useEffect(() => {
@@ -440,7 +434,7 @@ function Session({
   return (
     <div className="cloud-editor">
       <header className="cloud-editor-header">
-        <Link href="/account" aria-label="返回云端空间">
+        <Link href="/resumes" aria-label="返回我的简历">
           <ArrowLeft size={20} />
         </Link>
         <div className="cloud-editor-name">
@@ -465,9 +459,7 @@ function Session({
                 ? "连接中断 · 本机保留改动"
                 : pending
                   ? "正在保存…"
-                  : "已保存到云端"}{" "}
-            · <Users size={12} />
-            {people} 人在线
+                  : "已保存到云端"}
           </small>
         </div>
         <div className="cloud-editor-actions">

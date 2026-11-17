@@ -26,7 +26,8 @@ export const adminGroups: {
   {
     label: "内容管理",
     items: [
-      ["templates", "模板管理", LayoutTemplate],
+      ["templates", "平台精选模板", LayoutTemplate],
+      ["community", "社区模板与审核", LayoutTemplate],
       ["themes", "主题管理", Palette],
     ],
   },

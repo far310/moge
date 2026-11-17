@@ -1,4 +1,5 @@
 "use client";
+import type { ReactNode } from "react";
 import { Label, ListBox, Select } from "@heroui/react";
 
 export function SelectField({
@@ -9,6 +10,7 @@ export function SelectField({
   className = "",
   disabled = false,
   showLabel = false,
+  prefix,
 }: {
   label: string;
   value: string;
@@ -17,6 +19,7 @@ export function SelectField({
   className?: string;
   disabled?: boolean;
   showLabel?: boolean;
+  prefix?: ReactNode;
 }) {
   return (
     <Select
@@ -28,6 +31,7 @@ export function SelectField({
     >
       {showLabel && <Label>{label}</Label>}
       <Select.Trigger>
+        {prefix && <span aria-hidden="true">{prefix}</span>}
         <Select.Value />
         <Select.Indicator />
       </Select.Trigger>

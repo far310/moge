@@ -81,7 +81,7 @@ export function assertOrigin(request: Request) {
 export function matchesPlatformOrigin(origin: string | null) {
   const expected = platformOrigin();
   if (origin === expected) return true;
-  if (!origin || process.env.NODE_ENV !== "development") return false;
+  if (!origin || process.env.NODE_ENV === "production") return false;
   try {
     const actual = new URL(origin);
     const configured = new URL(expected);
@@ -97,9 +97,9 @@ export function matchesPlatformOrigin(origin: string | null) {
     return false;
   }
 }
-export async function body(request: Request) {
+export async function body(request: Request, limit = 2_000_000) {
   const txt = await request.text();
-  requireThat(Buffer.byteLength(txt) < 2_000_000, 413, "请求内容过大");
+  requireThat(Buffer.byteLength(txt) < limit, 413, "请求内容过大");
   try {
     return JSON.parse(txt);
   } catch {

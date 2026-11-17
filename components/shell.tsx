@@ -1,10 +1,12 @@
 "use client";
-import Link from "next/link";
+import Link, { useLinkStatus } from "next/link";
+import dynamic from "next/dynamic";
 import { usePathname } from "next/navigation";
 import {
   ArrowUpRight,
   FileText,
   Cloud,
+  LayoutTemplate,
   Crown,
   LayoutGrid,
   CircleHelp,
@@ -13,10 +15,20 @@ import {
   PanelLeftOpen,
   Menu,
   ArrowLeft,
+  LoaderCircle,
+  type LucideIcon,
 } from "lucide-react";
 import { useState, useEffect, type ReactNode } from "react";
 import { Button, Modal } from "@heroui/react";
-import { WalletControl } from "./platform/wallet";
+const WalletControl = dynamic(
+  () => import("./platform/wallet").then((module) => module.WalletControl),
+  {
+    ssr: false,
+    loading: () => (
+      <span className="workspace-account-placeholder" aria-hidden="true" />
+    ),
+  },
+);
 export function Brand() {
   return (
     <Link href="/" className="brand" aria-label="墨格首页">
@@ -30,7 +42,7 @@ export function Brand() {
 const siteLinks = [
   ["首页", "/"],
   ["简历模板", "/templates"],
-  ["云端空间", "/account"],
+  ["我的账号", "/account"],
   ["永久 VIP", "/vip"],
   ["使用指南", "/help"],
 ];
@@ -123,17 +135,48 @@ export function Footer() {
 const workspaceLinks = [
   [FileText, "我的简历", "/resumes"],
   [LayoutGrid, "模板中心", "/templates"],
-  [Cloud, "云端空间", "/account"],
+  [LayoutTemplate, "我的模板", "/my-templates"],
+  [Cloud, "我的账号", "/account"],
   [Crown, "永久 VIP", "/vip"],
   [CircleHelp, "使用指南", "/help"],
 ] as const;
+function WorkspaceNavContent({
+  icon: Icon,
+  label,
+  active,
+}: {
+  icon: LucideIcon;
+  label: string;
+  active: boolean;
+}) {
+  const { pending } = useLinkStatus();
+  return (
+    <>
+      {pending ? (
+        <LoaderCircle
+          size={19}
+          className="workspace-nav-spinner"
+          role="status"
+          aria-hidden={false}
+          aria-label={`正在打开${label}`}
+        />
+      ) : (
+        <Icon size={19} />
+      )}
+      <span>{label}</span>
+      {active && <ChevronRight size={14} />}
+    </>
+  );
+}
 export function WorkspaceShell({ children }: { children: ReactNode }) {
   const path = usePathname(),
     [collapsed, setCollapsed] = useState(false),
     [open, setOpen] = useState(false);
   useEffect(() => setOpen(false), [path]);
   const title =
-    workspaceLinks.find(([, , href]) => href === path)?.[1] || "工作空间";
+    workspaceLinks.find(
+      ([, , href]) => path === href || path.startsWith(href + "/"),
+    )?.[1] || "工作空间";
   const nav = () => (
     <nav aria-label="工作台导航">
       {workspaceLinks.map(([Icon, label, href]) => (
@@ -143,12 +186,16 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
           aria-label={label}
           title={label}
           aria-current={path === href ? "page" : undefined}
-          className={path === href ? "active" : ""}
-          onClick={() => setOpen(false)}
+          className={
+            path === href || path.startsWith(href + "/") ? "active" : ""
+          }
+          onNavigate={() => setOpen(false)}
         >
-          <Icon size={19} />
-          <span>{label}</span>
-          {path === href && <ChevronRight size={14} />}
+          <WorkspaceNavContent
+            icon={Icon}
+            label={label}
+            active={path === href || path.startsWith(href + "/")}
+          />
         </Link>
       ))}
     </nav>
@@ -214,9 +261,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
             )}
           </div>
         </header>
-        <div className="workspace-view" key={path}>
-          {children}
-        </div>
+        <div className="workspace-view">{children}</div>
       </main>
       <Modal.Backdrop
         isOpen={open}

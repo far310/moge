@@ -1,558 +1,90 @@
 "use client";
-import { useState, useRef, useMemo, useEffect } from "react";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
-import {
-  Button,
-  Dropdown,
-  Label,
-  Table,
-  TextField,
-  Input,
-  FieldError,
-} from "@heroui/react";
-import { StudioSelect, StudioSegments } from "./ui/studio-controls";
-import { LibrarySearch } from "./ui/library-search";
-import {
-  useReactTable,
-  getCoreRowModel,
-  getSortedRowModel,
-  flexRender,
-  type ColumnDef,
-  type SortingState,
-} from "@tanstack/react-table";
-import dayjs from "dayjs";
-import {
-  Plus,
-  LayoutGrid,
-  List,
-  ArrowUpRight,
-  FileText,
-  Upload,
-  Download,
-  MoreHorizontal,
-  Copy,
-  Trash2,
-  Pencil,
-  FolderOpen,
-} from "lucide-react";
-import { WorkspaceShell } from "./shell";
-import { CreateDialog } from "./create-dialog";
-import { Dialog } from "./dialog";
-import { ResumePaper } from "./resume-paper";
-import {
-  useLibrary,
-  insertResume,
-  deleteResume,
-  importBackup,
-  exportBackup,
-  exportOriginalBackup,
-  saveVersion,
-  updateResume,
-  downloadFile,
-} from "@/lib/store";
-import { createResume, fileName, type Resume } from "@/lib/model";
-import { getPaperSize } from "@/lib/paper";
-import { useNotice } from "./providers";
+import { useState, useRef, useMemo } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Button, Dropdown, Label, TextField, Input } from '@heroui/react';
+import { Plus, LayoutGrid, List, Upload, Download, MoreHorizontal, Copy, Trash2, Pencil, FileText, Cloud } from 'lucide-react';
+import dayjs from 'dayjs';
+import { CreateDialog } from './create-dialog';
+import { Dialog } from './dialog';
+import { ResumePaper } from './resume-paper';
+import { LibrarySearch } from './ui/library-search';
+import { StudioSelect, StudioSegments } from './ui/studio-controls';
+import { DataGrid } from './ui/data-grid';
+import { api, useSession } from '@/lib/platform-client';
+import { createResume, librarySchema, type Resume, type Snapshot, fileName } from '@/lib/model';
+import { downloadFile } from '@/lib/store';
+import { WalletControl } from './platform/wallet';
+import { useNotice } from './providers';
+export type CloudRow={id:string;resume:Resume;revision:number;updatedAt:string;sourceKind?:string};
+type ImportItem={resume:Resume;history:Snapshot[];status:string;error?:string;cloud?:Resume;cloudId?:string};
 export function Dashboard() {
-  const { library, ready, recoveryRaw } = useLibrary();
-  const router = useRouter();
-  const notice = useNotice();
-  const [create, setCreate] = useState(false);
-  const [view, setView] = useState<"grid" | "list">("grid");
-  const [search, setSearch] = useState("");
-  const [renaming, setRenaming] = useState<Resume | null>(null);
-  const [name, setName] = useState("");
-  const [preferencesReady, setPreferencesReady] = useState(false);
-  const [deleting, setDeleting] = useState<Resume | null>(null);
-  const [sorting, setSorting] = useState<SortingState>([
-    { id: "updatedAt", desc: true },
-  ]);
-  const inputRef = useRef<HTMLInputElement>(null);
-  useEffect(() => {
+  const session=useSession(),u=session.data?.user,client=useQueryClient(),router=useRouter(),notice=useNotice();
+  const docs=useQuery({queryKey:['private-cloud',u?.id],queryFn:()=>api<CloudRow[]>('resumes'),enabled:!!u,staleTime:0,retry:false});
+  const [create,setCreate]=useState(false),[view,setView]=useState('grid'),[search,setSearch]=useState(''),[sort,setSort]=useState('updated'),
+    [rename,setRename]=useState<CloudRow|null>(null),[name,setName]=useState(''),[deleting,setDeleting]=useState<CloudRow|null>(null),[busy,setBusy]=useState(false),
+    [imports,setImports]=useState<ImportItem[]>([]),[importOpen,setImportOpen]=useState(false);
+  const input=useRef<HTMLInputElement>(null),actionIds=useRef(new Map<string,string>()),importsRef=useRef<ImportItem[]>([]);
+  const rows=useMemo(()=>[...(docs.data||[])].filter(d=>d.resume.title.toLowerCase().includes(search.trim().toLowerCase())).sort((a,b)=>sort==='name'?a.resume.title.localeCompare(b.resume.title):+new Date(b.updatedAt)-+new Date(a.updatedAt)),[docs.data,search,sort]);
+  const refresh=()=>Promise.all([docs.refetch(),client.invalidateQueries({queryKey:['private-account',u?.id]})]);
+  function requestId(key:string){if(!actionIds.current.has(key))actionIds.current.set(key,crypto.randomUUID());return actionIds.current.get(key)!;}
+  async function act(d:CloudRow,key:string) {
+    if(busy)return;
+    if(key==='rename'){setRename(d);setName(d.resume.title);return;}
+    if(key==='delete'){setDeleting(d);return;}
+    if(key==='publish'){router.push('/my-templates/new?source='+d.id);return;}
+    setBusy(true);
     try {
-      const prefs = JSON.parse(
-        localStorage.getItem("moge.studio.view") || "null",
-      );
-      if (prefs?.view === "grid" || prefs?.view === "list") setView(prefs.view);
-      if (["title", "updatedAt"].includes(prefs?.sort?.id))
-        setSorting([prefs.sort]);
-    } catch {
-      /* Fall back to the default view. */
-    }
-    setPreferencesReady(true);
-  }, []);
-  useEffect(() => {
-    if (!preferencesReady) return;
+      if(key==='copy') {const r=await api<{id:string}>('resumes/'+d.id+'/duplicate','POST',{requestId:requestId('copy:'+d.id)});actionIds.current.delete('copy:'+d.id);router.push('/editor/'+r.id);}
+      if(key==='download') {const r=await api<{resume:Resume}>('resumes/'+d.id);downloadFile(r.resume.markdown,fileName(r.resume.title)+'.md','text/markdown');}
+      if(key==='save') {await api('resumes/'+d.id+'/history','POST');notice('已保存云端历史版本');}
+    } catch(e){notice((e as Error).message);}finally{setBusy(false);}
+  }
+  function actions(d:CloudRow){return <Dropdown><Button variant="ghost" size="sm" isIconOnly aria-label={'操作 '+d.resume.title} isDisabled={busy}><MoreHorizontal size={18}/></Button><Dropdown.Popover className="studio-popover"><Dropdown.Menu aria-label="简历操作" onAction={key=>void act(d,String(key))}>
+    <Dropdown.Item id="rename" textValue="重命名"><Pencil size={15}/><Label>重命名</Label></Dropdown.Item>
+    <Dropdown.Item id="copy" textValue="复制简历"><Copy size={15}/><Label>复制简历</Label></Dropdown.Item>
+    <Dropdown.Item id="download" textValue="下载 Markdown"><Download size={15}/><Label>下载 Markdown</Label></Dropdown.Item>
+    <Dropdown.Item id="save" textValue="保存版本"><Cloud size={15}/><Label>保存云端版本</Label></Dropdown.Item>
+    <Dropdown.Item id="publish" textValue="转为原创模板"><LayoutGrid size={15}/><Label>转为原创模板</Label></Dropdown.Item>
+    <Dropdown.Item id="delete" textValue="删除简历" variant="danger"><Trash2 size={15}/><Label>删除简历</Label></Dropdown.Item>
+  </Dropdown.Menu></Dropdown.Popover></Dropdown>;}
+  async function loadFile(file:File) {
     try {
-      localStorage.setItem(
-        "moge.studio.view",
-        JSON.stringify({ view, sort: sorting[0] }),
-      );
-    } catch {
-      /* Preferences are optional. */
-    }
-  }, [view, sorting, preferencesReady]);
-  const data = useMemo(
-    () =>
-      library.resumes.filter((r) =>
-        r.title.toLowerCase().includes(search.trim().toLowerCase()),
-      ),
-    [library.resumes, search],
-  );
-  const recent = [...library.resumes].sort((a, b) =>
-    b.updatedAt.localeCompare(a.updatedAt),
-  )[0];
-  function duplicate(r: Resume) {
-    const copy = {
-      ...createResume(
-        `${r.title.slice(0, 74)} · 副本`,
-        r.markdown,
-        r.appearance,
-      ),
-      plugins: [...r.plugins],
-    };
-    notice(
-      insertResume(copy)
-        ? "已创建简历副本"
-        : "副本暂存于内存，请下载备份后重试保存",
-    );
+      if(file.size>25*1024*1024)throw Error('导入文件最多25MB');
+      const raw=await file.text();
+      let items:ImportItem[];
+      if(file.name.toLowerCase().endsWith('.json')){
+        const l=librarySchema.parse(JSON.parse(raw));items=l.resumes.map(resume=>({resume,history:(l.history[resume.id]||[]).slice(0,30),status:'待导入'}));
+      }else{if(raw.length>150000)throw Error('Markdown最多150,000字符');items=[{resume:createResume(undefined,raw),history:[],status:'待导入'}];}
+      importsRef.current=items;setImports(items);setImportOpen(true);
+    }catch(e){notice((e as Error).message);}
   }
-  function actions(r: Resume) {
-    return (
-      <Dropdown>
-        <Button
-          isIconOnly
-          variant="ghost"
-          size="sm"
-          aria-label={`${r.title}的更多操作`}
-        >
-          <MoreHorizontal size={19} />
-        </Button>
-        <Dropdown.Popover className="studio-popover">
-          <Dropdown.Menu
-            aria-label="简历操作"
-            onAction={(key) => {
-              if (key === "rename") {
-                setName(r.title);
-                setRenaming(r);
-              }
-              if (key === "copy") duplicate(r);
-              if (key === "download")
-                downloadFile(r.markdown, `${fileName(r.title)}.md`);
-              if (key === "save")
-                notice(
-                  saveVersion(r.id)
-                    ? "已保存历史版本"
-                    : "版本保存失败，请下载备份",
-                );
-              if (key === "delete") setDeleting(r);
-            }}
-          >
-            <Dropdown.Item id="rename" textValue="重命名">
-              <Pencil size={15} />
-              <Label>重命名</Label>
-            </Dropdown.Item>
-            <Dropdown.Item id="copy" textValue="复制简历">
-              <Copy size={15} />
-              <Label>复制简历</Label>
-            </Dropdown.Item>
-            <Dropdown.Item id="download" textValue="下载 Markdown">
-              <Download size={15} />
-              <Label>下载 Markdown</Label>
-            </Dropdown.Item>
-            <Dropdown.Item id="save" textValue="保存版本">
-              <FileText size={15} />
-              <Label>保存版本</Label>
-            </Dropdown.Item>
-            <Dropdown.Item id="delete" textValue="删除简历" variant="danger">
-              <Trash2 size={15} />
-              <Label>删除简历</Label>
-            </Dropdown.Item>
-          </Dropdown.Menu>
-        </Dropdown.Popover>
-      </Dropdown>
-    );
+  async function importOne(index:number,choice:'inspect'|'copy'|'replace'|'skip') {
+    const item=importsRef.current[index];
+    try {
+      const r=await api<{status:string;id?:string;cloud?:Resume}>('claims','POST',{resume:item.resume,history:item.history,choice});
+      if(r.status==='ready')return importOne(index,'copy');
+      const updated={...item,status:r.status==='conflict'?'需处理冲突':r.status==='skipped'?'已跳过':'已完成',error:undefined,cloud:r.cloud,cloudId:r.id};
+      importsRef.current=importsRef.current.map((x,i)=>i===index?updated:x);setImports([...importsRef.current]);
+    }catch(e){importsRef.current=importsRef.current.map((x,i)=>i===index?{...x,status:'失败',error:(e as Error).message}:x);setImports([...importsRef.current]);}
   }
-  const columns: ColumnDef<Resume>[] = [
-    {
-      accessorKey: "title",
-      header: "简历名称",
-      cell: ({ row }) => (
-        <Link className="table-title" href={`/editor/${row.original.id}`}>
-          <FileText size={18} />
-          {row.original.title}
-        </Link>
-      ),
-    },
-    {
-      accessorKey: "updatedAt",
-      header: "最近更新",
-      cell: ({ getValue }) =>
-        dayjs(getValue<string>()).format("YYYY.MM.DD HH:mm"),
-    },
-    {
-      id: "versions",
-      header: "历史版本",
-      cell: ({ row }) =>
-        `${library.history[row.original.id]?.length || 0} 个版本`,
-    },
-    {
-      id: "actions",
-      header: "操作",
-      cell: ({ row }) => actions(row.original),
-    },
-  ];
-  const table = useReactTable({
-    data,
-    columns,
-    getRowId: (row) => row.id,
-    state: { sorting },
-    onSortingChange: setSorting,
-    getCoreRowModel: getCoreRowModel(),
-    getSortedRowModel: getSortedRowModel(),
-  });
-  return (
-    <WorkspaceShell>
-      <div className="dashboard page-content">
-        <div className="page-heading">
-          <div>
-            <h1>
-              简历工作台
-              <span className="count-tag">{library.resumes.length}</span>
-            </h1>
-            <p>本地自动保存 · 选择一份继续编辑，或创建新的投递版本。</p>
-          </div>
-          <div className="mg-dashboard-actions">
-            {ready && library.resumes.length > 0 && (
-              <Dropdown>
-                <Button
-                  variant="outline"
-                  className="mg-data-menu-trigger"
-                  aria-label="打开导入与备份菜单"
-                >
-                  <Upload size={15} /> 导入 / 备份 <MoreHorizontal size={15} />
-                </Button>
-                <Dropdown.Popover className="studio-popover">
-                  <Dropdown.Menu
-                    aria-label="导入与备份"
-                    onAction={(key) => {
-                      if (key === "import") inputRef.current?.click();
-                      if (key === "backup") exportBackup();
-                      if (key === "raw") exportOriginalBackup();
-                    }}
-                  >
-                    <Dropdown.Item id="import" textValue="导入 MD 或备份">
-                      <Upload size={15} />
-                      <Label>导入 MD / 备份</Label>
-                    </Dropdown.Item>
-                    <Dropdown.Item id="backup" textValue="下载完整备份">
-                      <Download size={15} />
-                      <Label>下载完整备份</Label>
-                    </Dropdown.Item>
-                    {recoveryRaw && (
-                      <Dropdown.Item id="raw" textValue="下载受保护的原始数据">
-                        <Download size={15} />
-                        <Label>下载受保护的原始数据</Label>
-                      </Dropdown.Item>
-                    )}
-                  </Dropdown.Menu>
-                </Dropdown.Popover>
-              </Dropdown>
-            )}
-            <input
-              ref={inputRef}
-              type="file"
-              accept=".md,.markdown,.json"
-              hidden
-              onChange={async (e) => {
-                const input = e.currentTarget;
-                const file = input.files?.[0];
-                if (!file) return;
-                try {
-                  if (file.size > 10 * 1024 * 1024)
-                    throw Error("文件不能超过 10MB");
-                  const raw = await file.text();
-                  if (file.name.toLowerCase().endsWith(".json")) {
-                    if (!importBackup(raw))
-                      throw Error(
-                        "导入内容已载入内存，但浏览器未保存，请先下载备份",
-                      );
-                    notice("备份已合并，已有简历不会被覆盖");
-                  } else {
-                    if (raw.length > 150000)
-                      throw Error("Markdown 最多 150,000 字符");
-                    const r = createResume(undefined, raw);
-                    if (!insertResume(r))
-                      throw Error("导入内容暂存于内存，请下载备份后重试保存");
-                    router.push(`/editor/${r.id}`);
-                  }
-                } catch (error) {
-                  notice(
-                    error instanceof Error
-                      ? error.message
-                      : "导入失败，请检查文件",
-                  );
-                }
-                input.value = "";
-              }}
-            />
-            <Button className="primary-btn" onPress={() => setCreate(true)}>
-              <Plus size={17} /> 新建简历
-            </Button>
-          </div>
-        </div>
-        {ready && !library.resumes.length ? (
-          <section className="mg-start-panel" aria-label="开始准备简历">
-            <div className="mg-start-copy">
-              <span>从一份简历开始</span>
-              <h2>把经历整理成清晰、好读的简历。</h2>
-              <p>从示例或空白开始，Markdown 与可视化编辑随时切换。</p>
-              <div>
-                <Button className="primary-btn" onPress={() => setCreate(true)}>
-                  <Plus size={15} />
-                  新建简历
-                </Button>
-                <Link href="/templates">
-                  浏览模板 <ArrowUpRight size={14} />
-                </Link>
-              </div>
-            </div>
-            <div className="mg-start-aside">
-              <FileText size={30} aria-hidden="true" />
-              <span>本地创作</span>
-              <small>无需注册，内容保存在当前浏览器</small>
-            </div>
-          </section>
-        ) : null}
-        {library.resumes.length > 0 && (
-          <div className="library-toolbar">
-            <div className="mg-library-label">
-              全部简历 <span>{library.resumes.length}</span>
-            </div>
-            <div className="library-tools">
-              <LibrarySearch
-                label="搜索简历"
-                placeholder="搜索简历…"
-                value={search}
-                onChange={setSearch}
-              />
-              <StudioSelect
-                label="简历排序"
-                value={
-                  (sorting[0]?.id || "updatedAt") +
-                  ":" +
-                  (sorting[0]?.desc ? "desc" : "asc")
-                }
-                onChange={(value) => {
-                  const [id, direction] = value.split(":");
-                  setSorting([{ id, desc: direction === "desc" }]);
-                }}
-                options={[
-                  { id: "updatedAt:desc", label: "最近更新" },
-                  { id: "updatedAt:asc", label: "最早更新" },
-                  { id: "title:asc", label: "名称 A → Z" },
-                  { id: "title:desc", label: "名称 Z → A" },
-                ]}
-              />
-              <StudioSegments
-                label="简历视图"
-                value={view}
-                onChange={setView}
-                className="mg-view-switch"
-                options={[
-                  {
-                    id: "grid",
-                    label: "卡片视图",
-                    icon: <LayoutGrid size={16} />,
-                    iconOnly: true,
-                  },
-                  {
-                    id: "list",
-                    label: "列表视图",
-                    icon: <List size={17} />,
-                    iconOnly: true,
-                  },
-                ]}
-              />
-            </div>
-          </div>
-        )}
-        {!ready ? (
-          <div className="empty-state">正在读取你的本地空间…</div>
-        ) : view === "list" && data.length ? (
-          <Table className="mg-resume-table">
-            <Table.ScrollContainer>
-              <Table.Content
-                aria-label="我的简历列表"
-                sortDescriptor={{
-                  column: sorting[0]?.id || "updatedAt",
-                  direction: sorting[0]?.desc ? "descending" : "ascending",
-                }}
-                onSortChange={(d) =>
-                  setSorting([
-                    {
-                      id: String(d.column),
-                      desc: d.direction === "descending",
-                    },
-                  ])
-                }
-              >
-                <Table.Header>
-                  {table.getHeaderGroups()[0].headers.map((h) => (
-                    <Table.Column
-                      key={h.id}
-                      id={h.id}
-                      isRowHeader={h.id === "title"}
-                      allowsSorting={h.column.getCanSort()}
-                    >
-                      <Table.SortableColumnHeader>
-                        {flexRender(h.column.columnDef.header, h.getContext())}
-                      </Table.SortableColumnHeader>
-                    </Table.Column>
-                  ))}
-                </Table.Header>
-                <Table.Body
-                  items={table.getRowModel().rows}
-                  dependencies={[library.history]}
-                >
-                  {(row) => (
-                    <Table.Row
-                      key={row.original.id}
-                      id={row.original.id}
-                      textValue={row.original.title}
-                    >
-                      {row.getVisibleCells().map((cell) => (
-                        <Table.Cell key={cell.id}>
-                          {flexRender(
-                            cell.column.columnDef.cell,
-                            cell.getContext(),
-                          )}
-                        </Table.Cell>
-                      ))}
-                    </Table.Row>
-                  )}
-                </Table.Body>
-              </Table.Content>
-            </Table.ScrollContainer>
-          </Table>
-        ) : (
-          <div className="resume-grid">
-            {table.getSortedRowModel().rows.map(({ original: r }) => (
-              <article className="resume-card" key={r.id}>
-                <Link
-                  href={`/editor/${r.id}`}
-                  className="resume-card-preview"
-                  aria-label={`编辑 ${r.title}`}
-                >
-                  <div className="resume-card-scale">
-                    <ResumePaper
-                      markdown={r.markdown}
-                      appearance={r.appearance}
-                      compact
-                    />
-                  </div>
-                  <div className="edit-overlay">
-                    <Pencil size={15} /> 继续编辑
-                  </div>
-                </Link>
-                <div className="resume-card-info">
-                  <Link href={`/editor/${r.id}`}>
-                    <h3>{r.title}</h3>
-                    <p>
-                      {dayjs(r.updatedAt).format("MM月DD日 HH:mm")} 更新{" "}
-                      <span>
-                        · {getPaperSize(r.appearance.paperSize).label}
-                      </span>
-                    </p>
-                  </Link>
-                  {actions(r)}
-                </div>
-              </article>
-            ))}
-          </div>
-        )}
-        {search && !data.length && (
-          <div className="empty-search">
-            <FolderOpen size={30} />
-            <p>没有找到“{search}”相关简历</p>
-            <Button variant="ghost" onPress={() => setSearch("")}>
-              清除搜索
-            </Button>
-          </div>
-        )}
-        <p className="dashboard-bottom">
-          好简历是一点点打磨出来的。今天，也向前一步。
-        </p>
-      </div>
-      <CreateDialog open={create} onClose={() => setCreate(false)} />
-      <Dialog
-        open={!!renaming}
-        onClose={() => setRenaming(null)}
-        title="重命名简历"
-        description="用名称区分不同的投递版本。"
-      >
-        <form
-          className="studio-rename-form"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!renaming || !name.trim() || name.trim().length > 80) return;
-            if (updateResume(renaming.id, { title: name.trim() })) {
-              setRenaming(null);
-              notice("简历名称已更新");
-            } else notice("名称暂存于内存，请下载备份后重试保存");
-          }}
-        >
-          <TextField
-            value={name}
-            onChange={setName}
-            isInvalid={!name.trim() || name.trim().length > 80}
-          >
-            <Label>简历名称</Label>
-            <Input autoFocus maxLength={80} />
-            <FieldError>请输入 1–80 个字的名称</FieldError>
-          </TextField>
-          <div className="dialog-actions">
-            <Button variant="outline" onPress={() => setRenaming(null)}>
-              取消
-            </Button>
-            <Button
-              type="submit"
-              className="primary-btn"
-              isDisabled={!name.trim() || name.trim().length > 80}
-            >
-              保存名称
-            </Button>
-          </div>
-        </form>
-      </Dialog>
-      <Dialog
-        open={!!deleting}
-        onClose={() => setDeleting(null)}
-        title="删除这份简历？"
-        description="简历与它的历史版本将从当前浏览器移除。建议先下载备份。"
-      >
-        <p className="delete-name">{deleting?.title}</p>
-        <div className="dialog-actions">
-          <Button variant="outline" onPress={() => setDeleting(null)}>
-            再想一下
-          </Button>
-          <Button
-            variant="danger"
-            onPress={() => {
-              if (deleting)
-                notice(
-                  deleteResume(deleting.id)
-                    ? "简历已删除"
-                    : "删除尚未保存，请下载备份并重试",
-                );
-              setDeleting(null);
-            }}
-          >
-            确认删除
-          </Button>
-        </div>
-      </Dialog>
-    </WorkspaceShell>
-  );
+  async function runImport(){if(busy)return;setBusy(true);try{for(let i=0;i<importsRef.current.length;i++)if(['待导入','失败'].includes(importsRef.current[i].status))await importOne(i,'inspect');await refresh();}finally{setBusy(false);}}
+  return <><div className="dashboard page-content">
+    <div className="page-heading"><div><h1>我的简历 <span className="count-tag">{docs.data?.length||0}</span></h1><p>云端实时编辑，改动会持续同步并保留历史版本。</p></div><div className="mg-dashboard-actions">
+      {u && <Button variant="outline" onPress={()=>input.current?.click()}><Upload size={15}/>导入</Button>}
+      <Button onPress={()=>setCreate(true)}><Plus size={17}/>新建简历</Button>
+    </div></div>
+    <input ref={input} type="file" accept=".md,.markdown,.json" hidden onChange={e=>{const f=e.currentTarget.files?.[0];if(f)void loadFile(f);e.currentTarget.value='';}}/>
+    {session.isPending?<div className="empty-state">正在读取账号…</div>:!u?<>
+      <section className="mg-start-panel"><div className="mg-start-copy"><span>你的创作空间</span><h2>让每一份经历，都有妥善的归处。</h2><p>连接钱包后，创建和编辑都会直接进入云端实时工作区。</p><WalletControl/></div><Cloud size={60}/></section>
+    </>:<>
+      <div className="library-toolbar"><div className="mg-library-label">云端原稿 <span>{docs.data?.length||0}</span></div><div className="library-tools"><LibrarySearch label="搜索简历" placeholder="搜索简历…" value={search} onChange={setSearch}/><StudioSelect label="简历排序" value={sort} onChange={setSort} options={[{id:'updated',label:'最近更新'},{id:'name',label:'名称排序'}]}/><StudioSegments label="简历视图" value={view} onChange={setView} options={[{id:'grid',label:'卡片视图',icon:<LayoutGrid size={16}/>,iconOnly:true},{id:'list',label:'列表视图',icon:<List size={16}/>,iconOnly:true}]}/></div></div>
+      {docs.error?<div className="platform-panel" role="alert"><p>{docs.error.message}</p><Button variant="outline" onPress={()=>void docs.refetch()}>重新加载</Button></div>:docs.isPending?<div className="resume-grid">{[1,2,3].map(n=><div key={n} className="community-skeleton"/>)}</div>:!rows.length?<section className="empty-state"><FileText size={32}/><h2>{search?'没有找到匹配的简历':'开始你的下一份简历'}</h2><p>新建一份，或到模板中心找一点灵感。</p><Button variant="outline" onPress={()=>search?setSearch(''):setCreate(true)}>{search?'清除搜索':'新建简历'}</Button></section>:view==='list'?<DataGrid label="我的云端简历" rows={rows} columns={[{id:'title',title:'简历名称',rowHeader:true,render:r=><Link className="table-title" href={'/editor/'+r.id}>{r.resume.title}</Link>},{id:'updated',title:'最近更新',render:r=>dayjs(r.updatedAt).format('YYYY.MM.DD HH:mm')},{id:'revision',title:'版本',render:r=>'第 '+r.revision+' 版'},{id:'actions',title:'操作',render:actions}]}/>:<div className="resume-grid">{rows.map(d=><article className="resume-card" key={d.id}><Link href={'/editor/'+d.id} className="resume-card-preview" aria-label={'编辑 '+d.resume.title}><div className="resume-card-scale"><ResumePaper markdown={d.resume.markdown} appearance={d.resume.appearance} compact/></div><div className="edit-overlay"><Pencil size={15}/>继续编辑</div></Link><div className="resume-card-info"><Link href={'/editor/'+d.id}><h3>{d.resume.title}</h3><p>{dayjs(d.updatedAt).format('MM月DD日 HH:mm')} 更新 · 云端</p></Link>{actions(d)}</div></article>)}</div>}
+    </>}
+  </div><CreateDialog open={create} onClose={()=>setCreate(false)}/>
+    <Dialog open={!!rename} onClose={()=>!busy&&setRename(null)} title="重命名简历"><form className="form-stack" onSubmit={async e=>{e.preventDefault();if(!rename||busy)return;setBusy(true);try{await api('resumes/'+rename.id+'/rename','PATCH',{title:name});setRename(null);await refresh();}catch(e){notice((e as Error).message);}finally{setBusy(false);}}}><TextField value={name} onChange={setName}><Label>简历名称</Label><Input autoFocus maxLength={80}/></TextField><Button type="submit" isPending={busy} isDisabled={!name.trim()}>保存名称</Button></form></Dialog>
+    <Dialog open={!!deleting} onClose={()=>!busy&&setDeleting(null)} title="删除云端简历？" description="删除后分享停止访问，历史版本不再可用，请先导出需要保留的内容。"><p>{deleting?.resume.title}</p><div className="dialog-actions"><Button variant="outline" onPress={()=>setDeleting(null)}>取消</Button><Button variant="danger" isPending={busy} onPress={async()=>{if(!deleting||busy)return;setBusy(true);try{await api('resumes/'+deleting.id,'DELETE');setDeleting(null);await refresh();}catch(e){notice((e as Error).message);}finally{setBusy(false);}}}>确认删除</Button></div></Dialog>
+    <Dialog open={importOpen} onClose={()=>!busy&&setImportOpen(false)} title="导入到云端" description="按条目导入；失败可以重试，已完成的条目不会重复创建。"><div className="form-stack">{imports.map((item,i)=><div className="community-import-row" key={item.resume.id}><strong>{item.resume.title}</strong><span>{item.status}</span>{item.error&&<p role="alert">{item.error}</p>}{item.cloud&&item.status==='需处理冲突'&&<><div className="compare-grid"><pre>{item.resume.markdown}</pre><pre>{item.cloud.markdown}</pre></div><div className="dialog-actions">{(['copy','replace','skip'] as const).map((choice,j)=><Button key={choice} variant="outline" size="sm" isDisabled={busy} onPress={async()=>{setBusy(true);await importOne(i,choice);await refresh();setBusy(false);}}>{['保留两份','覆盖云端','跳过'][j]}</Button>)}</div></>}{item.cloudId&&item.status==='已完成'&&<Link href={'/editor/'+item.cloudId}>打开简历</Link>}</div>)}<Button isPending={busy} onPress={runImport} isDisabled={!imports.some(x=>['待导入','失败'].includes(x.status))}>确认导入 / 重试失败项</Button></div></Dialog>
+  </>;
 }

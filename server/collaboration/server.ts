@@ -5,7 +5,11 @@ import { yDocToProsemirrorJSON } from "@tiptap/y-tiptap";
 import { eq, desc } from "drizzle-orm";
 import { db, lock } from "../db";
 import { documents, versions, leases } from "../db/schema";
-import { bytesOf, platformOrigin, requireThat } from "../core";
+import {
+  bytesOf,
+  matchesPlatformOrigin,
+  requireThat,
+} from "../core";
 import {
   materialize,
   capacity,
@@ -36,7 +40,7 @@ export async function startCollaboration(
       requireThat(!stopping, 503, "协作服务正在重启，请稍后重连");
       const origin = requestHeaders.get("origin");
       requireThat(
-        !origin || origin === platformOrigin(),
+        !origin || matchesPlatformOrigin(origin),
         403,
         "协作来源不匹配",
       );
@@ -45,12 +49,15 @@ export async function startCollaboration(
       requireThat(!stopping, 503, "协作服务正在重启，请稍后重连");
       const a = await readTicket(token);
       requireThat(documentName === a.id + ":" + a.epoch, 403, "文档标识不匹配");
-      await checkAccess(a);
+      const access = await checkAccess(a);
       const [lease] = await db()
         .select()
         .from(leases)
         .where(eq(leases.documentId, a.id));
-      connectionConfig.readOnly = !!lease && lease.expiresAt > new Date();
+      connectionConfig.readOnly =
+        access.document.ownerId !== a.uid &&
+        !!lease &&
+        lease.expiresAt > new Date();
       return a;
     },
     async connected({ connection, context }) {

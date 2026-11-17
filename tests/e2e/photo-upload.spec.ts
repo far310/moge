@@ -1,3 +1,4 @@
+import { localLibrary } from "./helpers/local-library";
 import { test, expect, type Page, type Locator } from "@playwright/test";
 import { defaultAppearance } from "../../lib/model";
 
@@ -65,11 +66,7 @@ async function imageFile(page: Page, width = 640, height = 320) {
 }
 
 async function saved(page: Page) {
-  return page.evaluate(
-    () =>
-      JSON.parse(localStorage.getItem("moge.library.v1")!).resumes[0]
-        .appearance,
-  );
+  return (await localLibrary(page)).resumes[0].appearance;
 }
 
 async function upload(page: Page) {
@@ -223,7 +220,10 @@ test("预览可移动并独立拉伸宽高，八个手柄锚定对边，刷新�
   }
   const appearance = await saved(page);
   expect(appearance.photo).toBe(original);
-  expect(appearance.photoScale).not.toBeCloseTo(appearance.photoScaleY, 1);
+  expect(appearance.photoScale).not.toBeCloseTo(
+    appearance.photoScaleY ?? appearance.photoScale,
+    1,
+  );
   expect(await photo.evaluate((img) => getComputedStyle(img).objectFit)).toBe(
     "fill",
   );
@@ -245,9 +245,9 @@ test("预览可移动并独立拉伸宽高，八个手柄锚定对边，刷新�
   await page.getByRole("button", { name: "按 100% 显示", exact: true }).click();
   await photo.focus();
   await photo.press("Shift+ArrowLeft");
-  expect((await saved(page)).photoPosition.x).toBeLessThan(
-    appearance.photoPosition.x,
-  );
+  await expect
+    .poll(async () => (await saved(page)).photoPosition?.x)
+    .toBeLessThan(appearance.photoPosition!.x);
   await page.emulateMedia({ media: "print" });
   await expect(page.locator(".resume-photo-controls")).toBeHidden();
   await page.emulateMedia({ media: "screen" });
@@ -289,7 +289,9 @@ test("拉宽拉高和整体放大没有倍数或纸张尺寸上限，超大照�
   await expect(enlarge).toBeEnabled();
   await enlarge.press("Enter");
   expect((await saved(page)).photoScale).toBeGreaterThan(large.photoScale);
-  expect((await saved(page)).photoScaleY).toBeGreaterThan(large.photoScaleY);
+  await expect
+    .poll(async () => (await saved(page)).photoScaleY)
+    .toBeGreaterThan(large.photoScaleY!);
   const final = await photo.boundingBox();
   await page.reload();
   await expect(photo).toBeVisible();

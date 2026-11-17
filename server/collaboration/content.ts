@@ -15,6 +15,7 @@ export function fromResume(resume: Resume) {
   for (const [k, v] of Object.entries(resume.appearance))
     doc.getMap("appearance").set(k, v);
   doc.getMap("meta").set("title", resume.title);
+  doc.getMap("meta").set("plugins", resume.plugins);
   return doc;
 }
 export function project(doc: Y.Doc, resume: Resume): Resume {
@@ -30,11 +31,13 @@ export function project(doc: Y.Doc, resume: Resume): Resume {
     0,
     80,
   );
+  const storedPlugins = doc.getMap("meta").get("plugins");
   return {
     ...resume,
     markdown,
     appearance,
     title,
+    plugins: Array.isArray(storedPlugins) ? storedPlugins : resume.plugins,
     updatedAt: new Date().toISOString(),
   };
 }

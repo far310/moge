@@ -7,7 +7,9 @@ import {
   useContext,
   Suspense,
 } from "react";
-import { initialize, useLibrary } from "@/lib/store";
+import { usePathname } from "next/navigation";
+import { initialize, useLibrary, exportBackup, retrySave } from "@/lib/store";
+import { Button } from "@heroui/react";
 import { CheckCircle2, AlertCircle, X } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { PageTransition } from "./brand/page-transition";
@@ -22,8 +24,12 @@ export function Providers({ children }: { children: React.ReactNode }) {
   );
   const [notice, setNotice] = useState("");
   const reducedMotion = useReducedMotion();
-  const { error } = useLibrary();
-  useEffect(() => initialize(), []);
+  const pathname = usePathname();
+  const isAdmin = pathname === "/admin" || pathname.startsWith("/admin/");
+  const { error, saveState } = useLibrary();
+  useEffect(() => {
+    if (!isAdmin) void initialize();
+  }, [isAdmin]);
   useEffect(() => {
     if (!notice) return;
     const timer = setTimeout(() => setNotice(""), 4000);
@@ -36,10 +42,23 @@ export function Providers({ children }: { children: React.ReactNode }) {
         <Suspense fallback={null}>
           <PageTransition />
         </Suspense>
-        {error && (
+        {error && !isAdmin && (
           <div role="alert" className="storage-error">
             <AlertCircle size={18} />
-            {error}
+            <span>{error}</span>
+            <Button size="sm" variant="secondary" onPress={exportBackup}>
+              下载完整备份
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              isPending={saveState === "saving"}
+              onPress={() => {
+                void retrySave();
+              }}
+            >
+              重试保存
+            </Button>
           </div>
         )}
         <AnimatePresence>

@@ -10,26 +10,11 @@ import { Markdown } from "@tiptap/markdown";
 import { Image } from "@tiptap/extension-image";
 import { TableKit } from "@tiptap/extension-table";
 import Highlight from "@tiptap/extension-highlight";
-import {
-  Bold,
-  Italic,
-  Underline,
-  Strikethrough,
-  Heading1,
-  Heading2,
-  List,
-  ListOrdered,
-  Quote,
-  Code,
-  Minus,
-  Link,
-  Table,
-  ImagePlus,
-  Undo2,
-  Redo2,
-  Highlighter,
-  WrapText,
-} from "lucide-react";
+import Collaboration from "@tiptap/extension-collaboration";
+import CollaborationCaret from "@tiptap/extension-collaboration-caret";
+import type * as Y from "yjs";
+import type { HocuspocusProvider } from "@hocuspocus/provider";
+import { EditorToolbar, type EditorToolActions } from "./editor-toolbar";
 import { useEffect, useState, type ReactNode } from "react";
 import {
   LayoutBlock,
@@ -38,14 +23,8 @@ import {
 } from "@/lib/tiptap-extensions";
 import { ResumeIconNode } from "./resume-icon-node";
 import { Dialog } from "./dialog";
-import {
-  Button,
-  Tooltip,
-  TextField,
-  Label,
-  Input,
-  FieldError,
-} from "@heroui/react";
+import { Button, TextField, Label, Input, FieldError } from "@heroui/react";
+import { syncMarkdown } from "@/lib/markdown-sync";
 export function RichEditor({
   markdown,
   onChange,
@@ -53,6 +32,10 @@ export function RichEditor({
   onActiveSectionChange,
   toolbarEnd,
   toolbarTools,
+  collaboration,
+  editable = true,
+  active = true,
+  onSourceSync,
 }: {
   markdown: string;
   onChange: (value: string) => void;
@@ -60,13 +43,24 @@ export function RichEditor({
   onActiveSectionChange?: (index: number) => void;
   toolbarEnd?: ReactNode;
   toolbarTools?: ReactNode;
+  collaboration?: {
+    doc: Y.Doc;
+    provider?: HocuspocusProvider;
+    user: { name: string; color: string };
+  };
+  editable?: boolean;
+  active?: boolean;
+  onSourceSync?: (value: string) => void;
 }) {
   const [insert, setInsert] = useState<"link" | "image" | null>(null);
   const [url, setUrl] = useState("");
   const [urlError, setUrlError] = useState("");
   const editor = useEditor({
     extensions: [
-      StarterKit.configure({ underline: false }),
+      StarterKit.configure({
+        underline: false,
+        ...(collaboration ? { undoRedo: false } : {}),
+      }),
       Markdown,
       MarkdownUnderline,
       LayoutBlock,
@@ -75,14 +69,37 @@ export function RichEditor({
       Image.configure({ allowBase64: true }),
       TableKit.configure({ table: { resizable: true } }),
       Highlight,
+      ...(collaboration
+        ? [
+            Collaboration.configure({
+              document: collaboration.doc,
+              field: "default",
+            }),
+            ...(collaboration.provider
+              ? [
+                  CollaborationCaret.configure({
+                    provider: collaboration.provider,
+                    user: collaboration.user,
+                  }),
+                ]
+              : []),
+          ]
+        : []),
     ],
-    content: markdown,
-    contentType: "markdown",
+    ...(collaboration
+      ? {}
+      : { content: markdown, contentType: "markdown" as const }),
     immediatelyRender: false,
+    editable,
     editorProps: {
       attributes: { class: "rich-content", "aria-label": "可视化简历编辑区" },
     },
-    onUpdate: ({ editor }) => onChange(editor.getMarkdown()),
+    onUpdate: ({ editor, transaction }) => {
+      if (!transaction.docChanged) return;
+      if (!collaboration && active) onChange(editor.getMarkdown());
+      else if (!active && !transaction.getMeta("markdownSource"))
+        onSourceSync?.(editor.getMarkdown());
+    },
     onSelectionUpdate: ({ editor }) => {
       let index = -1;
       editor.state.doc.forEach((node, position) => {
@@ -98,149 +115,126 @@ export function RichEditor({
   });
   useEditorState({ editor, selector: (ctx) => ctx.editor?.state });
   useEffect(() => {
-    if (editor && editor.getMarkdown() !== markdown && !editor.isFocused)
-      editor.commands.setContent(markdown, {
-        contentType: "markdown",
-        emitUpdate: false,
-      });
-  }, [markdown, editor]);
+    if (
+      editor &&
+      !collaboration &&
+      editor.getMarkdown() !== markdown &&
+      (!active || !editor.isFocused)
+    )
+      syncMarkdown(editor, markdown, false);
+  }, [markdown, editor, collaboration, active]);
+  useEffect(() => {
+    editor?.setEditable(editable, false);
+  }, [editor, editable]);
   useEffect(() => {
     onReady?.(editor);
     return () => onReady?.(null);
   }, [editor, onReady]);
-  const tools: [typeof Bold, string, () => void, string?][] = editor
-    ? [
-        [Undo2, "撤销", () => editor.chain().focus().undo().run()],
-        [Redo2, "重做", () => editor.chain().focus().redo().run()],
-        [
-          Heading1,
-          "标题 1",
-          () => editor.chain().focus().toggleHeading({ level: 1 }).run(),
-          "heading",
-        ],
-        [
-          Heading2,
-          "标题 2",
-          () => editor.chain().focus().toggleHeading({ level: 2 }).run(),
-        ],
-        [Bold, "加粗", () => editor.chain().focus().toggleBold().run(), "bold"],
-        [
-          Italic,
-          "斜体",
-          () => editor.chain().focus().toggleItalic().run(),
-          "italic",
-        ],
-        [
-          Underline,
-          "下划线",
-          () => editor.chain().focus().toggleUnderline().run(),
-          "underline",
-        ],
-        [
-          Strikethrough,
-          "删除线",
-          () => editor.chain().focus().toggleStrike().run(),
-          "strike",
-        ],
-        [
-          Highlighter,
-          "高亮",
-          () => editor.chain().focus().toggleHighlight().run(),
-          "highlight",
-        ],
-        [
-          List,
-          "无序列表",
-          () => editor.chain().focus().toggleBulletList().run(),
-          "bulletList",
-        ],
-        [
-          ListOrdered,
-          "有序列表",
-          () => editor.chain().focus().toggleOrderedList().run(),
-          "orderedList",
-        ],
-        [
-          Quote,
-          "引用",
-          () => editor.chain().focus().toggleBlockquote().run(),
-          "blockquote",
-        ],
-        [
-          Code,
-          "行内代码",
-          () => editor.chain().focus().toggleCode().run(),
-          "code",
-        ],
-        [
-          Minus,
-          "分割线",
-          () => editor.chain().focus().setHorizontalRule().run(),
-        ],
-        [WrapText, "换行", () => editor.chain().focus().setHardBreak().run()],
-        [
-          Link,
-          "插入链接",
-          () => {
-            setUrl(editor.getAttributes("link").href || "");
-            setUrlError("");
-            setInsert("link");
-          },
-        ],
-        [
-          Table,
-          "插入表格",
-          () =>
-            editor
-              .chain()
-              .focus()
-              .insertTable({ rows: 3, cols: 2, withHeaderRow: true })
-              .run(),
-        ],
-        [
-          ImagePlus,
-          "插入图片",
-          () => {
-            setUrl("");
-            setUrlError("");
-            setInsert("image");
-          },
-        ],
-      ]
-    : [];
+  const actions: EditorToolActions = {
+    undo: () => {
+      editor?.chain().focus().undo().run();
+    },
+    redo: () => {
+      editor?.chain().focus().redo().run();
+    },
+    heading1: () => {
+      editor?.chain().focus().toggleHeading({ level: 1 }).run();
+    },
+    heading2: () => {
+      editor?.chain().focus().toggleHeading({ level: 2 }).run();
+    },
+    bold: () => {
+      editor?.chain().focus().toggleBold().run();
+    },
+    italic: () => {
+      editor?.chain().focus().toggleItalic().run();
+    },
+    underline: () => {
+      editor?.chain().focus().toggleUnderline().run();
+    },
+    strike: () => {
+      editor?.chain().focus().toggleStrike().run();
+    },
+    highlight: () => {
+      editor?.chain().focus().toggleHighlight().run();
+    },
+    bulletList: () => {
+      editor?.chain().focus().toggleBulletList().run();
+    },
+    orderedList: () => {
+      editor?.chain().focus().toggleOrderedList().run();
+    },
+    blockquote: () => {
+      editor?.chain().focus().toggleBlockquote().run();
+    },
+    code: () => {
+      editor?.chain().focus().toggleCode().run();
+    },
+    rule: () => {
+      editor?.chain().focus().setHorizontalRule().run();
+    },
+    break: () => {
+      editor?.chain().focus().setHardBreak().run();
+    },
+    table: () => {
+      editor
+        ?.chain()
+        .focus()
+        .insertTable({ rows: 3, cols: 2, withHeaderRow: true })
+        .run();
+    },
+    link: () => {
+      setUrl(editor?.getAttributes("link").href || "");
+      setUrlError("");
+      setInsert("link");
+    },
+    image: () => {
+      setUrl("");
+      setUrlError("");
+      setInsert("image");
+    },
+    layout: () => {
+      editor
+        ?.chain()
+        .focus()
+        .insertContent(
+          "\n::: left\n左侧内容\n:::\n::: right\n右侧内容\n:::\n",
+          { contentType: "markdown" },
+        )
+        .run();
+    },
+  };
   return (
     <>
-      <div className="rich-toolbar">
-        <div className="rich-toolbar-tools">
-          {tools.map(([Icon, label, action, active]) => (
-            <Tooltip key={label} delay={500} closeDelay={80}>
-              <Button
-                variant="ghost"
-                size="sm"
-                isIconOnly
-                aria-label={label}
-                aria-pressed={active ? editor?.isActive(active) : undefined}
-                className={active && editor?.isActive(active) ? "active" : ""}
-                onPress={action}
-                isDisabled={
-                  label === "撤销"
-                    ? !editor?.can().undo()
-                    : label === "重做"
-                      ? !editor?.can().redo()
-                      : false
-                }
-              >
-                <Icon size={15} />
-              </Button>
-              <Tooltip.Content className="studio-tooltip">
-                {label}
-              </Tooltip.Content>
-            </Tooltip>
-          ))}
-          {toolbarTools}
-        </div>
-        {toolbarEnd}
-      </div>
+      <EditorToolbar
+        mode="rich"
+        actions={actions}
+        editable={editable && !!editor}
+        active={
+          editor
+            ? {
+                heading1: editor.isActive("heading", { level: 1 }),
+                heading2: editor.isActive("heading", { level: 2 }),
+                ...Object.fromEntries(
+                  [
+                    "bold",
+                    "italic",
+                    "underline",
+                    "strike",
+                    "highlight",
+                    "bulletList",
+                    "orderedList",
+                    "blockquote",
+                    "code",
+                  ].map((mark) => [mark, editor.isActive(mark)]),
+                ),
+              }
+            : {}
+        }
+        disabled={{ undo: !editor?.can().undo(), redo: !editor?.can().redo() }}
+        tools={toolbarTools}
+        end={toolbarEnd}
+      />
       <EditorContent editor={editor} />
       {editor?.isActive("table") && (
         <div className="table-actions">

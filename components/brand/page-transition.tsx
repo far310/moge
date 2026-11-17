@@ -41,9 +41,12 @@ export function PageTransition() {
       )
         return;
       const url = new URL(anchor.href, location.href);
+      const isWorkspaceDestination =
+        url.pathname === "/resumes" || url.pathname.startsWith("/resumes/");
       if (
         url.origin !== location.origin ||
         path.startsWith("/admin") ||
+        isWorkspaceDestination ||
         url.pathname === path ||
         (path !== "/" && url.pathname !== "/") ||
         event.detail === 0

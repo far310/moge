@@ -2,6 +2,7 @@ import { and, eq, gt, lt, sql } from "drizzle-orm";
 import { createPublicClient, http } from "viem";
 import { parseSiweMessage } from "viem/siwe";
 import { db, lock } from "./db";
+import { grantInitial } from "./services/credits";
 import { nonces, sessions, users } from "./db/schema";
 import { hash, token, platformOrigin, requireThat, isAdmin } from "./core";
 import { getConfig } from "./config";
@@ -163,7 +164,7 @@ export async function verifyLogin(
         userId: u.id,
         expiresAt: new Date(Date.now() + 604800000),
       });
-    return u;
+    return grantInitial(tx, u.id, c.credits.initialGrant);
   });
   return { user, raw };
 }

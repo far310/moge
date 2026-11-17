@@ -16,14 +16,17 @@ import {
   LayoutGrid,
   RefreshCw,
 } from "lucide-react";
-import { WorkspaceShell } from "./shell";
 import { Dialog } from "./dialog";
+import { WalletControl } from "./platform/wallet";
+import { CommunityMarket } from "./community/market";
 import { ResumePaper } from "./resume-paper";
 import { categories, styles, type ResumeTemplate } from "@/lib/templates";
 import { createResume, defaultAppearance, fileName } from "@/lib/model";
-import { insertResume, downloadFile } from "@/lib/store";
+import { downloadFile } from "@/lib/store";
 export function TemplateLibrary() {
   const router = useRouter();
+  const [tab,setTab]=useState("community"),[login,setLogin]=useState(false);
+  const requestId=useRef(crypto.randomUUID());
   const session = useSession(),
     notice = useNotice();
   const params = useSearchParams();
@@ -95,41 +98,18 @@ export function TemplateLibrary() {
   }
   async function useTemplate(t: ResumeTemplate) {
     if (creatingRef.current) return;
-    if (t.premium) {
-      if (!session.data?.user?.vip) {
-        router.push("/vip");
-        return;
-      }
-      creatingRef.current = true;
-      setCreating(true);
-      try {
-        const r = await api<{ id: string }>("resumes", "POST", {
-          templateId: t.id,
-        });
-        router.push("/cloud/" + r.id);
-      } catch (e) {
-        notice((e as Error).message);
-      } finally {
-        creatingRef.current = false;
-        setCreating(false);
-      }
-      return;
-    }
-    const r = createResume(`${t.name} · 我的简历`, t.markdown, {
-      theme: t.theme,
-      color: t.color,
-      fit: t.style === "一页纸",
-      layout: t.publishedTheme?.style,
-      css: t.publishedTheme?.css || "",
-    });
-    if (!insertResume(r)) {
-      notice("浏览器保存失败，请下载备份后重试");
-      return;
-    }
-    router.push(`/editor/${r.id}`);
+    if (!session.data?.user) { setLogin(true); return; }
+    if (t.premium && !session.data.user.vip) { router.push('/vip'); return; }
+    creatingRef.current=true;setCreating(true);
+    try {
+      const r=await api<{id:string}>('resumes','POST',{templateId:t.id,requestId:requestId.current});
+      requestId.current=crypto.randomUUID();router.push('/editor/'+r.id);
+    } catch(e) { notice((e as Error).message); }
+    finally {creatingRef.current=false;setCreating(false);}
   }
+
   return (
-    <WorkspaceShell>
+    <>
       <div className="page-content template-library">
         <div className="page-heading">
           <div>
@@ -142,6 +122,8 @@ export function TemplateLibrary() {
             {templates.length} 个精选模板
           </span>
         </div>
+        <StudioSegments label="模板来源" value={tab} onChange={setTab} options={[{id:"community",label:"社区模板"},{id:"platform",label:"平台精选"}]} />
+        {tab === "community" ? <CommunityMarket /> : <>
         <div className="filter-panel">
           <div className="filter-row">
             <span>求职方向</span>
@@ -274,7 +256,9 @@ export function TemplateLibrary() {
           <Check size={14} /> 免费模板可直接使用，高级模板由永久 VIP
           解锁。已有简历可继续编辑导出。
         </p>
+        </>}
       </div>
+      <Dialog open={login} onClose={()=>setLogin(false)} title="登录后获取模板"><WalletControl /></Dialog>
       <Dialog
         open={!!selected}
         dismissible={!creating}
@@ -347,6 +331,6 @@ export function TemplateLibrary() {
           </>
         )}
       </Dialog>
-    </WorkspaceShell>
+    </>
   );
 }

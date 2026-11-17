@@ -1,0 +1,78 @@
+import { config } from 'dotenv';
+config({ path: '.env.local' });
+import assert from 'node:assert/strict';
+import { Pool } from 'pg';
+import { migrate } from 'drizzle-orm/node-postgres/migrator';
+import { drizzle } from 'drizzle-orm/node-postgres';
+import { and, eq } from 'drizzle-orm';
+import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
+import { db, closeDatabase } from '../server/db';
+import { configSchema } from '../lib/platform-config';
+import { createResume } from '../lib/model';
+import { configs, users, communityTemplates, communityVersions, templateUnlocks } from '../server/db/schema';
+import { seedThemes } from '../server/services/themes';
+import * as community from '../server/services/community';
+
+const original = new URL(process.env.DATABASE_URL || '');
+assert(['127.0.0.1', 'localhost'].includes(original.hostname), 'Community smoke requires local PostgreSQL');
+const control = new Pool({ connectionString: original.toString() });
+const database = 'moge_community_' + Date.now();
+const authorWallet = privateKeyToAccount(generatePrivateKey());
+const buyerWallet = privateKeyToAccount(generatePrivateKey());
+const vipWallet = privateKeyToAccount(generatePrivateKey());
+
+async function main() {
+  await control.query('CREATE DATABASE ' + database);
+  const url = new URL(original);
+  url.pathname = '/' + database;
+  process.env.DATABASE_URL = url.toString();
+  process.env.DATABASE_SSL = 'false';
+  process.env.APP_ORIGIN = 'http://127.0.0.1:3000';
+  process.env.ENCRYPTION_KEY = '11'.repeat(32);
+  const migrationPool = new Pool({ connectionString: url.toString() });
+  await migrate(drizzle(migrationPool), { migrationsFolder: 'server/db/migrations' });
+  await migrationPool.end();
+  await seedThemes();
+  const cfg = configSchema.parse({ credits: { initialGrant: 20, maxTemplatePrice: 100 }, quotas: { freeCount: 20, freeMB: 100 } });
+  await db().insert(configs).values({ value: cfg, published: true, tested: true });
+  const [author] = await db().insert(users).values({ wallet: authorWallet.address.toLowerCase(), nickname: '作者', credits: 0, creditGranted: true }).returning();
+  const [buyer] = await db().insert(users).values({ wallet: buyerWallet.address.toLowerCase(), credits: 20, creditGranted: true }).returning();
+  const [vip] = await db().insert(users).values({ wallet: vipWallet.address.toLowerCase(), vip: true, credits: 0, creditGranted: true }).returning();
+  const draft = { name: '清晰表达', description: '社区原创模板', category: '产品', markdown: '# 示例姓名\n\n## 个人简介\n请替换为你的经历。', appearance: createResume('', '').appearance, price: 10 };
+  const [submission] = await db().insert(communityTemplates).values({ authorId: author.id, draft, status: 'pending', submittedRevision: 1 }).returning();
+  const admin = { ...author, wallet: authorWallet.address.toLowerCase() };
+  await community.review(admin, submission.id, 1, true, '');
+  const [published] = await db().select().from(communityTemplates).where(eq(communityTemplates.id, submission.id));
+  assert(published.publishedVersion);
+  const version = published.publishedVersion;
+  const first = await community.acquire(buyer, submission.id, version, 10, crypto.randomUUID());
+  assert(first.id);
+  const [afterBuyer] = await db().select().from(users).where(eq(users.id, buyer.id));
+  const [afterAuthor] = await db().select().from(users).where(eq(users.id, author.id));
+  assert.equal(afterBuyer.credits, 10);
+  assert.equal(afterAuthor.credits, 10);
+  const repeat = await community.acquire(buyer, submission.id, version, 10, crypto.randomUUID());
+  assert(repeat.id && repeat.id !== first.id);
+  const [afterRepeat] = await db().select().from(users).where(eq(users.id, author.id));
+  assert.equal(afterRepeat.credits, 10);
+  const vipResult = await community.acquire(vip, submission.id, version, 10, crypto.randomUUID());
+  assert(vipResult.id);
+  const [afterVip] = await db().select().from(users).where(eq(users.id, author.id));
+  assert.equal(afterVip.credits, 20);
+  const unlocks = await db().select().from(templateUnlocks).where(eq(templateUnlocks.templateId, submission.id));
+  assert.equal(unlocks.length, 2);
+  const discovered = await community.discover(null, new URLSearchParams({ sort: 'total' }));
+  assert.equal(discovered.rows[0].uses, 2);
+  const source = await community.templateVersion(submission.id, buyer, version, true);
+  assert.equal(source.v.id, version);
+  console.log('PASS community template review, paid settlement, VIP subsidy, dedupe and popularity');
+}
+
+main().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+}).finally(async () => {
+  await closeDatabase();
+  await control.query('DROP DATABASE IF EXISTS ' + database + ' WITH (FORCE)');
+  await control.end();
+});

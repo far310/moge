@@ -1,4 +1,6 @@
-import { test, expect, type Page } from "@playwright/test";
+import { expect, sourceValue, selectSource } from "./helpers/markdown-source";
+import { localLibrary } from "./helpers/local-library";
+import { test, type Page } from "@playwright/test";
 import { defaultAppearance } from "../../lib/model";
 
 const original = "# 林墨\n产品设计师\n\n## 工作经历\n负责产品体验设计。\n";
@@ -83,6 +85,103 @@ async function mockTranslation(page: Page, loggedIn = true) {
   );
 }
 
+test("Markdown 与可视化共用工具栏，格式、撤销和模式切换一致", async ({
+  page,
+}) => {
+  await openEditor(page);
+  const source = page.getByTestId("markdown-source");
+  const toolbar = page.locator(".source-toolbar");
+  const labels = await toolbar
+    .locator(".studio-tool-button")
+    .evaluateAll((buttons) =>
+      buttons.map((button) => button.getAttribute("aria-label")),
+    );
+  async function select(text: string) {
+    await selectSource(source, text);
+  }
+  await source.fill("# 林墨\n\n设计能力\n项目管理\n第二个项目\n");
+  await select("设计能力");
+  await toolbar.getByRole("button", { name: "加粗", exact: true }).click();
+  await expect(source).toHaveMarkdown(/\*\*设计能力\*\*/);
+  await toolbar.getByRole("button", { name: "撤销", exact: true }).click();
+  await expect(source).not.toHaveMarkdown(/\*\*/);
+  await toolbar.getByRole("button", { name: "重做", exact: true }).click();
+  await expect(source).toHaveMarkdown(/\*\*设计能力\*\*/);
+  await select("设计能力");
+  await toolbar.getByRole("button", { name: "下划线", exact: true }).click();
+  await expect(source).toHaveMarkdown(/\*\*\+\+设计能力\+\+\*\*/);
+  await select("设计能力");
+  await toolbar.getByRole("button", { name: "高亮", exact: true }).click();
+  await expect(source).toHaveMarkdown(/==设计能力==/);
+  await select("项目管理\n第二个项目");
+  await toolbar.getByRole("button", { name: "有序列表", exact: true }).click();
+  await expect(source).toHaveMarkdown(/1\. 项目管理\n2\. 第二个项目/);
+  await toolbar.getByRole("button", { name: "有序列表", exact: true }).click();
+  await expect(source).toHaveMarkdown(/\n项目管理\n第二个项目/);
+  await select("项目管理");
+  await toolbar.getByRole("button", { name: "插入链接", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "插入链接" });
+  await dialog
+    .getByRole("textbox", { name: "链接地址" })
+    .fill("https://example.com/portfolio");
+  await dialog.getByRole("button", { name: "插入", exact: true }).click();
+  await expect(source).toHaveMarkdown(
+    /\[项目管理\]\(https:\/\/example.com\/portfolio\)/,
+  );
+  const formatted = await sourceValue(source);
+  const sourceStyle = await toolbar
+    .locator(".studio-tool-button")
+    .first()
+    .evaluate((button) => {
+      const style = getComputedStyle(button);
+      return [style.width, style.height, style.borderRadius, style.color];
+    });
+  await page.getByRole("radio", { name: "可视化", exact: true }).click();
+  const rich = page.locator(".rich-content");
+  await expect(rich.locator("strong u mark")).toHaveText("设计能力");
+  await expect(rich.getByRole("link", { name: "项目管理" })).toHaveAttribute(
+    "href",
+    "https://example.com/portfolio",
+  );
+  const richToolbar = page.locator(".rich-toolbar");
+  expect(
+    await richToolbar
+      .locator(".studio-tool-button")
+      .evaluateAll((buttons) =>
+        buttons.map((button) => button.getAttribute("aria-label")),
+      ),
+  ).toEqual(labels);
+  expect(
+    await richToolbar
+      .locator(".studio-tool-button")
+      .first()
+      .evaluate((button) => {
+        const style = getComputedStyle(button);
+        return [style.width, style.height, style.borderRadius, style.color];
+      }),
+  ).toEqual(sourceStyle);
+  await page.getByRole("radio", { name: "Markdown", exact: true }).click();
+  await expect
+    .poll(async () => (await sourceValue(source)).trim())
+    .toBe(formatted.trim());
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const mode of ["可视化", "Markdown"]) {
+    await page.getByRole("radio", { name: mode, exact: true }).click();
+    const bar = page.locator(".editor-toolbar:visible");
+    const bounds = await bar.boundingBox();
+    const tabs = await bar.locator(".editor-mode-tabs").boundingBox();
+    expect(tabs!.x + tabs!.width).toBeLessThanOrEqual(
+      bounds!.x + bounds!.width,
+    );
+    await expect(
+      bar.getByRole("radio", { name: "Markdown", exact: true }),
+    ).toBeVisible();
+    await expect(
+      bar.getByRole("radio", { name: "可视化", exact: true }),
+    ).toBeVisible();
+  }
+});
+
 test("预览入口有悬停反馈，排版、图标、CSS 与字体设置可用", async ({ page }) => {
   await openEditor(page);
   const toolbar = page.locator(".preview-tools");
@@ -145,7 +244,9 @@ test("预览入口有悬停反馈，排版、图标、CSS 与字体设置可用"
   await iconDialog
     .getByRole("button", { name: "插入 email", exact: true })
     .click();
-  await expect(page.getByTestId("markdown-source")).toHaveValue(/icon:email/);
+  await expect(page.getByTestId("markdown-source")).toHaveMarkdown(
+    /icon:email/,
+  );
   await page.getByRole("radio", { name: "可视化", exact: true }).click();
   await expect(
     page
@@ -224,16 +325,12 @@ test("翻译先确认发送，结果经确认应用并备份原稿", async ({ pa
       revision: "a".repeat(64),
     },
   ]);
-  await expect(page.getByTestId("markdown-source")).toHaveValue(original);
+  await expect(page.getByTestId("markdown-source")).toHaveMarkdown(original);
   await dialog.getByRole("button", { name: "应用译文" }).click();
   await expect(dialog).toBeHidden();
-  await expect(page.getByTestId("markdown-source")).toHaveValue(translated);
-  const backups = await page.evaluate(
-    () =>
-      JSON.parse(localStorage.getItem("moge.library.v1")!).history[
-        "preview-actions"
-      ],
-  );
+  await expect(page.getByTestId("markdown-source")).toHaveMarkdown(translated);
+  const backups = (await localLibrary(page)).history["preview-actions"];
+
   expect(
     backups.some(
       (entry: { label: string; resume: { markdown: string } }) =>
@@ -257,30 +354,22 @@ test("翻译失败和原稿变更不会覆盖原文，未登录时无法发送",
   await expect(
     page.getByText("翻译服务暂时不可用", { exact: true }),
   ).toBeVisible();
-  await expect(page.getByTestId("markdown-source")).toHaveValue(original);
+  await expect(page.getByTestId("markdown-source")).toHaveMarkdown(original);
   fail = false;
   await dialog.getByRole("button", { name: "确认发送并翻译" }).click();
   await expect(dialog.getByRole("button", { name: "应用译文" })).toBeVisible();
   const changed = original + "\n新的经历\n";
-  await page.evaluate((markdown) => {
-    const raw = localStorage.getItem("moge.library.v1")!;
-    const library = JSON.parse(raw);
-    library.resumes[0].markdown = markdown;
-    const next = JSON.stringify(library);
-    localStorage.setItem("moge.library.v1", next);
-    window.dispatchEvent(
-      new StorageEvent("storage", {
-        key: "moge.library.v1",
-        oldValue: raw,
-        newValue: next,
-      }),
-    );
-  }, changed);
+  const otherTab = await page.context().newPage();
+  await otherTab.goto("/editor/preview-actions");
+  await otherTab.getByTestId("markdown-source").fill(changed);
+  await expect(page.getByTestId("markdown-source")).toHaveMarkdown(changed);
+  await otherTab.close();
+
   await dialog.getByRole("button", { name: "应用译文" }).click();
   await expect(
     page.getByText("原稿已变化，请重新翻译后再应用", { exact: true }),
   ).toBeVisible();
-  await expect(page.getByTestId("markdown-source")).toHaveValue(changed);
+  await expect(page.getByTestId("markdown-source")).toHaveMarkdown(changed);
   await expect(dialog).toBeVisible();
   await dialog.getByRole("button", { name: "关闭", exact: true }).click();
   await mockTranslation(page, false);
@@ -328,5 +417,7 @@ test("手机预览入口可用，专注写作可以返回预览", async ({ page 
     .getByRole("dialog")
     .getByRole("button", { name: "插入 phone", exact: true })
     .click();
-  await expect(page.getByTestId("markdown-source")).toHaveValue(/icon:phone/);
+  await expect(page.getByTestId("markdown-source")).toHaveMarkdown(
+    /icon:phone/,
+  );
 });

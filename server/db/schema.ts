@@ -11,7 +11,9 @@ import {
   uniqueIndex,
   index,
   customType,
+  check,
 } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 import type { Resume } from "../../lib/model";
 const bytes = customType<{ data: Buffer; driverData: Buffer }>({
   dataType: () => "bytea",
@@ -23,6 +25,12 @@ export const users = moge.table("users", {
   id: uuid().defaultRandom().primaryKey(),
   wallet: text().notNull().unique(),
   vip: boolean().default(false).notNull(),
+  nickname: text().default("").notNull(),
+  credits: bigint({ mode: "number" }).default(0).notNull(),
+  creditGranted: boolean().default(false).notNull(),
+  acquisitionPaused: boolean().default(false).notNull(),
+  submissionPaused: boolean().default(false).notNull(),
+  restrictionReason: text().default("").notNull(),
   createdAt: created(),
 });
 export const nonces = moge.table("nonces", {
@@ -53,6 +61,9 @@ export const documents = moge.table(
     createdAt: created(),
     updatedAt: created("updated_at"),
     deleted: boolean().default(false).notNull(),
+    sourceTemplate: text(),
+    sourceVersion: text(),
+    sourceKind: text(),
   },
   (t) => [index("documents_owner").on(t.ownerId)],
 );
@@ -227,4 +238,75 @@ export const themeRows = moge.table("themes", {
   active: boolean().default(false).notNull(),
   position: integer().default(0).notNull(),
   updatedAt: created(),
+});
+
+export const communityTemplates = moge.table("community_templates", {
+  id: uuid().defaultRandom().primaryKey(),
+  authorId: uuid().references(() => users.id).notNull(),
+  sourceDocumentId: uuid().references(() => documents.id),
+  draft: jsonb().$type<import("../../lib/community").CommunityDraft>().notNull(),
+  draftRevision: integer().default(1).notNull(),
+  status: text().$type<"draft" | "pending" | "returned">().default("draft").notNull(),
+  submittedRevision: integer(),
+  reviewReason: text().default("").notNull(),
+  publishedVersion: uuid(),
+  active: boolean().default(false).notNull(),
+  firstPublishedAt: timestamp({ withTimezone: true }),
+  createdAt: created(),
+  updatedAt: created("updated_at"),
+}, (t) => [index("community_author").on(t.authorId)]);
+export const communityVersions = moge.table("community_versions", {
+  id: uuid().defaultRandom().primaryKey(),
+  templateId: uuid().references(() => communityTemplates.id).notNull(),
+  revision: integer().notNull(),
+  value: jsonb().$type<import("../../lib/community").CommunityDraft>().notNull(),
+  createdAt: created(),
+}, (t) => [uniqueIndex("community_version_revision").on(t.templateId, t.revision)]);
+export const templateUnlocks = moge.table("template_unlocks", {
+  id: uuid().defaultRandom().primaryKey(),
+  userId: uuid().references(() => users.id).notNull(),
+  templateId: uuid().references(() => communityTemplates.id).notNull(),
+  versionId: uuid().references(() => communityVersions.id).notNull(),
+  acquiredVersions: jsonb().$type<string[]>().default([]).notNull(),
+  documentId: uuid().references(() => documents.id).notNull(),
+  price: integer().notNull(),
+  settlement: text().$type<"paid" | "subsidy" | "free" | "self">().notNull(),
+  valid: boolean().default(true).notNull(),
+  exclusionReason: text().default("").notNull(),
+  createdAt: created(),
+}, (t) => [uniqueIndex("unlock_user_template").on(t.userId, t.templateId), index("unlock_popularity").on(t.templateId, t.createdAt)]);
+export const creditLedger = moge.table("credit_ledger", {
+  id: uuid().defaultRandom().primaryKey(),
+  userId: uuid().references(() => users.id).notNull(),
+  kind: text().$type<"initial" | "debit" | "receipt" | "subsidy" | "adjustment">().notNull(),
+  amount: bigint({ mode: "number" }).notNull(),
+  balance: bigint({ mode: "number" }).notNull(),
+  settlementId: uuid().references(() => templateUnlocks.id),
+  templateId: uuid().references(() => communityTemplates.id),
+  reason: text().notNull(),
+  createdAt: created(),
+}, (t) => [index("ledger_user").on(t.userId, t.createdAt),
+  uniqueIndex("ledger_initial_once").on(t.userId).where(sql`${t.kind} = 'initial'`),
+  uniqueIndex("ledger_settlement_kind").on(t.settlementId, t.kind),
+  check("ledger_nonnegative_balance", sql`${t.balance} >= 0`)]);
+export const requestResults = moge.table("request_results", {
+  userId: uuid().references(() => users.id).notNull(),
+  key: text().notNull(),
+  fingerprint: text().notNull(),
+  result: jsonb().$type<{ id: string }>().notNull(),
+  createdAt: created(),
+}, (t) => [primaryKey({ columns: [t.userId, t.key] })]);
+export const requestLimits = moge.table("request_limits", {
+  key: text().primaryKey(),
+  count: integer().default(1).notNull(),
+  resetsAt: timestamp({ withTimezone: true }).notNull(),
+});
+export const communityReports = moge.table("community_reports", {
+  id: uuid().defaultRandom().primaryKey(),
+  templateId: uuid().references(() => communityTemplates.id).notNull(),
+  userId: uuid().references(() => users.id).notNull(),
+  reason: text().notNull(),
+  resolved: boolean().default(false).notNull(),
+  resolution: text().default("").notNull(),
+  createdAt: created(),
 });

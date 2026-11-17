@@ -373,6 +373,9 @@ export function ConfigEditor({ section }: { section: "ai" | "billing" }) {
                   {f("quotas.vipMB", "VIP 空间（MB）", "number")}
                 </div>
               </Panel>
+              <Panel title="社区模板积分" description="初次签名登录赠送一次；模板一次解锁，VIP 由平台按标价补贴作者，首版不设补贴日额度。">
+                <div className="adm-form adm-form-grid">{f("credits.initialGrant","首次登录赠送积分","number")}{f("credits.maxTemplatePrice","模板最高标价（积分）","number")}</div>
+              </Panel>
               <Panel
                 title="分享默认设置"
                 description="仅影响新建分享链接；每份简历仍由所有者独立控制下载权限。"
@@ -424,6 +427,9 @@ const names: Record<string, string> = {
   ai: "AI",
   budget: "平台预算",
   sharing: "分享",
+  credits: "模板积分",
+  initialGrant: "首次登录赠分",
+  maxTemplatePrice: "模板价格上限",
   enabled: "启用",
   chainId: "网络 ID",
   name: "显示名称",

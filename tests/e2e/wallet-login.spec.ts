@@ -11,6 +11,7 @@ async function setupWallet(page: Page, rejectFirstSignature = false) {
     const url = new URL(route.request().url());
     const path = url.pathname.replace("/api/platform/", "");
     let data: unknown = {};
+    if (path === "resumes") data = [];
     if (path === "status")
       data = { database: true, wallet: true, config: configSchema.parse({}) };
     if (path === "auth/session")
@@ -105,7 +106,7 @@ async function setupWallet(page: Page, rejectFirstSignature = false) {
 test("连接钱包后自动签名登录，桌面与手机入口清晰可见", async ({ page }) => {
   const verifications = await setupWallet(page);
   await page.goto("/resumes", { waitUntil: "domcontentloaded" });
-  const login = page.getByRole("button", {
+  const login = page.locator(".workspace-top").getByRole("button", {
     name: "连接钱包并登录",
     exact: true,
   });
@@ -130,9 +131,23 @@ test("连接钱包后自动签名登录，桌面与手机入口清晰可见", as
     .getByText("MetaMask", { exact: true })
     .first()
     .click({ timeout: 30000 });
-  await expect(page.locator("appkit-account-button")).toBeVisible({
+  await expect(
+    page.getByRole("button", { name: "账号与作品菜单" }),
+  ).toBeVisible({
     timeout: 45000,
   });
+  const account = page.locator(".workspace-account-trigger");
+  await expect(
+    account.getByRole("img", { name: "钱包头像", exact: true }),
+  ).toBeVisible();
+  await expect(account.locator(".workspace-account-network")).toHaveText(
+    "Base",
+  );
+  const walletBounds = await account.boundingBox();
+  expect(walletBounds!.x + walletBounds!.width).toBeLessThanOrEqual(390);
+  await page.screenshot({ path: "/private/tmp/moge-account-mobile.png" });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.screenshot({ path: "/private/tmp/moge-account-desktop.png" });
   await expect(
     page.getByRole("button", { name: "登录墨格", exact: true }),
   ).toHaveCount(0);
@@ -161,6 +176,9 @@ test("取消登录签名后可以直接重试，无需重新连接钱包", async
   await expect(retry).toBeVisible({ timeout: 45000 });
   expect(verifications).toHaveLength(0);
   await retry.click();
+  await expect(
+    page.getByRole("button", { name: "退出账号", exact: true }),
+  ).toBeVisible({ timeout: 30000 });
   await expect(retry).toHaveCount(0, { timeout: 30000 });
   expect(verifications).toHaveLength(1);
   expect(

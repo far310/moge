@@ -36,6 +36,8 @@ import { LibrarySearch } from "./ui/library-search";
 import { PhotoUploadDialog } from "./photo-upload";
 import { ResumeShare } from "./resume-share";
 import type { Editor as TiptapEditor } from "@tiptap/react";
+import type { HocuspocusProvider } from "@hocuspocus/provider";
+import type * as Y from "yjs";
 import dayjs from "dayjs";
 import {
   ArrowLeft,
@@ -71,7 +73,6 @@ import {
   FileCode2,
   ScanLine,
   RefreshCw,
-  Columns2,
   ArrowLeftRight,
   Minus,
   Focus,
@@ -85,13 +86,16 @@ import { Brand } from "./shell";
 import { BrandLoading } from "./brand/folded-paper-loader";
 import { Dialog } from "./dialog";
 import { ResumePaper } from "./resume-paper";
+import { MarkdownToolbar } from "./markdown-toolbar";
+import { syncMarkdown } from "@/lib/markdown-sync";
+import { MarkdownSource, type MarkdownSourceHandle } from "./markdown-source";
 import { EditorSections } from "./editor-sections";
 import { ResumeTranslation } from "./resume-translation";
 import {
   useLibrary,
   updateResume,
-  saveVersion,
-  restoreVersion,
+  saveVersion as saveLocalVersion,
+  restoreVersion as restoreLocalVersion,
   downloadFile,
   exportBackup,
   editorStore,
@@ -100,6 +104,7 @@ import {
   defaultAppearance,
   fileName,
   type Appearance,
+  type Snapshot,
   pluginIds,
 } from "@/lib/model";
 import { themes } from "@/lib/templates";
@@ -134,6 +139,21 @@ const pluginInfo = [
   ["size", "字体大小", "让内容保持舒适的阅读密度"],
   ["css", "自定义 CSS", "为简历内容添加额外样式"],
 ] as const;
+function readEditorPreference(key: string) {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+function writeEditorPreference(key: string, value: string) {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    /* Optional layout preferences must not block résumé storage. */
+  }
+}
+
 type ModalName =
   | "export"
   | "history"
@@ -292,11 +312,52 @@ function ThemeColorPicker({
   );
 }
 
-export function Editor({ id }: { id: string }) {
-  const { library, ready, saveState } = useLibrary();
-  const resume = library.resumes.find((r) => r.id === id);
+export type EditorCloudSession = {
+  resume: NonNullable<
+    ReturnType<typeof useLibrary>["library"]["resumes"][number]
+  >;
+  history: Snapshot[];
+  saveState: "saved" | "saving" | "error";
+  statusLabel: string;
+  owner: boolean;
+  readOnly: boolean;
+  sourceDraft: string;
+  collaboration: {
+    doc: Y.Doc;
+    provider?: HocuspocusProvider;
+    user: { name: string; color: string };
+  };
+  setSourceDraft: (value: string) => void;
+  update: (
+    patch: Partial<
+      Pick<
+        import("@/lib/model").Resume,
+        "title" | "markdown" | "appearance" | "plugins"
+      >
+    >,
+  ) => void;
+  saveVersion: (label?: string) => Promise<boolean>;
+  restoreVersion: (snapshot: Snapshot) => Promise<boolean>;
+  flush: () => Promise<void>;
+  refresh: () => void;
+};
+
+export function Editor({
+  id,
+  cloud,
+}: {
+  id: string;
+  cloud?: EditorCloudSession;
+}) {
+  const local = useLibrary();
+  const { library } = local;
+  const ready = cloud ? true : local.ready;
+  const saveState = cloud?.saveState ?? local.saveState;
+  const resume = cloud?.resume ?? library.resumes.find((r) => r.id === id);
   const notice = useNotice();
-  const [mode, setMode] = useState<"source" | "visual">("source");
+  const [mode, setMode] = useState<"source" | "visual">(
+    cloud ? "visual" : "source",
+  );
   const [tab, setTab] = useState<"theme" | "style" | "plugins">("style");
   const [modal, setModal] = useState<ModalName>(null);
   const [settings, setSettings] = useState(false);
@@ -323,8 +384,10 @@ export function Editor({ id }: { id: string }) {
   } | null>(null);
   const [resetStyle, setResetStyle] = useState(false);
   const [snapshotId, setSnapshotId] = useState("");
-  const [sourceHistory, setSourceHistory] = useState<string[]>([]);
-  const [sourceFuture, setSourceFuture] = useState<string[]>([]);
+  const [sourceHistory, setSourceHistory] = useState({
+    undo: false,
+    redo: false,
+  });
   const [titleDraft, setTitleDraft] = useState<string | null>(null);
   const [currentSection, setCurrentSection] = useState(0);
   const [sectionTitle, setSectionTitle] = useState("");
@@ -340,31 +403,29 @@ export function Editor({ id }: { id: string }) {
   const paperZone = useRef<HTMLDivElement>(null);
   const editorBody = useRef<HTMLDivElement>(null);
   const resizeStart = useRef<{ x: number; split: number } | null>(null);
-  const sourceRef = useRef<HTMLTextAreaElement>(null);
+  const sourceRef = useRef<MarkdownSourceHandle>(null);
   const previewRef = useRef<HTMLDivElement>(null);
   const importRef = useRef<HTMLInputElement>(null);
   const [photoOpen, setPhotoOpen] = useState(false);
   const rich = useRef<TiptapEditor | null>(null);
   useEffect(() => {
-    const savedSplit = Number(window.localStorage.getItem("moge-editor-split"));
+    const savedSplit = Number(readEditorPreference("moge-editor-split"));
     if (Number.isFinite(savedSplit) && savedSplit >= 30 && savedSplit <= 70) {
       setEditorSplit(savedSplit);
     }
-    setPanesReversed(
-      window.localStorage.getItem("moge-editor-reversed") === "true",
-    );
+    setPanesReversed(readEditorPreference("moge-editor-reversed") === "true");
   }, []);
   const togglePanesReversed = () => {
     setPanesReversed((current) => {
       const next = !current;
-      window.localStorage.setItem("moge-editor-reversed", String(next));
+      writeEditorPreference("moge-editor-reversed", String(next));
       return next;
     });
   };
   const updateEditorSplit = useCallback((value: number, persist = true) => {
     const next = Math.min(70, Math.max(30, value));
     setEditorSplit(next);
-    if (persist) window.localStorage.setItem("moge-editor-split", String(next));
+    if (persist) writeEditorPreference("moge-editor-split", String(next));
   }, []);
   const startEditorResize = (event: React.PointerEvent<HTMLDivElement>) => {
     if (event.pointerType === "mouse" && event.button !== 0) return;
@@ -382,7 +443,7 @@ export function Editor({ id }: { id: string }) {
   };
   const endEditorResize = () => {
     resizeStart.current = null;
-    window.localStorage.setItem("moge-editor-split", String(editorSplit));
+    writeEditorPreference("moge-editor-split", String(editorSplit));
     document.body.style.cursor = "";
     document.body.style.userSelect = "";
   };
@@ -397,7 +458,8 @@ export function Editor({ id }: { id: string }) {
       Math.abs(appearance.lineHeight - preset.lineHeight) < 0.001 &&
       appearance.pagePadding === preset.pagePadding,
   );
-  const markdown = resume?.markdown || "";
+  const markdown =
+    cloud && mode === "source" ? cloud.sourceDraft : resume?.markdown || "";
   const outline = useMemo(() => getResumeSections(markdown), [markdown]);
   const activeSection = Math.min(
     currentSection,
@@ -405,7 +467,26 @@ export function Editor({ id }: { id: string }) {
   );
   const issues = useMemo(() => checkMarkdown(markdown), [markdown]);
   const hints = useMemo(() => writingHints(markdown), [markdown]);
-  const history = library.history[id] || [];
+  const history = cloud?.history ?? library.history[id] ?? [];
+  const persistResume = useCallback(
+    (patch: Parameters<typeof updateResume>[1]) => {
+      if (cloud) cloud.update(patch);
+      else updateResume(id, patch);
+    },
+    [cloud, id],
+  );
+  const saveEditorVersion = useCallback(
+    (label?: string) =>
+      cloud ? cloud.saveVersion(label) : saveLocalVersion(id, label),
+    [cloud, id],
+  );
+  const restoreEditorVersion = useCallback(
+    (snapshot: Snapshot) =>
+      cloud
+        ? cloud.restoreVersion(snapshot)
+        : restoreLocalVersion(id, snapshot),
+    [cloud, id],
+  );
   const iconCategories = ["全部", "联系", "经历", "社交", "成就"] as const;
   const filteredResumeIcons = useMemo(
     () =>
@@ -425,33 +506,28 @@ export function Editor({ id }: { id: string }) {
         notice("简历内容最多 150,000 字符");
         return;
       }
+      if (cloud) {
+        if (cloud.readOnly) return;
+        if (mode === "source") cloud.setSourceDraft(text);
+        if (rich.current) syncMarkdown(rich.current, text);
+        return;
+      }
       updateResume(id, { markdown: text });
     },
-    [id, notice],
+    [id, notice, cloud, mode],
   );
   function sourceChange(text: string) {
-    setSourceHistory((h) => [...h.slice(-49), markdown]);
-    setSourceFuture([]);
-    change(text);
+    if (sourceRef.current) sourceRef.current.setText(text);
+    else change(text);
   }
   function undoSource() {
-    const last = sourceHistory.at(-1);
-    if (last === undefined) return;
-    setSourceFuture((h) => [...h, markdown]);
-    setSourceHistory((h) => h.slice(0, -1));
-    change(last);
+    sourceRef.current?.undo();
   }
   function redoSource() {
-    const last = sourceFuture.at(-1);
-    if (last === undefined) return;
-    setSourceHistory((h) => [...h, markdown]);
-    setSourceFuture((h) => h.slice(0, -1));
-    change(last);
+    sourceRef.current?.redo();
   }
-  function trackSourceSelection(area: HTMLTextAreaElement) {
-    const index = outline.findLastIndex(
-      (section) => section.start <= area.selectionStart,
-    );
+  function trackSourceSelection(position: number) {
+    const index = outline.findLastIndex((section) => section.start <= position);
     setCurrentSection(Math.max(0, index));
   }
   function selectSection(
@@ -491,23 +567,13 @@ export function Editor({ id }: { id: string }) {
       });
       return;
     }
-    const area = sourceRef.current;
-    if (!area) return;
-    if (focus) area.focus({ preventScroll: true });
-    area.setSelectionRange(
+    sourceRef.current?.select(
       cursor ?? section.start,
       cursor ?? section.headingEnd,
+      focus,
     );
-    const line =
-      cursor === undefined
-        ? section.line
-        : text.slice(0, cursor).split("\n").length - 1;
-    const styles = getComputedStyle(area);
-    area.scrollTop =
-      line * parseFloat(styles.lineHeight) +
-      parseFloat(styles.paddingTop) -
-      area.clientHeight / 3;
   }
+
   function commitSectionChange(text: string) {
     if (mode === "visual" && rich.current)
       rich.current.commands.setContent(text, { contentType: "markdown" });
@@ -520,7 +586,7 @@ export function Editor({ id }: { id: string }) {
       notice("简历内容最多 150,000 字符");
       return;
     }
-    saveVersion(id, "调整章节顺序前备份");
+    void saveEditorVersion("调整章节顺序前备份");
     commitSectionChange(result.markdown);
     requestAnimationFrame(() =>
       selectSection(to, result.markdown, undefined, false),
@@ -532,7 +598,7 @@ export function Editor({ id }: { id: string }) {
       notice("简历内容最多 150,000 字符");
       return;
     }
-    saveVersion(id, "添加章节前备份");
+    void saveEditorVersion("添加章节前备份");
     commitSectionChange(result.markdown);
     setModal(null);
     const index = getResumeSections(result.markdown).findIndex(
@@ -543,14 +609,15 @@ export function Editor({ id }: { id: string }) {
     setTimeout(() => selectSection(index, result.markdown, result.cursor), 0);
   }
   function setAppearance(patch: Partial<Appearance>) {
-    updateResume(id, { appearance: { ...appearance, ...patch } });
+    if (cloud?.readOnly) return;
+    persistResume({ appearance: { ...appearance, ...patch } });
   }
   function setPluginEnabled(
     plugin: (typeof pluginIds)[number],
     enabled: boolean,
   ) {
-    if (!resume) return;
-    updateResume(id, {
+    if (!resume || cloud?.readOnly) return;
+    persistResume({
       plugins: enabled
         ? [...new Set([...resume.plugins, plugin])]
         : resume.plugins.filter((item) => item !== plugin),
@@ -598,16 +665,19 @@ export function Editor({ id }: { id: string }) {
   }, [ready, resume?.id, appearance.fit, fitScale, paper.height]);
   useEffect(() => {
     if (!resume) return;
-    const timer = setTimeout(() => saveVersion(id, "自动快照"), 15000);
+    if (cloud) return;
+    const timer = setTimeout(() => saveLocalVersion(id, "自动快照"), 15000);
     return () => clearTimeout(timer);
   }, [id, markdown, appearance, resume?.id]);
   useEffect(() => {
-    function shortcut(e: KeyboardEvent) {
+    async function shortcut(e: KeyboardEvent) {
       if ((e.metaKey || e.ctrlKey) && e.key === "s") {
         e.preventDefault();
         notice(
-          saveVersion(id)
-            ? "已保存到本地并创建历史版本"
+          (await saveEditorVersion())
+            ? cloud
+              ? "已保存云端版本"
+              : "已保存到本地并创建历史版本"
             : "保存失败，请下载备份保护修改",
         );
       }
@@ -617,7 +687,19 @@ export function Editor({ id }: { id: string }) {
   }, [id, notice]);
   function switchMode(next: "source" | "visual") {
     if (mode === next) return;
-    saveVersion(id, "切换模式前备份");
+    if (cloud?.readOnly) {
+      notice("当前分享仅允许预览，不能编辑");
+      return;
+    }
+    if (next === "source") {
+      if (cloud)
+        cloud.setSourceDraft(
+          rich.current?.getMarkdown() ?? resume?.markdown ?? "",
+        );
+      rich.current?.commands.blur();
+    } else if (rich.current) {
+      syncMarkdown(rich.current, markdown, !!cloud);
+    }
     setMode(next);
   }
   function insertText(text: string) {
@@ -629,36 +711,12 @@ export function Editor({ id }: { id: string }) {
         .run();
       return;
     }
-    const area = sourceRef.current;
-    const start = area?.selectionStart ?? markdown.length;
-    const end = area?.selectionEnd ?? start;
-    sourceChange(markdown.slice(0, start) + text + markdown.slice(end));
-    requestAnimationFrame(() => {
-      area?.focus();
-      area?.setSelectionRange(start + text.length, start + text.length);
-    });
+    const source = sourceRef.current;
+    if (!source) return;
+    const { start, end } = source.selection();
+    source.replace(start, end, text);
   }
-  function wrapSelection(before: string, after: string, fallback: string) {
-    const area = sourceRef.current;
-    if (!area) return;
-    const start = area.selectionStart,
-      end = area.selectionEnd;
-    const selected = markdown.slice(start, end) || fallback;
-    sourceChange(
-      markdown.slice(0, start) +
-        before +
-        selected +
-        after +
-        markdown.slice(end),
-    );
-    requestAnimationFrame(() => {
-      area.focus();
-      area.setSelectionRange(
-        start + before.length,
-        start + before.length + selected.length,
-      );
-    });
-  }
+
   async function doExport() {
     if (!resume) return;
     if (format === "md") {
@@ -770,7 +828,7 @@ export function Editor({ id }: { id: string }) {
                       aria-pressed={density?.name === name}
                       onPress={() => {
                         if (density?.name === name) return;
-                        saveVersion(id, "调整密度前备份");
+                        void saveEditorVersion("调整密度前备份");
                         setAppearance(preset);
                       }}
                     >
@@ -983,7 +1041,7 @@ export function Editor({ id }: { id: string }) {
                   aria-label={name}
                   isSelected={resume.plugins.includes(value)}
                   onChange={(enabled) =>
-                    updateResume(id, {
+                    persistResume({
                       plugins: enabled
                         ? [...resume.plugins, value]
                         : resume.plugins.filter((p) => p !== value),
@@ -1013,6 +1071,7 @@ export function Editor({ id }: { id: string }) {
   const insertIconTool = (
     <ToolButton
       label="插入图标"
+      disabled={!!cloud?.readOnly}
       onPress={() => {
         setIconSearch("");
         setIconCategory("全部");
@@ -1065,7 +1124,7 @@ export function Editor({ id }: { id: string }) {
             onChange={(e) => setTitleDraft(e.target.value)}
             onBlur={() => {
               const title = titleDraft?.trim();
-              if (title) updateResume(id, { title });
+              if (title) persistResume({ title });
               else if (titleDraft !== null)
                 notice("名称不能为空，已保留原名称");
               setTitleDraft(null);
@@ -1087,11 +1146,13 @@ export function Editor({ id }: { id: string }) {
             ) : (
               <Check size={11} />
             )}
-            {saveState === "error"
-              ? "保存失败"
-              : saveState === "saving"
-                ? "保存中…"
-                : "已保存到本地"}
+            {cloud
+              ? cloud.statusLabel
+              : saveState === "error"
+                ? "暂存失败"
+                : saveState === "saving"
+                  ? "暂存中…"
+                  : "已保存"}
           </span>
         </div>
         <div className="editor-header-tools">
@@ -1118,10 +1179,12 @@ export function Editor({ id }: { id: string }) {
                   <Download size={15} />
                   <Label>导出 Markdown</Label>
                 </Dropdown.Item>
-                <Dropdown.Item id="backup" textValue="下载完整备份">
-                  <ShieldCheck size={15} />
-                  <Label>下载完整备份</Label>
-                </Dropdown.Item>
+                {!cloud && (
+                  <Dropdown.Item id="backup" textValue="下载完整备份">
+                    <ShieldCheck size={15} />
+                    <Label>下载完整备份</Label>
+                  </Dropdown.Item>
+                )}
               </Dropdown.Menu>
             </Dropdown.Popover>
           </Dropdown>
@@ -1144,7 +1207,14 @@ export function Editor({ id }: { id: string }) {
           </Link>
         </div>
         <div className="editor-header-actions">
-          <ResumeShare resume={resume} />
+          {(!cloud || cloud.owner) && (
+            <ResumeShare
+              resume={resume}
+              cloudDocumentId={cloud ? id : undefined}
+              beforeShare={cloud?.flush}
+              onEditSharingChange={cloud?.refresh}
+            />
+          )}
           <Button
             aria-label="历史版本"
             variant="ghost"
@@ -1158,14 +1228,16 @@ export function Editor({ id }: { id: string }) {
             <span>历史版本</span>
           </Button>
           <Button
-            aria-label="保存版本"
+            aria-label="保存"
             variant="outline"
-            onPress={() => {
-              if (saveVersion(id)) notice("已保存到本地并创建历史版本");
+            isDisabled={cloud?.readOnly}
+            onPress={async () => {
+              if (await saveEditorVersion())
+                notice(cloud ? "已保存云端版本" : "已保存");
             }}
           >
             <Save size={15} />
-            <span>保存版本</span>
+            <span>保存</span>
           </Button>
           <Button
             aria-label="导出简历"
@@ -1218,123 +1290,76 @@ export function Editor({ id }: { id: string }) {
               setModal("section");
             }}
           />
-          {mode === "source" ? (
-            <>
-              <div className="source-toolbar">
-                <div className="source-toolbar-tools">
-                  <ToolButton
-                    label="撤销源码修改"
-                    shortcut="⌘/Ctrl Z"
-                    disabled={!sourceHistory.length}
-                    onPress={undoSource}
-                  >
-                    <Undo2 size={15} />
-                  </ToolButton>
-                  <ToolButton
-                    label="重做源码修改"
-                    shortcut="⌘/Ctrl ⇧ Z"
-                    disabled={!sourceFuture.length}
-                    onPress={redoSource}
-                  >
-                    <RefreshCw size={15} />
-                  </ToolButton>
-                  <span className="toolbar-divider" />
-                  <ToolButton
-                    label="插入二级标题"
-                    onPress={() => wrapSelection("\n## ", "\n", "新的章节")}
-                  >
-                    H2
-                  </ToolButton>
-                  <ToolButton
-                    label="加粗选中文本"
-                    onPress={() => wrapSelection("**", "**", "重点内容")}
-                  >
-                    <b>B</b>
-                  </ToolButton>
-                  <ToolButton
-                    label="插入列表"
-                    onPress={() => wrapSelection("\n- ", "\n", "列表内容")}
-                  >
-                    ≡
-                  </ToolButton>
-                  <ToolButton
-                    label="插入左右布局"
-                    onPress={() =>
-                      insertText(
-                        "\n::: left\n左侧内容\n:::\n::: right\n右侧内容\n:::\n",
-                      )
-                    }
-                  >
-                    <Columns2 size={15} />
-                  </ToolButton>
-                  {insertIconTool}
-                </div>
-                {modeControl}
-              </div>
-              <div className="source-scroll">
-                <div className="line-numbers" aria-hidden="true">
-                  {markdown.split("\n").map((_, i) => (
-                    <div key={i}>{i + 1}</div>
-                  ))}
-                </div>
-                <textarea
-                  ref={sourceRef}
-                  data-testid="markdown-source"
-                  aria-label="Markdown 简历源码"
-                  spellCheck={false}
-                  value={markdown}
-                  onChange={(e) => sourceChange(e.target.value)}
-                  onSelect={(e) => trackSourceSelection(e.currentTarget)}
-                  onScroll={(e) => {
-                    const area = e.currentTarget;
-                    const gutter = area.previousElementSibling;
-                    if (gutter) gutter.scrollTop = area.scrollTop;
-                    if (!resume.plugins.includes("sync") || !previewRef.current)
-                      return;
-                    previewRef.current.scrollTop =
-                      (area.scrollTop /
-                        Math.max(1, area.scrollHeight - area.clientHeight)) *
-                      (previewRef.current.scrollHeight -
-                        previewRef.current.clientHeight);
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Tab") {
-                      e.preventDefault();
-                      insertText("  ");
-                    }
-                    if ((e.metaKey || e.ctrlKey) && e.key === "z") {
-                      e.preventDefault();
-                      if (e.shiftKey) redoSource();
-                      else undoSource();
-                    }
-                  }}
-                />
-              </div>
-            </>
-          ) : (
-            <div
-              className="rich-scroll"
-              onScroll={(e) => {
-                if (resume.plugins.includes("sync") && previewRef.current) {
-                  const area = e.currentTarget;
-                  previewRef.current.scrollTop =
-                    (area.scrollTop /
-                      Math.max(1, area.scrollHeight - area.clientHeight)) *
-                    (previewRef.current.scrollHeight -
-                      previewRef.current.clientHeight);
-                }
+          <div className="editor-source-pane" hidden={mode !== "source"}>
+            <MarkdownToolbar
+              markdown={markdown}
+              sourceRef={sourceRef}
+              undo={undoSource}
+              redo={redoSource}
+              canUndo={
+                cloud ? !!rich.current?.can().undo() : sourceHistory.undo
+              }
+              canRedo={
+                cloud ? !!rich.current?.can().redo() : sourceHistory.redo
+              }
+              editable={!cloud?.readOnly}
+              tools={insertIconTool}
+              end={modeControl}
+            />
+            <MarkdownSource
+              editorRef={sourceRef}
+              value={markdown}
+              onChange={change}
+              onSelection={trackSourceSelection}
+              onHistory={setSourceHistory}
+              onLimit={() => notice("简历内容最多 150,000 字符")}
+              active={mode === "source"}
+              editable={!cloud?.readOnly}
+              sharedHistory={!!cloud}
+              onUndo={() => {
+                rich.current?.commands.undo();
               }}
-            >
-              <RichEditor
-                markdown={markdown}
-                onChange={change}
-                onReady={onRichReady}
-                onActiveSectionChange={setCurrentSection}
-                toolbarTools={insertIconTool}
-                toolbarEnd={modeControl}
-              />
-            </div>
-          )}
+              onRedo={() => {
+                rich.current?.commands.redo();
+              }}
+              onScroll={(area) => {
+                if (!resume.plugins.includes("sync") || !previewRef.current)
+                  return;
+                previewRef.current.scrollTop =
+                  (area.scrollTop /
+                    Math.max(1, area.scrollHeight - area.clientHeight)) *
+                  (previewRef.current.scrollHeight -
+                    previewRef.current.clientHeight);
+              }}
+            />
+          </div>
+          <div
+            className="rich-scroll"
+            hidden={mode !== "visual"}
+            onScroll={(e) => {
+              if (resume.plugins.includes("sync") && previewRef.current) {
+                const area = e.currentTarget;
+                previewRef.current.scrollTop =
+                  (area.scrollTop /
+                    Math.max(1, area.scrollHeight - area.clientHeight)) *
+                  (previewRef.current.scrollHeight -
+                    previewRef.current.clientHeight);
+              }
+            }}
+          >
+            <RichEditor
+              markdown={markdown}
+              onChange={change}
+              onReady={onRichReady}
+              onActiveSectionChange={setCurrentSection}
+              toolbarTools={insertIconTool}
+              toolbarEnd={modeControl}
+              collaboration={cloud?.collaboration}
+              editable={!cloud?.readOnly}
+              active={mode === "visual"}
+              onSourceSync={cloud?.setSourceDraft}
+            />
+          </div>
           <div className="editor-pane-footer">
             <span>
               {markdown.length.toLocaleString()} 字符 ·{" "}
@@ -1666,7 +1691,7 @@ export function Editor({ id }: { id: string }) {
                       );
                       if (!preset || preset.name === density?.name) return;
                       const { name, ...appearance } = preset;
-                      saveVersion(id, "调整密度前备份");
+                      void saveEditorVersion("调整密度前备份");
                       setAppearance(appearance);
                     }}
                   >
@@ -1791,7 +1816,7 @@ export function Editor({ id }: { id: string }) {
           </div>
           <div className="editor-pane-footer">
             <span>
-              <ShieldCheck size={11} /> 内容只在本地
+              <ShieldCheck size={11} /> {cloud ? "云端自动保存" : "已保存"}
             </span>
             <div className="preview-status">
               <ToolButton
@@ -1918,10 +1943,10 @@ export function Editor({ id }: { id: string }) {
           </Button>
           <Button
             className="primary-btn"
-            onPress={() => {
+            onPress={async () => {
               if (!pendingImport) return;
-              saveVersion(id, "导入前备份");
-              if (saveState === "error") {
+              const saved = await saveEditorVersion("导入前备份");
+              if (!saved) {
                 notice("历史备份失败，已停止替换，请先下载完整备份");
                 return;
               }
@@ -1946,9 +1971,9 @@ export function Editor({ id }: { id: string }) {
           </Button>
           <Button
             className="primary-btn"
-            onPress={() => {
-              saveVersion(id, "恢复排版前备份");
-              if (saveState === "error") {
+            onPress={async () => {
+              const saved = await saveEditorVersion("恢复排版前备份");
+              if (!saved) {
                 notice("备份失败，已停止恢复排版");
                 return;
               }
@@ -2098,9 +2123,9 @@ export function Editor({ id }: { id: string }) {
           <div className="history-list">
             <Button
               variant="outline"
-              onPress={() => {
+              onPress={async () => {
                 notice(
-                  saveVersion(id)
+                  (await saveEditorVersion())
                     ? "当前版本已保存"
                     : "版本保存失败，请下载备份",
                 );
@@ -2132,8 +2157,8 @@ export function Editor({ id }: { id: string }) {
                 <pre>{selectedSnapshot.resume.markdown}</pre>
                 <Button
                   className="primary-btn"
-                  onPress={() => {
-                    if (restoreVersion(id, selectedSnapshot)) {
+                  onPress={async () => {
+                    if (await restoreEditorVersion(selectedSnapshot)) {
                       setModal(null);
                       notice("历史版本已恢复，原内容已备份");
                     } else notice("恢复尚未保存，请下载备份");
@@ -2176,8 +2201,8 @@ export function Editor({ id }: { id: string }) {
               ))}
               <Button
                 className="primary-btn"
-                onPress={() => {
-                  saveVersion(id, "纠错前备份");
+                onPress={async () => {
+                  if (!(await saveEditorVersion("纠错前备份"))) return;
                   change(fixIssues(markdown));
                   notice("已修正常见错误，原内容已备份");
                 }}
@@ -2230,9 +2255,9 @@ export function Editor({ id }: { id: string }) {
             </Button>
             <Button
               className="primary-btn"
-              onPress={() => {
-                saveVersion(id, "应用 CSS 前备份");
-                updateResume(id, {
+              onPress={async () => {
+                if (!(await saveEditorVersion("应用 CSS 前备份"))) return;
+                persistResume({
                   appearance: { ...appearance, css: cssDraft },
                   plugins: [...new Set([...resume.plugins, "css" as const])],
                 });
@@ -2249,7 +2274,7 @@ export function Editor({ id }: { id: string }) {
         <ResumeTranslation
           markdown={markdown}
           onClose={() => setModal(null)}
-          onApply={(original, translated) => {
+          onApply={async (original, translated) => {
             const current = editorStore.state.library.resumes.find(
               (resume) => resume.id === id,
             );
@@ -2257,8 +2282,16 @@ export function Editor({ id }: { id: string }) {
               notice("原稿已变化，请重新翻译后再应用");
               return false;
             }
-            saveVersion(id, "翻译前原稿");
-            sourceChange(translated);
+            if (!(await saveEditorVersion("翻译前原稿"))) return false;
+            if (
+              editorStore.state.library.resumes.find(
+                (resume) => resume.id === id,
+              )?.markdown !== original
+            ) {
+              notice("原稿已变化，请重新翻译后再应用");
+              return false;
+            }
+            change(translated);
             notice("译文已应用，原稿已保存在历史版本");
             return true;
           }}

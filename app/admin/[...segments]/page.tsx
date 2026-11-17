@@ -1,3 +1,4 @@
+import { CommunityAdmin } from "@/components/admin/community";
 import { notFound } from "next/navigation";
 import { AdminList } from "@/components/admin/lists";
 import { ConfigEditor, Releases } from "@/components/admin/configuration";
@@ -26,6 +27,7 @@ export default async function Page({
       />
     );
   }
+  if (module === "community" && !id) return <CommunityAdmin/>;
   if (id) notFound();
   if (module === "ai" || module === "billing")
     return <ConfigEditor section={module} />;

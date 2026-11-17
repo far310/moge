@@ -143,6 +143,56 @@ async function fits(page: Page) {
   ).toBe(true);
 }
 
+test("Data Grid：示例布局、排序菜单、列显示与分页适配", async ({ page }) => {
+  test.setTimeout(60000);
+  await fixture(page);
+  await page.route("**/api/platform/admin/users?**", async (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    const current = Number(params.get("page")) || 1;
+    const size = Number(params.get("size")) || 15;
+    let rows = Array.from({ length: 35 }, (_, index) => ({
+      id: `user-${index}`,
+      wallet: `0x${String(index).padStart(40, "0")}`,
+      nickname: `创作者 ${index + 1}`,
+      credits: 100 + index,
+      vip: index % 3 === 0,
+      createdAt: new Date(Date.UTC(2026, 10, index + 1)).toISOString(),
+    }));
+    if (params.get("direction") === "desc") rows = rows.reverse();
+    await route.fulfill({ json: { rows: rows.slice((current - 1) * size, current * size), total: 35, page: current, size } });
+  });
+  await page.goto("/admin/users");
+  const grid = page.getByRole("grid", { name: "用户与会员", exact: true });
+  await expect(grid.locator("tbody tr")).toHaveCount(15);
+  const toolbar = page.locator(".data-grid__toolbar");
+  const surface = page.locator(".data-grid__surface");
+  const toolsBox = (await toolbar.boundingBox())!;
+  const surfaceBox = (await surface.boundingBox())!;
+  expect(toolsBox.y + toolsBox.height).toBeLessThan(surfaceBox.y);
+  const pagination = page.locator('.data-grid__footer .pagination');
+  expect((await pagination.boundingBox())!.x).toBeLessThan((await page.locator(".data-grid__footer-tools").boundingBox())!.x);
+  await page.getByRole("button", { name: "排序列表", exact: true }).click();
+  await page.getByRole("menuitemradio", { name: "注册时间 · 升序", exact: true }).click();
+  await expect(page).toHaveURL(/direction=asc/);
+  await expect(grid.locator("tbody tr").first()).toContainText("2026/11/1");
+  await page.getByRole("button", { name: "显示列", exact: true }).click();
+  await page.getByRole("checkbox", { name: "注册时间", exact: true }).focus();
+  await page.keyboard.press("Space");
+  await expect(grid.getByRole("columnheader", { name: /^注册时间/ })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: /每页条数/ }).click();
+  await page.getByRole("option", { name: "30 条 / 页", exact: true }).click();
+  await expect(grid.locator("tbody tr")).toHaveCount(30);
+  await page.getByRole("button", { name: "下一页", exact: true }).click();
+  await expect(page).toHaveURL(/page=2/);
+  await expect(grid.locator("tbody tr")).toHaveCount(5);
+  await page.screenshot({ path: "outputs/ui-review/data-grid-desktop.png", fullPage: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await fits(page);
+  await expect(grid).toBeVisible();
+  await page.screenshot({ path: "outputs/ui-review/data-grid-mobile.png", fullPage: true });
+});
+
 test("后台登录：清晰布局与权限提示，适配手机", async ({ page }) => {
   await fixture(page, "anonymous");
   await page.goto("/admin/login", { waitUntil: "domcontentloaded" });
@@ -193,7 +243,7 @@ test("后台管理：HeroUI 表单、表格、弹窗与导航", async ({ page })
   await expect(page.getByLabel("处理原因", { exact: true })).toBeVisible();
   await page.screenshot({ path: "outputs/ui-review/admin-dialog-desktop.png" });
   await page.getByRole("button", { name: "关闭", exact: true }).click();
-  await page.getByRole("link", { name: "模板管理", exact: true }).click();
+  await page.getByRole("link", { name: "平台精选模板", exact: true }).click();
   await expect(page.getByRole("grid")).toContainText("墨格 · 专业简历");
   await page.getByRole("button", { name: /筛选列表/ }).click();
   await page.getByRole("option", { name: "免费模板", exact: true }).click();

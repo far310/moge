@@ -195,6 +195,7 @@ export async function saveConfigSection(
             ai: masked(base).ai,
             payment: input.payment,
             sharing: input.sharing,
+            credits: input.credits,
             quotas: {
               ...input.quotas,
               freeAI: base.quotas.freeAI,

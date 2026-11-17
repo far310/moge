@@ -1,3 +1,7 @@
+import { communityRoute } from "@/server/community-route";
+import { freezeAssets } from "@/server/services/community";
+import { snapshotSchema } from "@/lib/model";
+import { rateLimit } from "@/server/services/credits";
 import { adminList } from "@/server/services/admin-lists";
 import { sameResumeContent } from "@/lib/resume-content";
 import { resumeSchema } from "@/lib/model";
@@ -58,6 +62,7 @@ import {
   owner,
   materialize,
   createCloud,
+  parseResumeInput,
   claimResume,
   acquireLease,
   refreshLease,
@@ -71,6 +76,8 @@ import {
   checkGrowth,
 } from "@/server/services/documents";
 import { collaborationURL, ticket } from "@/server/collaboration/access";
+import { hasEditSharing, syncOwnerDocument } from "@/server/services/document-sync";
+import * as Y from "yjs";
 import {
   setShare,
   listShares,
@@ -136,7 +143,7 @@ async function handle(request: Request, context: Context) {
     requireThat(
       process.env.DATABASE_URL,
       503,
-      "云端服务尚未配置，本地编辑仍可使用",
+      "云端服务尚未配置，请稍后重试",
       "NOT_CONFIGURED",
     );
     if (route === "auth/challenge" && method === "POST")
@@ -184,6 +191,8 @@ async function handle(request: Request, context: Context) {
     }
     if (path[0] === "assets" && path[1] && method === "GET")
       return readAsset(uuid.parse(path[1]), await currentUser(request), share);
+    const communityResponse = await communityRoute(request, path);
+    if (communityResponse) return communityResponse;
     const u = await mustUser(request);
     if (route === "account" && method === "GET") {
       const c = await getConfig(),
@@ -207,6 +216,7 @@ async function handle(request: Request, context: Context) {
             id: documents.id,
             resume: documents.resume,
             revision: documents.revision,
+            sourceKind: documents.sourceKind,
             updatedAt: documents.updatedAt,
           })
           .from(documents)
@@ -218,11 +228,13 @@ async function handle(request: Request, context: Context) {
         .object({
           resume: z.unknown().optional(),
           templateId: z.string().optional(),
+          requestId: z.string().uuid().optional(),
         })
         .parse(await body(request));
+      await rateLimit("create:"+u.id,40);
       const d = b.templateId
-        ? await fromTemplate(u, b.templateId)
-        : await createCloud(u, b.resume);
+        ? await fromTemplate(u, b.templateId, b.requestId)
+        : await createCloud(u, await freezeAssets(u, parseResumeInput(b.resume)), b.requestId);
       return json({ id: d.id }, 201);
     }
     if (route === "claims" && method === "GET")
@@ -238,9 +250,13 @@ async function handle(request: Request, context: Context) {
         .object({
           resume: z.unknown(),
           choice: z.enum(["inspect", "copy", "replace", "skip"]),
+          history: snapshotSchema.array().max(30).default([]),
         })
-        .parse(await body(request));
-      return json(await claimResume(u, b.resume, b.choice));
+        .parse(await body(request, 25_000_000));
+      await rateLimit("claim:"+u.id,40);
+      const resume=await freezeAssets(u,resumeSchema.parse(b.resume));
+      const history=await Promise.all(b.history.map(async h=>({...h,resume:await freezeAssets(u,h.resume)})));
+      return json(await claimResume(u, resume, b.choice, history));
     }
     if (path[0] === "collaborate" && path[1] && method === "GET") {
       const [s] = await db()
@@ -263,11 +279,31 @@ async function handle(request: Request, context: Context) {
       const d = await documentAccess(u, id, share);
       if (!action && method === "GET") {
         const live = await materialize(id);
-        return json({
-          resume: live.resume,
-          revision: d.revision,
-          owner: d.ownerId === u.id,
-        });
+        try {
+          const collaborative = await hasEditSharing(id);
+          return json({
+            resume: live.resume,
+            revision: live.row.revision,
+            epoch: live.row.epoch,
+            owner: d.ownerId === u.id,
+            collaborative,
+            state: !collaborative && d.ownerId === u.id
+              ? Buffer.from(Y.encodeStateAsUpdate(live.doc)).toString("base64")
+              : undefined,
+            sourceKind: d.sourceKind,
+          });
+        } finally {
+          live.doc.destroy();
+        }
+      }
+      if (action === "sync" && method === "POST") {
+        const encoded = z.string().max(2_700_000).regex(/^[A-Za-z0-9+/]*={0,2}$/);
+        const input = z.object({
+          epoch: z.number().int().nonnegative(),
+          update: encoded,
+          vector: encoded.max(200000),
+        }).parse(await body(request, 3_000_000));
+        return json(await syncOwnerDocument(u, id, input));
       }
       if (!action && method === "DELETE") {
         await db().transaction(async (tx) => {
@@ -286,6 +322,22 @@ async function handle(request: Request, context: Context) {
           await notify(tx, id);
         });
         return json({ ok: true });
+      }
+      if (action === "duplicate" && method === "POST") {
+        await owner(u,id);
+        const b=z.object({requestId:z.string().uuid()}).parse(await body(request));
+        const resume=await freezeAssets(u,(await materialize(id)).resume);
+        const saved=await createCloud(u,{...resume,title:(resume.title.slice(0,74)+' · 副本')},b.requestId,
+          {sourceKind:d.sourceKind||undefined,sourceTemplate:d.sourceTemplate||undefined,sourceVersion:d.sourceVersion||undefined});
+        return json({id:saved.id},201);
+      }
+      if (action === "rename" && method === "PATCH") {
+        await owner(u,id);
+        const b=z.object({title:z.string().trim().min(1).max(80)}).parse(await body(request));
+        const l=await acquireLease(u,id);
+        try { await commitLease(u,id,l.token,{...l.resume,title:b.title}); }
+        finally { await releaseLease(u,id,l.token); }
+        return json({ok:true});
       }
       if (action === "join" && method === "POST")
         return json(await ticket(request, u, id, share));
@@ -373,7 +425,7 @@ async function handle(request: Request, context: Context) {
         }
       }
       if (action === "history" && method === "GET") {
-        await owner(u, id);
+        await documentAccess(u, id, share);
         return json(
           await db()
             .select({
@@ -388,13 +440,16 @@ async function handle(request: Request, context: Context) {
         );
       }
       if (action === "history" && method === "POST") {
-        await owner(u, id);
+        const d = await documentAccess(u, id, share);
+        const b = z.object({ label: z.string().max(80).optional() }).parse(
+          await request.json().catch(() => ({})),
+        );
         await db().transaction(async (tx) => {
-          await lock(tx, "user:" + u.id);
+          await lock(tx, "user:" + d.ownerId);
           await lock(tx, "doc:" + id);
-          const used = (await getUsage(tx, u.id)).bytes;
-          await snapshot(tx, id, "手动保存");
-          await checkGrowth(tx, u.id, used);
+          const used = (await getUsage(tx, d.ownerId)).bytes;
+          await snapshot(tx, id, b.label || "手动保存");
+          await checkGrowth(tx, d.ownerId, used);
         });
         return json({ ok: true });
       }
@@ -410,7 +465,7 @@ async function handle(request: Request, context: Context) {
       }
       if (action === "restore" && method === "POST") {
         const b = z.object({ versionId: uuid }).parse(await body(request));
-        await restoreVersion(u, id, b.versionId);
+        await restoreVersion(u, id, b.versionId, share);
         return json({ ok: true });
       }
       if (action === "shares" && method === "GET") {
@@ -864,7 +919,7 @@ async function handle(request: Request, context: Context) {
     );
     return json(
       {
-        message: "服务暂不可用，请稍后重试；本地草稿仍保留",
+        message: "服务暂不可用，请稍后重试；未同步改动仍保留在当前设备",
         code: "SERVICE_ERROR",
       },
       503,

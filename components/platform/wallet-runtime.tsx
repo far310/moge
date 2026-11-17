@@ -87,10 +87,12 @@ function Controls({
   order,
   onPaid,
   compact,
+  autoLogin,
 }: {
   order?: PayOrder;
   onPaid?: (hash: string) => void;
   compact?: boolean;
+  autoLogin?: boolean;
 }) {
   const { address, chainId } = useAccount(),
     { signMessageAsync } = useSignMessage(),
@@ -106,6 +108,7 @@ function Controls({
     () => "idle",
   );
   const attempt = useRef<AbortController | null>(null);
+  const autoLoginAttempted = useRef(false);
   useEffect(() => () => attempt.current?.abort(), []);
   useEffect(() => {
     if (!adapter) return;
@@ -168,6 +171,15 @@ function Controls({
       setLoginPhase("idle");
     }
   }
+  useEffect(() => {
+    if (!autoLogin || autoLoginAttempted.current || session.data?.user) return;
+    // Cancel abandoned mounts before opening the wallet or consuming the attempt.
+    const start = window.setTimeout(() => {
+      autoLoginAttempted.current = true;
+      void login();
+    }, 0);
+    return () => window.clearTimeout(start);
+  }, [autoLogin, session.data?.user]);
   async function pay() {
     if (!order || !address) return;
     if (address.toLowerCase() !== order.wallet.toLowerCase()) {
@@ -198,12 +210,15 @@ function Controls({
   }
   const logged =
     session.data?.user && address?.toLowerCase() === session.data.user.wallet;
+  if (compact && session.data?.user) return null;
   return (
     <div
       className={`wallet-controls${compact ? " wallet-controls-compact" : ""}`}
     >
       {address && (logged || !compact) && (
-        <AppKitAccountButton balance="hide" />
+        <div className="workspace-wallet-web3">
+          <AppKitAccountButton balance="hide" />
+        </div>
       )}
       {!logged && (
         <Button
@@ -253,6 +268,7 @@ export default function WalletRuntime(props: {
   order?: PayOrder;
   onPaid?: (hash: string) => void;
   compact?: boolean;
+  autoLogin?: boolean;
 }) {
   if (!adapter) return null;
   return (
@@ -260,4 +276,9 @@ export default function WalletRuntime(props: {
       <Controls {...props} />
     </WagmiProvider>
   );
+}
+
+export async function openWalletAccount() {
+  if (!appKit) throw new Error("钱包服务尚未配置");
+  await appKit.open();
 }

@@ -1,4 +1,5 @@
 "use client";
+import { UserCredits } from "./community";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
@@ -12,7 +13,6 @@ import { AdminDialog as Dialog } from "./shared";
 import {
   AdminAlert,
   Heading,
-  Panel,
   ListTools,
   Badge,
   short,
@@ -173,6 +173,7 @@ export function AdminList({ kind }: { kind: ListKind }) {
     retry: false,
     staleTime: 0,
   });
+  const [creditUser,setCreditUser]=useState<Row|null>(null);
   const [detail, setDetail] = useState<Row | null>(null),
     [target, setTarget] = useState<Row | null>(null),
     [reason, setReason] = useState(""),
@@ -212,6 +213,7 @@ export function AdminList({ kind }: { kind: ListKind }) {
             render: (r: Row) => {
               return (
                 <>
+
                   <Wallet value={String(r.wallet)} />
                 </>
               );
@@ -239,6 +241,9 @@ export function AdminList({ kind }: { kind: ListKind }) {
                 </>
               );
             },
+          },
+          {
+            id: "credits", title: "积分 / 社区权限", render:(r:Row)=><><strong>{String(r.credits||0)} 积分</strong><small>{r.acquisitionPaused || r.submissionPaused?'有限制':'正常'}</small><Button variant="ghost" size="sm" onPress={()=>setCreditUser(r)}>流水与权限</Button></>,
           },
           {
             id: "actions",
@@ -522,6 +527,8 @@ export function AdminList({ kind }: { kind: ListKind }) {
             ];
   return (
     <>
+      <UserCredits key={creditUser?.id||"closed"} user={creditUser} onClose={()=>{setCreditUser(null);void list.refetch();}}/>
+      {kind==="templates"&&<div className="adm-inline-actions"><Link className="adm-text-link" href="/admin/templates">平台精选</Link><Link className="adm-text-link" href="/admin/community">社区投稿与审核</Link></div>}
       <Heading
         title={def.title}
         description={def.description}
@@ -537,7 +544,7 @@ export function AdminList({ kind }: { kind: ListKind }) {
           ) : undefined
         }
       />
-      <Panel>
+      <div className="adm-list-content">
         {action.error && <AdminAlert>{action.error}</AdminAlert>}
         <DataGrid
           key={kind}
@@ -572,7 +579,7 @@ export function AdminList({ kind }: { kind: ListKind }) {
             />
           }
         />
-      </Panel>
+      </div>
       <Dialog
         open={!!target}
         onClose={() => {

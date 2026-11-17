@@ -1,0 +1,256 @@
+import { test, type Page } from "@playwright/test";
+import { Server } from "@hocuspocus/server";
+import * as Y from "yjs";
+import { createResume } from "../../lib/model";
+import { fromResume, project } from "../../server/collaboration/content";
+import { expect } from "./helpers/markdown-source";
+
+async function soloFixture(page: Page, realtime = false) {
+  const resume = createResume("单人云端原稿", "# 林墨\n\n原来的工作经历。");
+  const doc = fromResume(resume);
+  const fixture = {
+    doc,
+    resume,
+    epoch: 1,
+    revision: 1,
+    offline: false,
+    joins: 0,
+    sockets: 0,
+    syncs: 0,
+    collaborative: false,
+    websocketURL: "",
+    shares: [] as { mode: string; enabled: boolean; token: string }[],
+  };
+  page.on("websocket", (socket) => {
+    if (!socket.url().includes("/_next/")) fixture.sockets++;
+  });
+  await page.route("**/api/platform/**", async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path.endsWith("/auth/session"))
+      return route.fulfill({
+        json: {
+          user: {
+            id: "solo-owner",
+            wallet: "0x1234567890123456789012345678901234567890",
+            vip: false,
+            admin: false,
+            credits: 0,
+          },
+        },
+      });
+    if (path.endsWith("/status"))
+      return route.fulfill({
+        json: {
+          database: true,
+          collaboration: realtime,
+          wallet: true,
+          storage: true,
+          config: {},
+        },
+      });
+    if (path.endsWith("/join")) {
+      fixture.joins++;
+      return route.fulfill({
+        json: {
+          token: "test-ticket",
+          room: resume.id + ":" + fixture.epoch,
+          epoch: fixture.epoch,
+          owner: true,
+          readonly: false,
+          wallet: "0x1234567890123456789012345678901234567890",
+          url: fixture.websocketURL,
+        },
+      });
+    }
+    if (path.endsWith("/sync")) {
+      fixture.syncs++;
+      if (fixture.offline)
+        return route.fulfill({
+          status: 503,
+          json: { message: "云端暂时不可用", code: "UNAVAILABLE" },
+        });
+      const input = request.postDataJSON();
+      if (input.epoch !== fixture.epoch)
+        return route.fulfill({
+          status: 409,
+          json: { message: "原稿版本已变更", code: "EPOCH" },
+        });
+      Y.applyUpdate(doc, Buffer.from(input.update, "base64"));
+      return route.fulfill({
+        json: {
+          update: Buffer.from(
+            Y.encodeStateAsUpdate(doc, Buffer.from(input.vector, "base64")),
+          ).toString("base64"),
+          vector: Buffer.from(Y.encodeStateVector(doc)).toString("base64"),
+          epoch: fixture.epoch,
+          revision: ++fixture.revision,
+          collaborative: fixture.collaborative,
+        },
+      });
+    }
+    if (path.endsWith("/resumes/" + resume.id))
+      return route.fulfill({
+        json: {
+          resume: project(doc, resume),
+          owner: true,
+          collaborative: fixture.collaborative,
+          state: fixture.collaborative
+            ? undefined
+            : Buffer.from(Y.encodeStateAsUpdate(doc)).toString("base64"),
+          epoch: fixture.epoch,
+          revision: fixture.revision,
+        },
+      });
+    if (path.endsWith("/shares")) {
+      if (request.method() === "POST") {
+        const input = request.postDataJSON();
+        fixture.shares = fixture.shares.filter((s) => s.mode !== input.mode);
+        fixture.shares.push({ ...input, token: input.mode + "-token" });
+        if (input.mode === "edit") {
+          fixture.collaborative = input.enabled;
+          fixture.epoch++;
+        }
+      }
+      return route.fulfill({ json: fixture.shares });
+    }
+    if (path.endsWith("/analytics"))
+      return route.fulfill({ json: { totals: [], sources: [] } });
+    return route.fulfill({ json: [] });
+  });
+  return fixture;
+}
+
+test("未开启共同编辑时无需协作服务，两个编辑模式保存后刷新仍保留", async ({
+  page,
+}) => {
+  const fixture = await soloFixture(page);
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto("/editor/" + fixture.resume.id);
+  const rich = page.getByRole("textbox", { name: "可视化简历编辑区" });
+  await expect(rich).toBeVisible();
+  await rich.click();
+  await rich.press("ControlOrMeta+End");
+  await page.keyboard.insertText("可视化新增内容。");
+  await expect
+    .poll(() => project(fixture.doc, fixture.resume).markdown)
+    .toContain("可视化新增内容");
+  await expect(page.getByText("已保存到云端", { exact: true })).toBeVisible();
+  await page.getByRole("radio", { name: "Markdown", exact: true }).click();
+  const source = page.getByTestId("markdown-source");
+  await expect(source).toHaveMarkdown(/可视化新增内容/);
+  await source.fill("# 林墨\n\nMarkdown 保存的新经历。");
+  await expect
+    .poll(() => project(fixture.doc, fixture.resume).markdown)
+    .toContain("Markdown 保存的新经历");
+  await expect(page.getByText("已保存到云端", { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(rich).toContainText("Markdown 保存的新经历");
+  expect(fixture.joins).toBe(0);
+  expect(fixture.sockets).toBe(0);
+  expect(errors).toEqual([]);
+  fixture.doc.destroy();
+});
+
+test("保存失败保留可编辑原稿，重试成功后才显示已保存", async ({ page }) => {
+  const fixture = await soloFixture(page);
+  await page.goto("/editor/" + fixture.resume.id);
+  const rich = page.getByRole("textbox", { name: "可视化简历编辑区" });
+  await expect(rich).toBeVisible();
+  const editor = await rich.elementHandle();
+  fixture.offline = true;
+  await rich.click();
+  await rich.press("ControlOrMeta+End");
+  await page.keyboard.insertText("等待重试的内容。");
+  await expect(page.getByText("云端暂时不可用", { exact: true })).toBeVisible();
+  await expect(page.getByText("已保存到云端", { exact: true })).toHaveCount(0);
+  expect(project(fixture.doc, fixture.resume).markdown).not.toContain(
+    "等待重试",
+  );
+  expect(await editor!.evaluate((element) => element.isConnected)).toBe(true);
+  const recoveryKey =
+    "moge.cloud-draft.0x1234567890123456789012345678901234567890." +
+    fixture.resume.id +
+    ".detached";
+  expect(
+    await page.evaluate((key) => localStorage.getItem(key), recoveryKey),
+  ).toContain("等待重试的内容");
+  fixture.offline = false;
+  await page.getByRole("button", { name: "重新连接", exact: true }).click();
+  await expect(page.getByText("已保存到云端", { exact: true })).toBeVisible();
+  await expect
+    .poll(() => project(fixture.doc, fixture.resume).markdown)
+    .toContain("等待重试的内容");
+  expect(await editor!.evaluate((element) => element.isConnected)).toBe(true);
+  expect(
+    await page.evaluate((key) => localStorage.getItem(key), recoveryKey),
+  ).toBeNull();
+  await page.reload();
+  await expect(rich).toContainText("等待重试的内容");
+  expect(fixture.joins).toBe(0);
+  expect(fixture.sockets).toBe(0);
+  fixture.doc.destroy();
+});
+
+test("公开预览继续单人保存，开启共同编辑前保存改动再切换实时通道", async ({
+  page,
+}) => {
+  const fixture = await soloFixture(page, true);
+  const server = new Server({
+    port: 0,
+    address: "127.0.0.1",
+    quiet: true,
+    stopOnSignals: false,
+    onLoadDocument: async () => {
+      const doc = new Y.Doc();
+      Y.applyUpdate(doc, Y.encodeStateAsUpdate(fixture.doc));
+      return doc;
+    },
+  });
+  await server.listen();
+  fixture.websocketURL = server.webSocketURL;
+  try {
+    await page.goto("/editor/" + fixture.resume.id);
+    const rich = page.getByRole("textbox", { name: "可视化简历编辑区" });
+    await expect(rich).toBeVisible();
+    await page.getByRole("button", { name: "分享简历", exact: true }).click();
+    await page
+      .getByRole("button", { name: "发布并生成链接", exact: true })
+      .click();
+    await expect(
+      page.getByRole("button", { name: "更新公开版本" }),
+    ).toBeVisible();
+    expect(fixture.joins).toBe(0);
+    expect(fixture.sockets).toBe(0);
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: "关闭", exact: true })
+      .click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await rich.click();
+    await rich.press("ControlOrMeta+End");
+    await page.keyboard.insertText("开启协作前的最后改动。");
+    await page.getByRole("button", { name: "分享简历", exact: true }).click();
+    const editSharing = page.getByRole("switch", {
+      name: "允许协作者编辑",
+      exact: true,
+    });
+    await editSharing.focus();
+    await editSharing.press("Space");
+    await expect.poll(() => fixture.joins).toBeGreaterThan(0);
+    await expect(page.getByText("已实时同步", { exact: true })).toBeVisible();
+    await expect(rich).toContainText("开启协作前的最后改动");
+    expect(project(fixture.doc, fixture.resume).markdown).toContain(
+      "开启协作前的最后改动",
+    );
+    expect(fixture.sockets).toBeGreaterThan(0);
+    await expect(page.getByText("原稿版本已变更", { exact: true })).toHaveCount(
+      0,
+    );
+  } finally {
+    await page.close();
+    await server.destroy();
+    fixture.doc.destroy();
+  }
+});
