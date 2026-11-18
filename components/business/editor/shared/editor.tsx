@@ -2,6 +2,7 @@
 import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { cn } from "cn";
 import { ThemeColorPicker } from "./appearance/theme-color-picker";
+import { CollapsedPaneRail } from "./collapsed-pane-rail";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import {
@@ -65,15 +66,12 @@ import {
   FileCode2,
   ScanLine,
   RefreshCw,
-  ArrowLeftRight,
   Minus,
   Focus,
   AlignLeft,
   Languages,
   SquareCode,
   CaseSensitive,
-  PanelLeftOpen,
-  PanelRightOpen,
 } from "lucide-react";
 import { Brand } from "@/components/common/layout/public-shell";
 import { BrandLoading } from "@/components/common/loading/folded-paper-loader";
@@ -249,7 +247,9 @@ export function Editor({
     }
     setPanesReversed(readEditorPreference("moge-editor-reversed") === "true");
   }, []);
+  /** 交换编辑区和预览区的位置并记录偏好，沿用当前左栏宽度。 */
   const togglePanesReversed = () => {
+    if (resizeDrag.current) return;
     // 交换位置不属于折叠动效，避免窄栏跨过整个工作区。
     setSettlingSplit(false);
     setPanesReversed((current) => {
@@ -353,7 +353,7 @@ export function Editor({
     changeCollapsedPane("preview", true);
   };
 
-  /** 方向键按分隔条的物理方向移动，Home 和 End 对应编辑区的最小和最大宽度。 */
+  /** 方向键移动分隔条，Home / End 调整编辑区宽度，Alt + Enter 交换位置。 */
   const resizeEditorWithKeyboard = (event: React.KeyboardEvent<HTMLDivElement>) => {
     if (resizeDrag.current) return;
     const step = event.shiftKey ? 5 : 1;
@@ -361,6 +361,10 @@ export function Editor({
     switch (event.key) {
       case "Enter":
         event.preventDefault();
+        if (event.altKey) {
+          if (!event.repeat) togglePanesReversed();
+          return;
+        }
         changeCollapsedPane(
           collapsedPane ? null : event.shiftKey ? "editor" : "preview",
           false,
@@ -1247,12 +1251,12 @@ export function Editor({
           className="content-editor"
           data-collapsed={collapsedPane === "editor" || undefined}
         >
-          {/* 保留编辑实例和选区，只替换窄栏里的可操作入口。 */}
-          <div className="editor-pane-rail">
-            <ToolButton label="展开编辑区" onPress={() => changeCollapsedPane(null, true)}>
-              {panesReversed ? <PanelRightOpen size={17} /> : <PanelLeftOpen size={17} />}
-            </ToolButton>
-          </div>
+          {/* 收起时保留编辑实例和选区，两种窄栏共用展开入口与装饰。 */}
+          <CollapsedPaneRail
+            label="展开编辑区"
+            side={panesReversed ? "right" : "left"}
+            onExpand={() => changeCollapsedPane(null, true)}
+          />
           <EditorSections
             sections={outline}
             current={activeSection}
@@ -1370,7 +1374,8 @@ export function Editor({
           aria-valuemax={100}
           aria-valuenow={splitValue}
           aria-valuetext={splitValueText}
-          aria-keyshortcuts="Enter Shift+Enter"
+          aria-keyshortcuts="Enter Shift+Enter Alt+Enter"
+          aria-description="双击或按 Alt 加 Enter 交换编辑区和预览区"
           tabIndex={0}
           onPointerDown={startEditorResize}
           onPointerMove={moveEditorResize}
@@ -1378,34 +1383,24 @@ export function Editor({
           onPointerCancel={endEditorResize}
           onLostPointerCapture={endEditorResize}
           onKeyDown={resizeEditorWithKeyboard}
-        />
+          onDoubleClick={togglePanesReversed}
+        >
+          {/* 悬停提示不拦截指针，分隔条仍可直接拖动或双击。 */}
+          <span className="editor-resize-hint" aria-hidden="true">
+            双击交换编辑区和预览区
+          </span>
+        </div>
         <section
           className="preview-panel"
           ref={paperZone}
           data-collapsed={collapsedPane === "preview" || undefined}
         >
-          {/* 预览窄到无法阅读时，图标栏保留恢复入口。 */}
-          <div className="editor-pane-rail">
-            <ToolButton label="展开预览" onPress={() => changeCollapsedPane(null, true)}>
-              {panesReversed ? <PanelLeftOpen size={17} /> : <PanelRightOpen size={17} />}
-            </ToolButton>
-          </div>
+          <CollapsedPaneRail
+            label="展开预览"
+            side={panesReversed ? "left" : "right"}
+            onExpand={() => changeCollapsedPane(null, true)}
+          />
           <div className="preview-tools">
-            <Tooltip delay={450} closeDelay={80}>
-              <Button
-                aria-label={panesReversed ? "预览移到右侧" : "预览移到左侧"}
-                variant="ghost"
-                size="sm"
-                isIconOnly
-                className="editor-pane-swap"
-                onPress={togglePanesReversed}
-              >
-                <ArrowLeftRight size={15} />
-              </Button>
-              <Tooltip.Content className="studio-tooltip">
-                {panesReversed ? "预览移到右侧" : "预览移到左侧"}
-              </Tooltip.Content>
-            </Tooltip>
             {resume.plugins.includes("check") && (
               <Button
                 aria-label="规则纠错"

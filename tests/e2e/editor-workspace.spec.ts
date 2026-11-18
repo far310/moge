@@ -221,7 +221,10 @@ test("编辑与预览：分隔条可拖动、键盘调整并记住宽度", async
   await expect(separator).toHaveAttribute("aria-valuenow", String(dragged - 1));
 
   // 左右交换后方向键仍沿物理方向移动，读数与 Home / End 仍以编辑区为准。
-  await page.getByRole("button", { name: "预览移到左侧" }).click();
+  await separator.dblclick();
+  await expect(separator).toHaveAttribute("aria-valuenow", String(101 - dragged));
+  // 刷新恢复双击交换后的布局，键盘可从分隔条换回原位。
+  await page.reload();
   await expect(separator).toHaveAttribute("aria-valuenow", String(101 - dragged));
   await separator.press("ArrowLeft");
   await expect(separator).toHaveAttribute("aria-valuenow", String(102 - dragged));
@@ -229,6 +232,8 @@ test("编辑与预览：分隔条可拖动、键盘调整并记住宽度", async
   await expect(separator).toHaveAttribute("aria-valuenow", "30");
   await separator.press("End");
   await expect(separator).toHaveAttribute("aria-valuenow", "70");
+  await separator.press("Alt+Enter");
+  await expect(separator).toHaveAttribute("aria-valuenow", "30");
 });
 
 test("预览拖到边缘会收进图标栏，展开恢复拖动前的比例", async ({ page }) => {
@@ -278,7 +283,9 @@ test("V2 左侧预览也能折叠和拉开，切到手机布局仍可预览", as
   const body = page.locator(".editor-body");
   const preview = page.locator(".preview-panel");
   const separator = page.getByRole("separator", { name: "调整编辑区和预览区宽度" });
-  await page.getByRole("button", { name: "预览移到左侧" }).click();
+  // 从分隔条交换位置，再验证位于左侧的预览能正常折叠。
+  await separator.dblclick();
+  await expect(body).toHaveClass(/\bis-reversed\b/);
   const region = (await body.boundingBox())!;
   const handle = (await separator.boundingBox())!;
   const y = handle.y + 90;
@@ -304,6 +311,7 @@ test("V2 左侧预览也能折叠和拉开，切到手机布局仍可预览", as
   await page.getByRole("radio", { name: "预览", exact: true }).click();
   await expect(page.getByTestId("resume-paper")).toBeVisible();
   await expect(page.getByRole("button", { name: "展开预览" })).toBeHidden();
+  await expect(separator).toBeHidden();
 });
 
 // 验证新支持的编辑区折叠，展开后复用原来的编辑实例和宽度。
