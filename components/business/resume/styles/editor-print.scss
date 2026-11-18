@@ -1,0 +1,74 @@
+/* 编辑器简历纸张的打印尺寸与分页规则。 */
+@media print {
+  /* 具名纸张尺寸由编辑器按当前简历生成，避免把其他页面固定为 A4。 */
+  /* 路由切换后样式仍可能留在文档中，只在编辑页启用纸张打印布局。 */
+  html:where(:has(.editor-page)),
+  body:where(:has(.editor-page)) {
+    background: white !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+  body:where(:has(.editor-page)) > * {
+    display: none !important;
+  }
+  body:has(.editor-page) > div {
+    display: block !important;
+  }
+  .editor-page {
+    page: resume-editor;
+    display: block !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+  /* 双栏控件只用于屏幕操作，收起状态不影响纸张打印。 */
+  .editor-header,
+  .editor-resize-handle,
+  .editor-pane-rail,
+  .mobile-editor-switch,
+  .content-editor,
+  .preview-tools,
+  .editor-pane-footer,
+  .paper-bottom-note,
+  .fit-message,
+  body:where(:has(.editor-page)) [data-react-aria-top-layer],
+  body:where(:has(.editor-page)) .notice,
+  body:where(:has(.editor-page)) .storage-error {
+    display: none !important;
+  }
+  .editor-body,
+  .settings-hidden .editor-body,
+  .preview-panel,
+  .paper-scroll,
+  .paper-viewport,
+  .paper-scaler {
+    display: block !important;
+    position: static !important;
+    width: auto !important;
+    height: auto !important;
+    overflow: visible !important;
+    padding: 0 !important;
+    transform: none !important;
+    border: 0 !important;
+    margin: 0 !important;
+    background: white !important;
+  }
+  :where(.editor-page) .resume-paper {
+    box-shadow: none !important;
+    width: var(--resume-print-width, 210mm) !important;
+    min-height: var(--resume-print-height, 297mm) !important;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+  :where(.editor-page) .resume-paper li,
+  :where(.editor-page) .resume-paper p,
+  :where(.editor-page) .resume-paper tr {
+    break-inside: avoid;
+  }
+  :where(.editor-page) .resume-paper h2,
+  :where(.editor-page) .resume-paper h3 {
+    break-after: avoid;
+  }
+  :where(.editor-page) .resume-paper .resume-section {
+    break-inside: auto;
+  }
+}

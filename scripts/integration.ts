@@ -1,4 +1,4 @@
-import { decrypt } from "../server/core";
+import { decrypt } from "@/server/security/crypto";
 /** Destructive only to its own randomly named, temporary LOCAL database. No production auth bypass. */
 import { config } from "dotenv";
 config({ path: ".env.local" });
@@ -27,11 +27,11 @@ import {
   eventTotals,
   audit,
 } from "../server/db/schema";
-import { createResume } from "../lib/model";
+import { createResume } from "../features/resume/model/model";
 import { startCollaboration } from "../server/collaboration/server";
-import { materialize } from "../server/services/documents";
-import { seedTemplates } from "../server/services/templates";
-import { seedThemes } from "../server/services/themes";
+import { materialize } from "../server/services/resume/documents";
+import { seedTemplates } from "../server/services/templates/templates";
+import { seedThemes } from "../server/services/templates/themes";
 
 const origin = "http://127.0.0.1:3000";
 const originalURL = new URL(process.env.DATABASE_URL || "");
@@ -994,7 +994,7 @@ async function main() {
     "PASS admin shared draft persistence, section isolation, stale-save conflict, encrypted key preservation, unpublished settings and server list filters",
   );
   const { saveConfigSection, configWorkspace } =
-    await import("../server/config");
+    await import("../server/services/settings/config");
   const concurrentConfig = await Promise.allSettled([
     saveConfigSection(
       "ai",

@@ -14,7 +14,7 @@ import {
   check,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
-import type { Resume } from "../../lib/model";
+import type { Resume } from "@/types/business/resume/model";
 const bytes = customType<{ data: Buffer; driverData: Buffer }>({
   dataType: () => "bytea",
 });
@@ -244,7 +244,7 @@ export const communityTemplates = moge.table("community_templates", {
   id: uuid().defaultRandom().primaryKey(),
   authorId: uuid().references(() => users.id).notNull(),
   sourceDocumentId: uuid().references(() => documents.id),
-  draft: jsonb().$type<import("../../lib/community").CommunityDraft>().notNull(),
+  draft: jsonb().$type<import("@/types/business/templates/community").CommunityDraft>().notNull(),
   draftRevision: integer().default(1).notNull(),
   status: text().$type<"draft" | "pending" | "returned">().default("draft").notNull(),
   submittedRevision: integer(),
@@ -259,7 +259,7 @@ export const communityVersions = moge.table("community_versions", {
   id: uuid().defaultRandom().primaryKey(),
   templateId: uuid().references(() => communityTemplates.id).notNull(),
   revision: integer().notNull(),
-  value: jsonb().$type<import("../../lib/community").CommunityDraft>().notNull(),
+  value: jsonb().$type<import("@/types/business/templates/community").CommunityDraft>().notNull(),
   createdAt: created(),
 }, (t) => [uniqueIndex("community_version_revision").on(t.templateId, t.revision)]);
 export const templateUnlocks = moge.table("template_unlocks", {

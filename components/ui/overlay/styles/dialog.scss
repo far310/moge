@@ -1,0 +1,57 @@
+/* 通用弹窗结构和操作行。 */
+.dialog-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  margin: 24px 0 5px;
+}
+
+.dialog-actions > .muted {
+  margin-right: auto;
+  font-size: 10px;
+}
+
+.moge-dialog {
+  padding: 25px !important;
+  border: 1px solid #e7eaf4;
+  background: #fff !important;
+  color: var(--ink);
+  border-radius: 17px !important;
+}
+
+.moge-dialog h2 {
+  font-size: 21px;
+  letter-spacing: -0.4px;
+}
+
+.moge-dialog [slot="header"] > p {
+  margin-top: 7px;
+}
+
+.delete-name {
+  background: #f7f8fc;
+  padding: 14px;
+  border-radius: 7px;
+  font-size: 13px;
+  color: #76829b;
+}
+
+@media (max-width: 600px) {
+  .moge-dialog {
+    padding: 20px !important;
+  }
+  .moge-dialog h2 {
+    font-size: 18px;
+  }
+  .moge-dialog .muted {
+    font-size: 10px;
+  }
+  .dialog-actions {
+    flex-wrap: wrap;
+  }
+  .dialog-actions > .muted {
+    width: 100%;
+    font-size: 9px;
+  }
+}

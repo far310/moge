@@ -1,0 +1,15 @@
+// 模板结构：书页 · 雅致（theme-serif）
+// 业务域：模板中心、编辑器预览、首页模板展示。
+
+.theme-serif {
+  h1,
+  h2 {
+    font-family: Georgia, "Songti SC", serif;
+  }
+
+  h2 {
+    border-block: 1px solid color-mix(in srgb, var(--resume-color) 20%, white);
+    padding: 0.35em 0;
+    letter-spacing: 2px;
+  }
+}

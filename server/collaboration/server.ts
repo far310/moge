@@ -5,20 +5,18 @@ import { yDocToProsemirrorJSON } from "@tiptap/y-tiptap";
 import { eq, desc } from "drizzle-orm";
 import { db, lock } from "../db";
 import { documents, versions, leases } from "../db/schema";
-import {
-  bytesOf,
-  matchesPlatformOrigin,
-  requireThat,
-} from "../core";
+import { bytesOf } from "@/server/services/resume/byte-size";
+import { matchesPlatformOrigin } from "@/server/http/origin";
+import { requireThat } from "@/server/http/problem";
 import {
   materialize,
   capacity,
   snapshot,
   getUsage,
   checkGrowth,
-} from "../services/documents";
-import { project } from "./content";
-import { documentSchema } from "../../lib/collaboration-schema";
+} from "../services/resume/documents";
+import { project } from "@/features/editor/collaboration/content";
+import { documentSchema } from "@/features/editor/collaboration/collaboration-schema";
 import { checkAccess, readTicket, type Access } from "./access";
 
 export async function startCollaboration(
@@ -122,7 +120,7 @@ export async function startCollaboration(
           documentSchema()
             .nodeFromJSON(yDocToProsemirrorJSON(doc, "default"))
             .check();
-          const { resumeSchema } = await import("../../lib/model");
+          const { resumeSchema } = await import("@/features/resume/model/model");
           resumeSchema.parse(resume);
           const state = Buffer.from(Y.encodeStateAsUpdate(doc));
           requireThat(state.length < 2_000_000, 413, "文档过大");

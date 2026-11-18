@@ -2,7 +2,7 @@
 import { config } from "dotenv";
 import { privateKeyToAccount, generatePrivateKey } from "viem/accounts";
 import { createSiweMessage } from "viem/siwe";
-import { createResume } from "../lib/model";
+import { createResume } from "../features/resume/model/model";
 config({ path: ".env.local", quiet: true });
 const origin = process.env.MOGE_BASE_URL || "http://127.0.0.1:3000";
 if (!["localhost", "127.0.0.1"].includes(new URL(origin).hostname))

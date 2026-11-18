@@ -6,8 +6,8 @@ import {
 } from "./helpers/markdown-source";
 import { test } from "@playwright/test";
 import { Server } from "@hocuspocus/server";
-import { createResume } from "../../lib/model";
-import { fromResume, project } from "../../server/collaboration/content";
+import { createResume } from "@/features/resume/model/model";
+import { fromResume, project } from "@/features/editor/collaboration/content";
 import * as Y from "yjs";
 
 const longMarkdown =

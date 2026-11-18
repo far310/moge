@@ -1,0 +1,11 @@
+/* 本地云稿恢复面板内的纸张预览。保留既有类名以匹配面板结构。 */
+.admin-paper {
+  overflow: auto;
+  max-height: 650px;
+  padding: 24px;
+  background: #eef0f7;
+}
+
+.admin-paper .resume-paper {
+  margin: auto;
+}

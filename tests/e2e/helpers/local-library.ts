@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import type { Library } from "../../../lib/model";
+import type { Library } from "@/types/business/resume/model";
 
 export async function localLibrary(page: Page): Promise<Library> {
   return page.evaluate(async () => {

@@ -1,7 +1,7 @@
 import { expect, sourceValue, selectSource } from "./helpers/markdown-source";
 import { localLibrary } from "./helpers/local-library";
 import { test, type Page } from "@playwright/test";
-import { defaultAppearance } from "../../lib/model";
+import { defaultAppearance } from "@/features/resume/model/model";
 
 const original = "# 林墨\n产品设计师\n\n## 工作经历\n负责产品体验设计。\n";
 const translated =
@@ -211,10 +211,11 @@ test("预览入口有悬停反馈，排版、图标、CSS 与字体设置可用"
     toolbar.getByRole("button", { name: "预览快捷设置", exact: true }),
   ).toBeVisible();
   await toolbar.getByRole("button", { name: "专注写作", exact: true }).click();
-  await expect(page.locator(".preview-panel")).toBeHidden();
+  // 专注入口收起预览后，用同一个图标栏恢复双栏。
+  await expect(page.getByTestId("resume-paper")).toBeHidden();
   await expect(page.getByTestId("markdown-source")).toBeVisible();
-  await page.getByRole("button", { name: "返回双栏", exact: true }).click();
-  await expect(page.locator(".preview-panel")).toBeVisible();
+  await page.getByRole("button", { name: "展开预览", exact: true }).click();
+  await expect(page.getByTestId("resume-paper")).toBeVisible();
   await expect(
     toolbar.getByRole("button", { name: "插入图标", exact: true }),
   ).toHaveCount(0);
@@ -411,6 +412,12 @@ test("手机预览入口可用，专注写作可以返回预览", async ({ page 
     page.getByRole("dialog", { name: "简历设置", exact: true }),
   ).toBeVisible();
   await page.getByRole("button", { name: "关闭简历设置" }).click();
+  // 手机仍使用原有的编辑／预览切换，不显示桌面窄栏。
+  await page.getByRole("button", { name: "专注写作", exact: true }).click();
+  await expect(page.getByRole("radio", { name: "编辑", exact: true })).toBeChecked();
+  await expect(page.getByRole("button", { name: "展开预览", exact: true })).toBeHidden();
+  await page.getByRole("radio", { name: "预览", exact: true }).click();
+  await expect(page.getByTestId("resume-paper")).toBeVisible();
   await page.getByRole("radio", { name: "编辑", exact: true }).click();
   await page.getByRole("button", { name: "插入图标", exact: true }).click();
   await page

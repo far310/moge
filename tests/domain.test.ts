@@ -5,11 +5,11 @@ import {
   emptyLibrary,
   parseLibrary,
   restoreSnapshot,
-} from "../lib/model";
-import { checkMarkdown, fixIssues } from "../lib/checker";
-import { splitLayout, scopeCss } from "../lib/markdown";
-import { templates } from "../lib/templates";
-import { getPaperSize, paperSizes } from "../lib/paper";
+} from "../features/resume/model/model";
+import { checkMarkdown, fixIssues } from "../features/resume/markdown/checker";
+import { splitLayout, scopeCss } from "../features/resume/markdown/markdown";
+import { templates } from "../features/templates/config/templates";
+import { getPaperSize, paperSizes } from "../features/resume/rendering/paper";
 describe("简历备份与恢复", () => {
   it("恢复时先保护当前状态，并保留稳定的简历身份", () => {
     const resume = createResume("投递版", "# 第一版");
@@ -178,7 +178,7 @@ describe("纸张设置与导出分页", () => {
   it.each(paperSizes)(
     "$label 的单页不会因毫米到像素的取整多出空白页",
     async ({ id }) => {
-      const { paginate } = await import("../lib/pagination");
+      const { paginate } = await import("../features/resume/rendering/pagination");
       const paper = getPaperSize(id);
       expect(
         paginate(
@@ -190,11 +190,11 @@ describe("纸张设置与导出分页", () => {
     },
   );
   it("整数像素的单页不会多出空白页", async () => {
-    const { paginate } = await import("../lib/pagination");
+    const { paginate } = await import("../features/resume/rendering/pagination");
     expect(paginate(1123, (794 * 297) / 210, [])).toHaveLength(1);
   });
   it("长文按行边界切分并完整覆盖内容", async () => {
-    const { paginate } = await import("../lib/pagination");
+    const { paginate } = await import("../features/resume/rendering/pagination");
     const pages = paginate(2500, 1123, [
       [1060, 1090],
       [2100, 2140],

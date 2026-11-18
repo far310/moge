@@ -2,9 +2,10 @@ import { SignJWT, jwtVerify } from "jose";
 import { and, eq, gt } from "drizzle-orm";
 import { db, lock, type TX } from "../db";
 import { documents, leases, sessions, users } from "../db/schema";
-import { documentAccess, notify } from "../services/documents";
-import { cookie, type User } from "../auth";
-import { hash, requireThat } from "../core";
+import { documentAccess, notify } from "../services/resume/documents";
+import { cookie, type User } from "../auth/session";
+import { hash } from "@/server/security/crypto";
+import { requireThat } from "@/server/http/problem";
 export function collaborationURL() {
   return (
     process.env.COLLAB_PUBLIC_URL || process.env.NEXT_PUBLIC_COLLAB_URL || ""

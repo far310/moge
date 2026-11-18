@@ -1,0 +1,19 @@
+/* 首页外壳和按钮的基础外观；品牌主题在其后加载。 */
+$product-ease: cubic-bezier(0.22, 1, 0.36, 1);
+
+.mg-site {
+  background: #fafaf7;
+  overflow: clip;
+
+  .primary-btn {
+    box-shadow: 0 2px 3px #1c294c0c;
+    font-weight: 550;
+    min-height: 42px;
+    font-size: 13px;
+    transition: background 160ms ease, transform 160ms $product-ease, box-shadow 160ms ease;
+
+    &:active {
+      transform: scale(0.98);
+    }
+  }
+}

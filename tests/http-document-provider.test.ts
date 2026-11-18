@@ -1,11 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import { fromBase64, toBase64 } from "lib0/buffer";
-import {
-  HttpDocumentProvider,
-  type DocumentSyncRequest,
-  type DocumentSyncReply,
-} from "../lib/http-document-provider";
+import { HttpDocumentProvider } from "../features/editor/collaboration/http-document-provider";
+import type { DocumentSyncRequest, DocumentSyncReply } from "../types/business/editor/sync";
 
 const sessions: HttpDocumentProvider[] = [];
 afterEach(async () => {

@@ -1,0 +1,25 @@
+/* 公共路由过渡遮罩；与首页入场共享遮罩几何。 */
+.b-splash, .b-route-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  background: #f3f6ff;
+  color: #0f172a;
+  display: grid;
+  place-content: center;
+  overflow: hidden;
+}
+
+.b-route-mask {
+
+  background: linear-gradient(135deg, #e7edff, #eeebff);
+  gap: 20px;
+  justify-items: center;
+  pointer-events: all;
+
+  > span {
+  font-size: 12px;
+  letter-spacing: 2px;
+  color: #56648b;
+  }
+}

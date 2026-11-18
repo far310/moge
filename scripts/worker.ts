@@ -3,8 +3,8 @@ config({ path: ".env.local" });
 import { eq, and, lt, isNotNull } from "drizzle-orm";
 import { db, closeDatabase } from "../server/db";
 import { orders, users, events, nonces, sessions } from "../server/db/schema";
-import { cleanupDeletedAssets } from "../server/services/storage";
-import { verifyOrder } from "../server/services/payments";
+import { cleanupDeletedAssets } from "../server/services/assets/storage";
+import { verifyOrder } from "../server/services/account/payments";
 async function tick() {
   const pending = await db()
     .select({ order: orders, user: users })

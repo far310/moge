@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { configSchema } from "../../lib/platform-config";
+import { configSchema } from "@/features/admin/settings/schema";
 
 test.setTimeout(180000);
 const address = "0x1234567890123456789012345678901234567890";

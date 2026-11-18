@@ -1,0 +1,27 @@
+/* 可视化编辑图标选择器。 */
+.icon-library .button {
+  height: auto;
+  padding: 14px 5px;
+  display: flex;
+  flex-direction: column;
+}
+
+.icon-library-categories .button[aria-pressed="true"] {
+  background: #eef1ff;
+  color: #4f5fd0;
+}
+
+.modal__dialog.icon-picker-dialog {
+  width: min(780px, calc(100vw - 32px));
+  max-width: min(780px, calc(100vw - 32px));
+}
+
+.icon-picker-dialog .mg-search {
+  width: 100%;
+}
+
+.icon-library .button {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}

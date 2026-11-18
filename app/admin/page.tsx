@@ -1,4 +1,4 @@
-import { AdminOverview } from "@/components/admin/overview";
+import { AdminOverview } from "@/components/business/admin/overview";
 export const metadata = {
   title: "平台概览",
   robots: { index: false, follow: false },

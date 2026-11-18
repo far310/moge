@@ -5,9 +5,9 @@ import {
   LayoutBlock,
   MarkdownUnderline,
   RawHtml,
-} from "../lib/tiptap-extensions";
-import { ResumeIconNode as EditorIconNode } from "../components/resume-icon-node";
-import { ResumeIconNode as SharedIconNode } from "../lib/resume-icon-node";
+} from "../features/editor/content/tiptap-extensions";
+import { ResumeIconNode as EditorIconNode } from "../components/business/resume/resume-icon-node";
+import { ResumeIconNode as SharedIconNode } from "../features/editor/content/resume-icon-node";
 
 describe.each([
   ["编辑器", EditorIconNode],

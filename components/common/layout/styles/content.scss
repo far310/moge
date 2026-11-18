@@ -1,0 +1,49 @@
+/* 通用空态、状态文本和内容标记。 */
+.muted {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.danger-text {
+  color: #d84f67 !important;
+}
+
+.eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--blue);
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 1.5px;
+}
+
+.eyebrow > span {
+  width: 6px;
+  height: 6px;
+  background: #6573f4;
+  border-radius: 50%;
+}
+
+.avatar {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: #e9edff;
+  display: grid;
+  place-items: center;
+  font: 600 13px Georgia;
+  color: #7181ca;
+}
+
+.empty-state {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  min-height: 160px;
+  flex-direction: column;
+  color: #9ba4b8;
+  font-size: 12px;
+  padding: 30px;
+}

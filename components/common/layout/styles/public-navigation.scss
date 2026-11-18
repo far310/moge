@@ -1,0 +1,264 @@
+/* 公共站点导航和页脚的产品外观。 */
+.mg-header.site-header {
+  height: 88px;
+  max-width: 1360px;
+  padding: 0 48px;
+  gap: 36px;
+  border-bottom: 1px solid #e7e8e1;
+}
+
+.mg-header .brand > span, .mg-footer .brand > span {
+  font-size: 22px;
+  letter-spacing: 2px;
+}
+
+.mg-header {
+
+  nav {
+  gap: 30px;
+  color: #64706e;
+  }
+
+  nav a {
+  font-size: 13px;
+  }
+
+  nav .active {
+  color: #202731;
+  }
+
+  nav .active:after {
+  display: none;
+  }
+}
+
+.mg-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.mg-header .header-cta {
+  background: #252d36;
+  color: white;
+  border: 0;
+  padding: 11px 16px;
+  border-radius: 8px;
+}
+
+.mg-mobile-menu, .mg-workspace-menu {
+  display: none !important;
+}
+
+.mg-secondary svg, .mg-plan-button svg, .mg-header .header-cta svg {
+  transition: transform 200ms var(--mg-ease);
+}
+
+.mg-footer {
+
+  &.site-footer {
+  max-width: 1360px;
+  padding: 36px 48px;
+  display: flex;
+  gap: 30px;
+  border: 0;
+  }
+
+  > div:first-child p {
+  font-size: 10px;
+  color: #6f786c;
+  margin-top: 12px;
+  }
+
+  nav {
+  display: flex;
+  gap: 25px;
+  margin-left: auto;
+  font-size: 11px;
+  color: #6e786c;
+  }
+
+  nav a {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  }
+}
+
+.mg-footer-meta {
+
+  margin-left: 40px;
+  font-size: 10px;
+  color: #707869;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+
+  small {
+  font-size: 9px;
+  }
+}
+
+.mg-mobile-dialog, .mg-workspace-mobile {
+  background: #fafbf9;
+  border-radius: 16px;
+  padding: 16px;
+}
+
+.mg-mobile-dialog nav, .mg-workspace-mobile nav {
+  display: grid;
+  gap: 6px;
+  padding: 10px 0;
+}
+
+.mg-mobile-dialog nav a, .mg-workspace-mobile nav a {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border-radius: 7px;
+  padding: 14px;
+  font-size: 14px;
+}
+
+.mg-mobile-dialog nav a svg:last-child, .mg-workspace-mobile nav a svg:last-child:not(:first-child) {
+  margin-left: auto;
+}
+
+@media (hover: hover) and (pointer: fine) {
+
+  .mg-secondary:hover svg, .mg-plan-button:hover svg, .mg-header .header-cta:hover svg {
+    transform: translate(3px, -2px);
+  }
+}
+
+@media (max-width: 900px) {
+
+  .mg-header {
+
+    &.site-header {
+    padding-inline: 30px;
+    }
+
+    nav {
+    gap: 18px;
+    }
+
+    nav a {
+    font-size: 11px;
+    }
+  }
+
+  .mg-footer.site-footer {
+    padding-inline: 30px;
+    flex-wrap: wrap;
+  }
+
+  .mg-footer-meta {
+    margin-left: 0;
+  }
+}
+
+@media (max-width: 640px) {
+
+  .mg-header {
+
+    &.site-header {
+    height: 73px;
+    padding-inline: 22px;
+    }
+
+    nav {
+    display: none;
+    }
+
+    .brand > span {
+    display: block;
+    font-size: 20px;
+    }
+
+    .brand small {
+    display: none;
+    }
+
+    .brand img {
+    width: 30px;
+    height: 26px;
+    }
+
+    .header-cta {
+    font-size: 11px;
+    padding: 9px 12px;
+    gap: 9px;
+    }
+  }
+
+  .mg-mobile-menu {
+    display: inline-flex !important;
+    width: 30px;
+    min-width: 30px;
+  }
+
+  .mg-header-actions {
+    gap: 8px;
+  }
+
+  .mg-footer {
+
+    &.site-footer {
+    margin: 0;
+    padding: 28px 22px;
+    gap: 24px;
+    align-items: flex-start;
+    }
+
+    nav {
+    flex-direction: column;
+    gap: 12px;
+    margin-left: auto;
+    font-size: 10px;
+    }
+  }
+
+  .mg-footer-meta {
+    width: 100%;
+    flex-direction: row;
+    justify-content: space-between;
+    border-top: 1px solid #e4e8df;
+    padding-top: 17px;
+    font-size: 9px;
+  }
+
+  .mg-footer {
+
+    > div:first-child p {
+    font-size: 9px;
+    }
+
+    .brand > span {
+    font-size: 20px;
+    }
+
+    .brand small {
+    display: none;
+    }
+  }
+}
+
+@media (max-width: 640px) {
+
+  .mg-header .header-cta, .mg-hero-actions .mg-secondary, .mg-promises, .mg-capabilities > span, .mg-plan ul, .mg-pricing .mg-section-heading > p, .mg-final p, .mg-footer nav, .mg-footer-meta, .mg-footer > div:first-child p, .mg-workspace-context > span, .mg-workspace-status .local-badge, .mg-workspace .page-heading p, .mg-start-copy p, .mg-start-step p, .mg-return-panel > a, .mg-workspace .backup-toolbar, .mg-workspace .backup-toolbar .button, .mg-workspace .resume-card-info p, .mg-workspace .new-resume-card small, .mg-library-cloud p, .mg-library-cloud > a, .mg-workspace .dashboard-bottom, .mg-workspace .filter-row > span, .mg-workspace .filter-row .button, .mg-workspace .template-info p, .mg-workspace .template-total, .mg-cloud-service-note, .mg-create-option-copy small, .editor-page .editor-title > span {
+    font-size: 12px;
+  }
+
+  .mg-mobile-menu, .mg-workspace-menu, .mg-workspace .resume-card-info .button {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+  }
+
+  .mg-header .header-cta, .mg-workspace .page-heading > .button, .mg-start-copy > div .primary-btn, .mg-search .search-field__group, .mg-workspace .backup-toolbar .button, .mg-workspace .filter-row .button {
+    min-height: 44px;
+    height: auto;
+  }
+}

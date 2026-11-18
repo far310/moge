@@ -1,0 +1,15 @@
+// 模板结构：蓝调 · 线条（theme-line）
+// 业务域：模板中心、编辑器预览、首页模板展示。
+
+.theme-line {
+  h2 {
+    border-bottom: 0;
+    border-left: 3px solid var(--resume-color);
+    padding: 0.1em 0 0.1em 0.7em;
+    background: linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--resume-color) 6%, white),
+      white
+    );
+  }
+}

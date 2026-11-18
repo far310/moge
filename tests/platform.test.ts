@@ -1,10 +1,12 @@
 import { expect, it } from "vitest";
 import { encodeEventTopics, encodeAbiParameters, erc20Abi } from "viem";
-import { matchingTransfer } from "../server/services/payments";
-import { configSchema, masked, publicConfig } from "../server/config";
-import { encrypt, decrypt, shanghaiDay } from "../server/core";
-import { createResume } from "../lib/model";
-import { fromResume, project, decode } from "../server/collaboration/content";
+import { matchingTransfer } from "../server/services/account/payments";
+import { configSchema } from "@/features/admin/settings/schema";
+import { masked, publicConfig } from "../server/services/settings/config";
+import { encrypt, decrypt } from "@/server/security/crypto";
+import { shanghaiDay } from "@/utils/shanghai-day";
+import { createResume } from "../features/resume/model/model";
+import { fromResume, project, decode } from "@/features/editor/collaboration/content";
 import * as Y from "yjs";
 it("Yjs 持久化保留正文与独立排版字段", () => {
   const r = createResume(undefined, "# 张三\n\n## 经历\n- **成果**\n");

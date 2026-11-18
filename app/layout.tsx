@@ -1,11 +1,7 @@
 import type { Metadata } from "next";
-import { Providers } from "@/components/providers";
-import "./globals.css";
-import "./product-design.css";
-import "./brand-home.css";
-import "lenis/dist/lenis.css";
-import "./brand-motion.css";
-import "./studio.css";
+import { Providers } from "@/app/providers";
+import "@/styles/core/globals.css";
+import "@/components/common/navigation/styles/navigation.scss";
 export const metadata: Metadata = {
   title: {
     default: "墨格 MOGE · 把经历，写成一张能投的纸。",

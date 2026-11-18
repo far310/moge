@@ -1,0 +1,585 @@
+/* 编辑器写作区、源码视图、分栏和专注模式。 */
+.editor-page {
+
+  --studio-border: var(--border);
+  background: var(--background);
+
+  .editor-header {
+  min-height: 56px;
+  height: 56px;
+  padding-inline: 12px 16px;
+  background: #fff;
+  border-color: var(--studio-border);
+  gap: 12px;
+  }
+
+  .editor-header-actions {
+  gap: 8px;
+  }
+
+  .editor-header-actions .button {
+  min-height: 34px;
+  height: 34px;
+  padding: 6px 10px;
+  }
+
+  .editor-title input {
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  border-radius: 6px;
+  }
+
+  .editor-title input:hover {
+  background: #f5f6f9;
+  }
+
+  .editor-title > span {
+  font-size: 10px;
+  color: #768278;
+  }
+
+  .editor-header-tools {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 10px;
+  margin-left: auto;
+  }
+
+  .editor-header-tools .button {
+  height: 34px;
+  min-height: 34px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  font-size: 11px;
+  color: #8f99ae;
+
+    > svg {
+      color: inherit;
+    }
+  }
+
+  .editor-header-tools a {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: #8f99ae;
+  white-space: nowrap;
+  }
+
+  .editor-header-actions {
+  margin-left: 0;
+  flex-shrink: 0;
+  }
+}
+
+@media screen and (max-width: 1100px) {
+
+  .editor-page .editor-header-tools .editor-help-link {
+    display: none;
+  }
+}
+
+@media screen and (max-width: 850px) {
+
+  .editor-page {
+
+    .editor-title {
+    min-width: 0;
+    }
+
+    .editor-title input {
+    min-width: 0;
+    }
+
+    .editor-header-tools {
+    gap: 2px;
+    }
+  }
+
+  .editor-page .editor-header-tools .button > span, .editor-page .editor-header-tools .button > svg:last-child:not(:first-child) {
+    display: none;
+  }
+}
+
+.editor-page {
+
+  .editor-workspace-note {
+  font-size: 11px;
+  color: #929aa9;
+  margin-right: 8px;
+  }
+
+  .editor-body {
+  grid-template-columns: minmax(300px, 1fr) minmax(350px, 1.15fr) 280px;
+  }
+
+  &.settings-hidden .editor-body {
+    --editor-left-track: calc(var(--editor-split, 50%) - 0.5px);
+    --editor-right-track: calc(100% - var(--editor-split, 50%) - 0.5px);
+    grid-template-columns:
+      minmax(0, var(--editor-left-track))
+      1px
+      minmax(0, var(--editor-right-track));
+    grid-template-areas: "editor resize preview";
+  }
+
+  &.settings-hidden .editor-body.is-reversed {
+  grid-template-areas: "preview resize editor";
+  }
+
+  .content-editor {
+  grid-area: editor;
+  }
+
+  .preview-panel {
+  grid-area: preview;
+  }
+
+  .editor-resize-handle {
+  grid-area: resize;
+  }
+
+  .content-editor {
+  border-right: 0;
+  }
+
+  .editor-pane-swap {
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  min-height: 28px;
+  color: #778294;
+  border-radius: 6px;
+  }
+
+  .editor-pane-swap:hover {
+  color: #34445e;
+  background: #edf0f4;
+  }
+
+  .editor-resize-handle {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  justify-self: center;
+  width: 24px;
+  min-width: 24px;
+  cursor: col-resize;
+  touch-action: none;
+  outline: none;
+  }
+
+  .editor-resize-handle::before {
+  width: 1px;
+  background: var(--studio-border);
+  content: "";
+  transition: background-color 120ms ease;
+  }
+}
+
+.editor-page .editor-resize-handle:focus-visible::before,
+.editor-page .editor-body[data-resize-phase="dragging"] .editor-resize-handle::before {
+  background: #7384d4;
+}
+
+.editor-page .editor-resize-handle::after {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 3px;
+  height: 32px;
+  border-radius: 999px;
+  background: transparent;
+  content: "";
+  opacity: 0;
+  transform: translate(-50%, -50%);
+  transition:
+    opacity 140ms ease,
+    background-color 140ms ease;
+}
+
+.editor-page .editor-resize-handle:focus-visible::after,
+.editor-page .editor-body[data-resize-phase="dragging"] .editor-resize-handle::after {
+  background: #7384d4;
+  opacity: 1;
+}
+
+/* 悬停反馈仅用于支持悬停的精确指针，捕获指针后整段手势保持高亮。 */
+@media (hover: hover) and (pointer: fine) {
+  .editor-page .editor-resize-handle:hover::before {
+    background: #7384d4;
+  }
+
+  .editor-page .editor-resize-handle:hover::after {
+    background: #7384d4;
+    opacity: 1;
+  }
+}
+
+/* 拖动跨出分栏时保持光标，避免正文被选中。 */
+body:has(.editor-page .editor-body[data-resize-phase="dragging"]) {
+  cursor: col-resize;
+  user-select: none;
+}
+
+/* 左右任一侧都可收起，重新拖动时从实际轨道宽度接手。 */
+@media screen and (min-width: 851px) {
+  .editor-page.settings-hidden .editor-body[data-collapsed-side="left"]:not([data-resize-phase="dragging"]) {
+    --editor-left-track: var(--editor-rail-width);
+    --editor-right-track: calc(100% - var(--editor-rail-width) - 1px);
+  }
+
+  .editor-page.settings-hidden .editor-body[data-collapsed-side="right"]:not([data-resize-phase="dragging"]) {
+    --editor-left-track: calc(100% - var(--editor-rail-width) - 1px);
+    --editor-right-track: var(--editor-rail-width);
+  }
+}
+
+/* 松手、专注写作和展开入口共用同一段布局过渡。 */
+@media screen and (min-width: 851px) and (prefers-reduced-motion: no-preference) {
+  .editor-page.settings-hidden .editor-body[data-resize-phase="settling"] {
+    transition: grid-template-columns 240ms cubic-bezier(0.32, 0.72, 0, 1);
+  }
+}
+
+/* 图标栏不进入打印和手机布局，也不挤动仍然挂载的编辑内容。 */
+.editor-page .editor-pane-rail {
+  display: none;
+}
+
+/* 按实际轨道宽度切换内容与展开入口，收起时不卸载编辑器或纸张。 */
+@media screen and (min-width: 851px) {
+  .editor-page :is(.content-editor, .preview-panel) {
+    position: relative;
+    container-name: editor-pane;
+    container-type: inline-size;
+  }
+
+  @container editor-pane (max-width: 140px) {
+    .editor-page :is(.content-editor, .preview-panel) > :not(.editor-pane-rail) {
+      visibility: hidden;
+    }
+
+    .editor-page [data-collapsed] > .editor-pane-rail {
+      display: grid;
+      position: absolute;
+      inset-block-start: 0;
+      inset-inline: 0;
+      height: var(--editor-rail-width);
+      place-items: center;
+    }
+  }
+}
+
+.editor-page {
+
+  .editor-resize-handle:focus-visible {
+  outline: 2px solid #7384d455;
+  outline-offset: -2px;
+  }
+
+  .editor-pane-heading {
+  min-height: 56px;
+  height: 56px;
+  background: #fff;
+  border-color: var(--studio-border);
+  padding: 0 18px;
+  }
+
+  .pane-label {
+  color: #929aa9;
+  font-size: 11px;
+  }
+
+  .preview-panel {
+  background: #eef0f4;
+  /* 手机的预览工具也按预览栏宽度切换密度。 */
+  container-type: inline-size;
+  }
+
+  .preview-tools {
+  background: #f9fafb;
+  min-height: 36px;
+  height: 36px;
+  padding: 2px 12px;
+  gap: 6px;
+  flex-shrink: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  }/*  组件： .preview-tools > * */
+  .preview-tools > * {
+  flex-shrink: 0;
+  }
+}
+
+.editor-page {
+
+  .paper-scroll {
+  padding: 30px 32px;
+  }
+
+  .paper-viewport {
+  box-shadow:
+    0 4px 24px #1722380b,
+    0 1px 3px #1722380a;
+  }
+
+  .paper-bottom-note {
+  font-size: 11px;
+  color: #9aa1af;
+  margin-top: 24px;
+  }
+
+  .editor-pane-footer {
+  min-height: 32px;
+  flex-shrink: 0;
+  background: #fafbfc;
+  font-size: 10px;
+  }
+
+  .preview-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  white-space: nowrap;
+  }
+
+  .preview-status .studio-tool-button {
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  padding: 0;
+  color: #7b879a;
+  }
+
+  .source-toolbar {
+  background: #fff;
+  border-color: #eef0f4;
+  }
+
+  .source-scroll textarea {
+  padding-top: 22px;
+  padding-right: 24px;
+  }
+}
+
+.markdown-source {
+
+  > .cm-editor {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  color: #54627e;
+  background: #fff;
+  font-size: 13px;
+  }
+
+  > .cm-editor.cm-focused {
+  outline: none;
+  }
+
+  .cm-scroller {
+  overflow: auto;
+  font-family: "SFMono-Regular", Consolas, "PingFang SC", monospace;
+  line-height: 24px;
+  }
+
+  .cm-content {
+  padding: 22px 0;
+  caret-color: #5368ad;
+  }
+
+  .cm-line {
+  padding: 0 24px 0 8px;
+  }
+
+  .cm-gutters {
+  background: #fff;
+  color: #b4bac5;
+  border: 0;
+  font-size: 10px;
+  }
+
+  .cm-lineNumbers .cm-gutterElement {
+  min-width: 36px;
+  padding: 0 8px;
+  }
+}
+
+.markdown-source .cm-selectionBackground, .markdown-source .cm-focused .cm-selectionBackground {
+  background: #e6ebf9;
+}
+
+@media (max-width: 640px) {
+
+  .markdown-source {
+
+    > .cm-editor {
+    font-size: 12px;
+    }
+
+    .cm-line {
+    padding-right: 16px;
+    }
+  }
+}
+
+.editor-page .line-numbers {
+  padding-top: 22px;
+  color: #b4bac5;
+  background: #fff;
+}
+
+.studio-settings {
+
+  background: #fff;
+
+  .settings-tabs {
+  padding: 10px;
+  background: #fff;
+  }
+
+  .settings-section-title h3 {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  }
+
+  .settings-section-title p {
+  font-size: 11px;
+  line-height: 1.7;
+  margin-top: 7px;
+  color: #929aaa;
+  }
+
+  .theme-option.button {
+  border-radius: 10px;
+  gap: 8px;
+  padding: 12px 9px;
+  transition:
+    border-color 150ms,
+    background 150ms;
+  }
+
+  .theme-description {
+  font-size: 9px;
+  line-height: 1.6;
+  color: #8a94a5;
+  }
+
+  .theme-option.button.active {
+  box-shadow: 0 0 0 1px #4f6ee5;
+  background: #f8faff;
+  }
+
+  .settings-bottom {
+  font-size: 10px;
+  background: #fafbfc;
+  }
+}
+
+@media screen and (max-width: 1100px) {
+  .editor-workspace-note {
+    display: none !important;
+  }
+
+  .editor-page .preview-tools {
+    gap: 6px;
+    padding-inline: 10px;
+  }
+}
+
+@media screen and (max-width: 850px) {
+
+  .editor-page .editor-body, .editor-page.settings-hidden .editor-body {
+    display: flex;
+  }
+
+  .editor-page {
+
+    .editor-resize-handle {
+    display: none;
+    }
+
+    .editor-pane-swap {
+    display: none;
+    }
+  }
+
+  .editor-page .content-editor, .editor-page .preview-panel {
+    flex: 1;
+  }
+
+  .editor-page .mobile-edit .preview-panel, .editor-page .mobile-preview .content-editor {
+    display: none;
+  }
+
+  .editor-page {
+
+    .editor-header {
+    padding-inline: 10px;
+    gap: 8px;
+    min-height: 56px;
+    height: 56px;
+    }
+
+    .editor-title input {
+    font-size: 13px;
+    }
+
+    .editor-subbar-right {
+    display: none;
+    }
+
+    .editor-pane-heading {
+    padding-inline: 12px;
+    }
+
+    .editor-left-tools {
+    flex-wrap: wrap;
+    }
+
+    .paper-scroll {
+    padding: 22px 16px;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+  .studio-settings .theme-option.button {
+    transition: none;
+  }
+}
+
+.editor-page {
+
+  .page-size-label {
+  font-size: 11px;
+  color: #7b879a;
+  }
+
+  .editor-pane-heading > b {
+  font-size: 12px;
+  color: #53647d;
+  }
+
+  .editor-left-tools > a {
+  font-size: 11px;
+  color: #738198;
+  }
+
+  .editor-header-actions .button {
+  color: #677a96;
+  }
+
+  .editor-header-actions .primary-btn {
+  color: #fff;
+  }
+}

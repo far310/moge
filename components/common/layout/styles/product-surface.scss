@@ -1,0 +1,70 @@
+/* 共享表面的局部变量、按钮状态与跳至正文。 */
+.mg-skip-link {
+  position: fixed;
+  left: 18px;
+  top: 12px;
+  z-index: 2000;
+  transform: translateY(-160%);
+  padding: 10px 16px;
+  background: #fff;
+  color: #374d96;
+  border: 1px solid #8298de;
+  border-radius: 8px;
+  font-size: 13px;
+
+  &:focus {
+    transform: translateY(0);
+  }
+}
+
+.mg-site, .mg-workspace, .editor-page, .moge-dialog {
+  --ink: var(--foreground);
+  --line: var(--border);
+  --blue: var(--accent);
+  --brand-gradient: linear-gradient(110deg, var(--accent), var(--accent-hover));
+  --border-width-field: 1px;
+  --shadow-field: none;
+  --mg-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  color: var(--ink);
+  -webkit-font-smoothing: antialiased;
+}
+
+.mg-workspace .primary-btn, .editor-page .primary-btn, .moge-dialog .primary-btn {
+  box-shadow: 0 2px 3px #1c294c0c;
+  font-weight: 550;
+  min-height: 42px;
+  font-size: 13px;
+  transition:
+    background 160ms ease,
+    transform 160ms var(--mg-ease),
+    box-shadow 160ms ease;
+}
+
+.mg-workspace .primary-btn:active, .moge-dialog .primary-btn:active {
+  transform: scale(0.98);
+}
+
+@media (hover: hover) and (pointer: fine) {
+
+  .mg-site .primary-btn:hover, .mg-workspace .primary-btn:hover, .moge-dialog .primary-btn:hover {
+    background: var(--accent-hover) !important;
+    transform: translateY(-1px);
+    box-shadow: 0 4px 10px #4260b31a;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mg-site *, .mg-workspace *, .moge-dialog * {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@media (hover: none) {
+
+  .mg-site .primary-btn:hover:not(:active), .mg-workspace .primary-btn:hover:not(:active), .moge-dialog .primary-btn:hover:not(:active), .mg-workspace .template-card:hover {
+    transform: none;
+    filter: none;
+  }
+}

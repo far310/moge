@@ -1,0 +1,9 @@
+/* 平台不可用信息的横幅。 */
+.platform-unavailable {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #63708c;
+  padding: 10px 0;
+  font-size: 13px;
+}

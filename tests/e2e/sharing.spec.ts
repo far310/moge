@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { createResume } from "../../lib/model";
+import { createResume } from "@/features/resume/model/model";
 
 async function setup(page: Page, loggedIn = true, available = true) {
   const resume = createResume(

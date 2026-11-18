@@ -1,0 +1,11 @@
+/* 指南和移动导航共用路由作用域，弹层挂在 body 下也能继承原有外观。 */
+@use "sass:meta";
+
+:where(body:has(.help-page)) {
+  @include meta.load-css("../../../ui/actions/styles/buttons");
+  @include meta.load-css("../../../common/layout/styles/content");
+  @include meta.load-css("../../../common/layout/styles/site-shell");
+  @include meta.load-css("./help-base");
+  @include meta.load-css("../../../common/layout/styles/product-surface");
+  @include meta.load-css("../../../common/layout/styles/public-navigation");
+}

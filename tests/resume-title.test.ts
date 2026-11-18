@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
-import { resumeTitle } from "../lib/resume-title";
-import { createResume } from "../lib/model";
+import { resumeTitle } from "../features/resume/model/resume-title";
+import { createResume } from "../features/resume/model/model";
 it("创建名称可留空，手动名称优先，忽略代码与元数据标题", () => {
   expect(createResume("", "# **张三** · 前端工程师").title).toBe(
     "张三 · 前端工程师",

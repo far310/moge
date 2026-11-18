@@ -1,0 +1,25 @@
+/* 首页入口：通用外观以当前路由为界，纸张规则可用于导出。 */
+@use "sass:meta";
+
+:where(body:has(template[data-moge-style="home"])) {
+  @include meta.load-css("../../../common/layout/styles/shared");
+}
+
+@include meta.load-css("../../resume/styles/paper/index");
+
+:where(body:has(template[data-moge-style="home"])) {
+  @include meta.load-css("../../../common/layout/styles/product-surface");
+  @include meta.load-css("../../../common/layout/styles/public-navigation");
+}
+
+@include meta.load-css("./surface");
+
+:where(body:has(template[data-moge-style="home"])) {
+  @include meta.load-css("../../../ui/controls/styles/studio");
+}
+
+@include meta.load-css("../../resume/styles/icons");
+
+@include meta.load-css("./brand-home");
+
+@include meta.load-css("./experience");

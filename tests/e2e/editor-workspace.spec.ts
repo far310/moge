@@ -1,6 +1,6 @@
 import { expect, sourceSnapshot } from "./helpers/markdown-source";
 import { test } from "@playwright/test";
-import { createResume } from "../../lib/model";
+import { createResume } from "@/features/resume/model/model";
 
 async function expectModeAtToolbarEnd(
   page: import("@playwright/test").Page,
@@ -28,7 +28,11 @@ async function expectModeAtToolbarEnd(
   expect(Math.abs(placement.center)).toBeLessThanOrEqual(1);
 }
 
-async function openEditor(page: import("@playwright/test").Page) {
+/** 载入独立的本地简历，覆盖两代编辑器的真实路由。 */
+async function openEditor(
+  page: import("@playwright/test").Page,
+  route: "editor" | "editor-v2" = "editor",
+) {
   // Exercise the editor independently of the cloud account/create flow.
   const resume = createResume(
     "产品设计师 · 2026",
@@ -45,7 +49,7 @@ async function openEditor(page: import("@playwright/test").Page) {
       }),
     );
   }, resume);
-  await page.goto("/editor/" + resume.id);
+  await page.goto(`/${route}/${resume.id}`);
   await expect(page.getByTestId("markdown-source")).toBeVisible({
     timeout: 20000,
   });
@@ -215,7 +219,173 @@ test("编辑与预览：分隔条可拖动、键盘调整并记住宽度", async
   await separator.focus();
   await page.keyboard.press("ArrowLeft");
   await expect(separator).toHaveAttribute("aria-valuenow", String(dragged - 1));
+
+  // 左右交换后方向键仍沿物理方向移动，读数与 Home / End 仍以编辑区为准。
+  await page.getByRole("button", { name: "预览移到左侧" }).click();
+  await expect(separator).toHaveAttribute("aria-valuenow", String(101 - dragged));
+  await separator.press("ArrowLeft");
+  await expect(separator).toHaveAttribute("aria-valuenow", String(102 - dragged));
+  await separator.press("Home");
+  await expect(separator).toHaveAttribute("aria-valuenow", "30");
+  await separator.press("End");
+  await expect(separator).toHaveAttribute("aria-valuenow", "70");
 });
+
+test("预览拖到边缘会收进图标栏，展开恢复拖动前的比例", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await openEditor(page);
+  const body = page.locator(".editor-body");
+  const editor = page.locator(".content-editor");
+  const preview = page.locator(".preview-panel");
+  const separator = page.getByRole("separator", { name: "调整编辑区和预览区宽度" });
+  const expand = page.getByRole("button", { name: "展开预览" });
+  await separator.press("Shift+ArrowRight");
+  const original = (await editor.boundingBox())!.width;
+  const region = (await body.boundingBox())!;
+  const handle = (await separator.boundingBox())!;
+  const y = handle.y + 90;
+  await page.mouse.move(handle.x + handle.width / 2, y);
+  await page.mouse.down();
+  await page.mouse.move(region.x + region.width - 180, y, { steps: 8 });
+  // 验证拖过原有下限时预览仍继续变窄，松手后才吸附。
+  await expect.poll(async () => Math.round((await preview.boundingBox())!.width), {
+    timeout: 3000,
+  }).toBe(180);
+  // 记录实际发生的轨道动画，确保折叠不是一次跳变。
+  await body.evaluate((element) => {
+    element.addEventListener("transitionrun", (event) => {
+      if (event instanceof TransitionEvent && event.target === element &&
+          event.propertyName === "grid-template-columns") {
+        element.dataset.testRailTransition = "running";
+      }
+    });
+  });
+  await page.mouse.up();
+  await expect(expand).toBeVisible();
+  await expect(body).toHaveAttribute("data-test-rail-transition", "running");
+  await expect.poll(async () => Math.round((await preview.boundingBox())!.width)).toBe(48);
+  await expect(page.getByTestId("resume-paper")).toBeHidden();
+  await expand.click();
+  await expect(separator).toBeFocused();
+  await expect.poll(async () => Math.round((await editor.boundingBox())!.width))
+    .toBe(Math.round(original));
+  await expect(page.getByTestId("resume-paper")).toBeVisible();
+});
+
+test("V2 左侧预览也能折叠和拉开，切到手机布局仍可预览", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await openEditor(page, "editor-v2");
+  const body = page.locator(".editor-body");
+  const preview = page.locator(".preview-panel");
+  const separator = page.getByRole("separator", { name: "调整编辑区和预览区宽度" });
+  await page.getByRole("button", { name: "预览移到左侧" }).click();
+  const region = (await body.boundingBox())!;
+  const handle = (await separator.boundingBox())!;
+  const y = handle.y + 90;
+  await page.mouse.move(handle.x + handle.width / 2, y);
+  await page.mouse.down();
+  await page.mouse.move(region.x + 160, y);
+  await page.mouse.up();
+  await expect(separator).toHaveAttribute("aria-valuetext", "预览已收起，按 Enter 展开");
+  await expect(body).toHaveCSS("transition-property", "none");
+  await expect.poll(async () => Math.round((await preview.boundingBox())!.width)).toBe(48);
+
+  // 用同一根分隔条从图标栏拉开预览，松手后恢复可读的双栏。
+  await page.mouse.move(region.x + 48, y);
+  await page.mouse.down();
+  await page.mouse.move(region.x + 500, y);
+  await page.mouse.up();
+  await expect.poll(async () => Math.round((await preview.boundingBox())!.width)).toBe(500);
+  await expect(page.getByTestId("resume-paper")).toBeVisible();
+
+  await separator.press("Enter");
+  await expect(page.getByRole("button", { name: "展开预览" })).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("radio", { name: "预览", exact: true }).click();
+  await expect(page.getByTestId("resume-paper")).toBeVisible();
+  await expect(page.getByRole("button", { name: "展开预览" })).toBeHidden();
+});
+
+// 验证新支持的编辑区折叠，展开后复用原来的编辑实例和宽度。
+test("拖向左侧可收起编辑区并保留正文", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await openEditor(page);
+  const separator = page.getByRole("separator", { name: "调整编辑区和预览区宽度" });
+  const editor = page.locator(".content-editor");
+  const source = page.getByTestId("markdown-source");
+  const original = (await editor.boundingBox())!.width;
+  const region = (await page.locator(".editor-body").boundingBox())!;
+  const handle = (await separator.boundingBox())!;
+  const y = handle.y + 90;
+  await page.mouse.move(handle.x + handle.width / 2, y);
+  await page.mouse.down();
+  await page.mouse.move(region.x + 170, y);
+  await expect.poll(async () => Math.round((await editor.boundingBox())!.width)).toBe(170);
+  await page.mouse.up();
+
+  const expand = page.getByRole("button", { name: "展开编辑区" });
+  await expect(expand).toBeVisible();
+  await expect(separator).toHaveAttribute("aria-valuetext", "编辑区已收起，按 Enter 展开");
+  await expect.poll(async () => Math.round((await editor.boundingBox())!.width)).toBe(48);
+  await expect(source).toBeHidden();
+  await expect(page.getByTestId("resume-paper")).toBeVisible();
+  await expand.click();
+  await expect(separator).toBeFocused();
+  await expect.poll(async () => (await editor.boundingBox())!.width).toBe(original);
+  await expect(source).toHaveMarkdown(/负责产品体验设计/);
+});
+
+// 验证实际分栏在拖动时跟手，只有松手才吸附，并遵守减少动态效果设置。
+for (const reducedMotion of ["no-preference", "reduce"] as const) {
+  test(`编辑分栏跟随指针并吸附到中线（${reducedMotion}）`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion });
+    await openEditor(page);
+    const body = page.locator(".editor-body");
+    const separator = page.getByRole("separator", { name: "调整编辑区和预览区宽度" });
+    const bounds = (await body.boundingBox())!;
+    const center = bounds.x + bounds.width / 2;
+    const y = bounds.y + 30;
+    await page.mouse.move(center, y);
+    await page.mouse.down();
+    await page.mouse.move(center + 80, y);
+    await page.mouse.move(center + 12, y);
+    await expect.poll(async () => {
+      const handle = (await separator.boundingBox())!;
+      return Math.round(handle.x + handle.width / 2 - center);
+    }).toBe(12);
+    await expect(body).not.toHaveCSS("transition-property", "grid-template-columns");
+
+    // 记录浏览器是否真的插值，避免只验证 CSS 声明而漏掉立即跳转。
+    await body.evaluate((element) => {
+      element.addEventListener("transitionrun", (event) => {
+        if (
+          event instanceof TransitionEvent &&
+          event.target === element &&
+          event.propertyName === "grid-template-columns"
+        ) {
+          element.dataset.testSplitTransition = "running";
+        }
+      });
+    });
+    await page.mouse.up();
+    await expect(separator).toHaveAttribute("aria-valuenow", "50");
+    if (reducedMotion === "reduce") {
+      await expect(body).toHaveCSS("transition-property", "none");
+    } else {
+      await expect(body).toHaveCSS("transition-property", "grid-template-columns");
+    }
+    await expect.poll(async () => {
+      const handle = (await separator.boundingBox())!;
+      return Math.round(handle.x + handle.width / 2 - center);
+    }).toBe(0);
+    if (reducedMotion === "reduce") {
+      expect(await body.getAttribute("data-test-split-transition")).toBeNull();
+    } else {
+      await expect(body).toHaveAttribute("data-test-split-transition", "running");
+    }
+    expect(await page.evaluate(() => localStorage.getItem("moge-editor-split"))).toBe("50");
+  });
+}
 
 test("编辑工作室：章节定位、专注写作、缩放与模板切换", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -250,10 +420,14 @@ test("编辑工作室：章节定位、专注写作、缩放与模板切换", as
   await expect(source).toHaveMarkdown(/设计简历编辑器/);
   await expectModeAtToolbarEnd(page, ".source-toolbar");
   await page.getByRole("button", { name: "专注写作", exact: true }).click();
-  await expect(page.locator(".preview-panel")).toBeHidden();
+  // 专注写作与拖动收起共用预览图标栏和分隔条。
+  const separator = page.getByRole("separator", { name: "调整编辑区和预览区宽度" });
+  await expect(separator).toBeFocused();
+  await expect(separator).toHaveAttribute("aria-valuetext", "预览已收起，按 Enter 展开");
+  await expect(page.getByTestId("resume-paper")).toBeHidden();
   await expect(source).toBeVisible();
-  await page.getByRole("button", { name: "返回双栏", exact: true }).click();
-  await expect(page.locator(".preview-panel")).toBeVisible();
+  await page.getByRole("button", { name: "展开预览", exact: true }).click();
+  await expect(page.getByTestId("resume-paper")).toBeVisible();
   const before = await page.locator(".zoom-label").innerText();
   await page.getByRole("button", { name: "放大预览", exact: true }).click();
   await expect(page.locator(".zoom-label")).not.toHaveText(before);

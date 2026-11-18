@@ -1,0 +1,244 @@
+/* 可视化编辑器、表格操作和图标选择弹窗；由简历编辑器与后台内容编辑器共用。 */
+.rich-scroll {
+  flex: 1;
+  overflow: auto;
+  min-height: 0;
+  scrollbar-width: thin;
+}
+.rich-toolbar {
+  padding: 10px 13px;
+  display: flex;
+  gap: 3px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--line);
+  background: #fbfcff;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+.rich-toolbar button {
+  height: 27px;
+  width: 27px;
+  display: grid;
+  place-items: center;
+  border-radius: 4px;
+  color: #8d99b0;
+}
+.rich-toolbar button:hover,
+.rich-toolbar .active {
+  background: #e9edff;
+  color: #6373de;
+}
+.rich-content {
+  padding: 23px 28px;
+  min-height: 550px;
+  outline: none !important;
+  font-size: 12px;
+  color: #66748f;
+  line-height: 1.9;
+}
+.rich-content h1 {
+  font-size: 26px;
+  font-weight: 650;
+  margin: 5px 0 15px;
+  color: #394b6b;
+}
+.rich-content h2 {
+  font-size: 16px;
+  font-weight: 600;
+  margin: 20px 0 10px;
+  color: #536789;
+}
+.rich-content h3 {
+  font-size: 13px;
+  font-weight: 600;
+  margin: 15px 0 7px;
+}
+.rich-content p {
+  margin: 8px 0;
+}
+.rich-content ul,
+.rich-content ol {
+  list-style: revert;
+  padding-left: 22px;
+}
+.rich-content code {
+  background: #eef1f8;
+  font-size: 11px;
+  padding: 2px 5px;
+  border-radius: 3px;
+}
+.rich-content pre {
+  background: #f2f4f9;
+  white-space: pre-wrap;
+  padding: 10px;
+  border-radius: 5px;
+}
+.rich-content blockquote {
+  border-left: 3px solid #a9b5dd;
+  padding-left: 12px;
+}
+.rich-content table {
+  border-collapse: collapse;
+  width: 100%;
+  table-layout: fixed;
+}
+.rich-content td,
+.rich-content th {
+  border: 1px solid #dfe4ef;
+  padding: 5px 8px;
+  min-width: 25px;
+  position: relative;
+}
+.rich-content th {
+  background: #f3f5fb;
+}
+.rich-content .selectedCell {
+  background: #eaf0ff;
+}
+.rich-content .column-resize-handle {
+  position: absolute;
+  right: -2px;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  background: #8e9eea;
+}
+.rich-content .layout-block {
+  border: 1px dashed #dfe5f3;
+  border-radius: 5px;
+  padding: 8px 11px;
+  margin: 8px 0;
+  position: relative;
+}
+.rich-content .layout-block:before {
+  content: "左侧布局";
+  font-size: 8px;
+  color: #b5bed3;
+  display: block;
+}
+.rich-content .layout-block-right {
+  text-align: right;
+}
+.rich-content .layout-block-right:before {
+  content: "右侧布局";
+}
+.rich-content img {
+  max-height: 300px;
+}
+.rich-content .raw-html-block {
+  font-size: 10px;
+  border: 1px solid #e7e2d6;
+  background: #fcfaf4;
+  color: #9b906d;
+}
+.table-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 25px;
+  font-size: 10px;
+  color: #7284c2;
+  border-top: 1px solid var(--line);
+  background: #fafbff;
+}
+.icon-library {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+  max-height: min(46dvh, 420px);
+  margin-top: 8px;
+  overflow-y: auto;
+  padding: 2px 2px 6px;
+  scrollbar-width: thin;
+}
+.icon-library-categories {
+  display: flex;
+  gap: 6px;
+  margin-top: 14px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.icon-library-categories .button {
+  flex: 0 0 auto;
+  min-height: 34px;
+  padding-inline: 11px;
+  border-radius: 6px;
+  font-size: 11px;
+  gap: 7px;
+}
+.icon-library-categories .button > span {
+  color: #929bb0;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.icon-library-summary {
+  margin-top: 17px;
+  color: #737f94;
+  font-size: 11px;
+}
+.icon-library button {
+  min-width: 0;
+  min-height: 78px;
+  border: 1px solid #e7eaf0;
+  border-radius: 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 10px 6px;
+  gap: 8px;
+  color: #53617a;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease;
+}
+.icon-library button:hover {
+  border-color: #aeb8fa;
+  background: #f5f6ff;
+  color: #4f5fd0;
+}
+.icon-library button:focus-visible {
+  outline: 2px solid #6575e8;
+  outline-offset: 2px;
+}
+.icon-library button svg {
+  flex: 0 0 auto;
+  color: #5364d5;
+}
+.icon-library small {
+  font-size: 11px;
+  line-height: 1.3;
+  color: #53617a;
+}
+.icon-library-empty {
+  grid-column: 1 / -1;
+  display: grid;
+  min-height: 160px;
+  place-items: center;
+  color: #7d8799;
+  font-size: 13px;
+}
+@media (max-width: 640px) {
+  .modal__dialog.icon-picker-dialog {
+    width: calc(100vw - 20px);
+    max-width: calc(100vw - 20px);
+    padding: 18px !important;
+  }
+  .icon-library {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    max-height: min(44dvh, 360px);
+  }
+  .icon-library button {
+    min-height: 76px;
+  }
+}
+@media (max-width: 600px) {
+  .rich-content {
+    padding: 18px 23px;
+  }
+  .rich-toolbar {
+    padding: 7px 10px;
+  }
+}

@@ -1,0 +1,90 @@
+/* 业务域：工作台账号入口；组件：WalletControl；用途：头像旁的账号按钮、积分、加载与占位状态。 */
+.account {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  flex-wrap: nowrap;
+}
+
+.trigger:global(.button) {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+  min-height: 44px;
+  padding: 5px 10px 5px 6px;
+  border: 1px solid #e8ebf0;
+  border-radius: 11px;
+  background: #fff;
+  color: #344054;
+  box-shadow: 0 1px 2px #17223803;
+  font-family: inherit;
+  white-space: nowrap;
+  transition:
+    background-color 150ms,
+    border-color 150ms;
+
+  &:hover,
+  &[data-hovered="true"],
+  &[aria-expanded="true"] {
+    background: #f7f8fb;
+    border-color: #dce1eb;
+  }
+}
+
+.credits {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+  min-width: 40px;
+  margin-left: 4px;
+  padding-left: 14px;
+  border-left: 1px solid #e8ebf0;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+
+  strong {
+    font-size: 12px;
+    font-weight: 600;
+    color: #5265b1;
+  }
+
+  > span {
+    font-size: 10px;
+    font-weight: 400;
+    color: #8a93a3;
+  }
+}
+
+.chevron {
+  margin-left: 1px;
+  color: #9aa3b2;
+}
+
+@media (max-width: 600px) {
+  .trigger:global(.button) {
+    gap: 8px;
+    height: 42px;
+    min-height: 42px;
+    padding-right: 8px;
+  }
+
+  .credits {
+    min-width: 32px;
+    margin-left: 0;
+    padding-left: 9px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .trigger:global(.button) {
+    transition: none;
+  }
+}
+
+/* 菜单挂在页面根节点，单独保留账号菜单的字号和层级。 */
+.popover {
+  z-index: 100;
+  font-size: 13px;
+}

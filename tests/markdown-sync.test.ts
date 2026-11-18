@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { EditorState } from "@tiptap/pm/state";
-import { documentSchema, markdownManager } from "../lib/collaboration-schema";
+import { documentSchema, markdownManager } from "../features/editor/collaboration/collaboration-schema";
 import {
   markdownTransaction,
   normalizeMarkdownDocument,
-} from "../lib/markdown-sync";
+} from "../features/editor/content/markdown-sync";
 
 const schema = documentSchema();
 const manager = markdownManager();

@@ -1,8 +1,8 @@
-import { CommunityAdmin } from "@/components/admin/community";
+import { CommunityAdmin } from "@/components/business/admin/community";
 import { notFound } from "next/navigation";
-import { AdminList } from "@/components/admin/lists";
-import { ConfigEditor, Releases } from "@/components/admin/configuration";
-import { ContentEditor } from "@/components/admin/content-editor";
+import { AdminList } from "@/components/business/admin/lists";
+import { ConfigEditor, Releases } from "@/components/business/admin/configuration";
+import { ContentEditor } from "@/components/business/admin/content-editor";
 export const metadata = {
   title: "平台管理",
   robots: { index: false, follow: false },

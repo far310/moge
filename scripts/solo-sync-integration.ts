@@ -17,12 +17,12 @@ import {
   users,
   versions,
 } from "../server/db/schema";
-import { hash } from "../server/core";
-import { createCloud, materialize } from "../server/services/documents";
-import { hasEditSharing } from "../server/services/document-sync";
-import { setShare } from "../server/services/sharing";
-import { createResume } from "../lib/model";
-import { configSchema } from "../lib/platform-config";
+import { hash } from "@/server/security/crypto";
+import { createCloud, materialize } from "../server/services/resume/documents";
+import { hasEditSharing } from "../server/services/resume/document-sync";
+import { setShare } from "../server/services/sharing/sharing";
+import { createResume } from "../features/resume/model/model";
+import { configSchema } from "../features/admin/settings/schema";
 
 config({ path: ".env.local", quiet: true });
 const originalURL = new URL(process.env.DATABASE_URL || "");
@@ -228,6 +228,17 @@ async function main() {
         published: true,
       })
       .returning();
+    const adminWallet = "0x9999999999999999999999999999999999999999";
+    process.env.ADMIN_WALLET = adminWallet;
+    const [admin] = await db()
+      .insert(users)
+      .values({ wallet: adminWallet })
+      .returning();
+    const adminRow = await createCloud(
+      admin,
+      createResume("管理员无限空间", "# 管理员\n\n" + "容量测试".repeat(5000)),
+    );
+    assert(adminRow.id);
     firstText(doc).insert(0, "容量测试".repeat(100));
     const full = await request(
       path + "/sync",
@@ -242,7 +253,7 @@ async function main() {
     assert.equal(afterRejected.revision, merged.revision);
     assert.equal(afterRejected.resume.title, "设备乙改名");
     console.log(
-      "PASS session, owner, origin, schema, exclusive lease and quota checks; rejected writes roll back",
+      "PASS session, owner, origin, schema, exclusive lease, quota checks and admin unlimited storage",
     );
 
     await setShare(owner, row.id, "preview", true, false, true);
@@ -275,7 +286,7 @@ async function main() {
     const soloAgain = await request(path);
     assert.equal(soloAgain.collaborative, false);
     assert(soloAgain.state);
-    assert.equal((await db().select().from(documents)).length, 1);
+    assert.equal((await db().select().from(documents)).length, 2);
     console.log(
       "PASS preview sharing stays solo; edit sharing changes transport and rejects stale epochs",
     );

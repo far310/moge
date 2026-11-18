@@ -1,0 +1,12 @@
+/* 编辑器未授权时显示的访问提示。 */
+.public-shell {
+  max-width: 1140px;
+  margin: auto;
+  padding: 32px;
+}
+.public-shell > .brand {
+  margin-bottom: 40px;
+}
+@media (max-width: 650px) {
+  .public-shell { padding: 16px; }
+}

@@ -1,8 +1,8 @@
 import { test, expect } from "@playwright/test";
 import { Server } from "@hocuspocus/server";
 import type { Socket } from "node:net";
-import { createResume } from "../../lib/model";
-import { fromResume } from "../../server/collaboration/content";
+import { createResume } from "@/features/resume/model/model";
+import { fromResume } from "@/features/editor/collaboration/content";
 
 test("协作令牌轮换保留编辑器、光标和抽屉，断线重连使用最新令牌", async ({
   page,

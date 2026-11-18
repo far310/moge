@@ -1,0 +1,28 @@
+/* 钱包连接、登录动作和账户状态。 */
+.wallet-controls {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+
+.wallet-login-button.button {
+  background: var(--button-bg);
+  color: var(--button-fg);
+  min-height: 44px;
+  padding: 10px 18px;
+  gap: 8px;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  box-shadow: 0 3px 10px color-mix(in oklab, var(--accent) 20%, transparent);
+}
+
+.wallet-login-button.button:hover {
+  background: var(--button-bg-hover);
+}
+
+.wallet-login-button.button[data-pressed="true"] {
+  background: var(--button-bg-pressed);
+}

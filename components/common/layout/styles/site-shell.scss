@@ -1,0 +1,184 @@
+/* 公共站点页头、页脚和品牌标识的基础布局。 */
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.brand img {
+  width: 37px;
+  height: 29px;
+  object-fit: contain;
+}
+
+.brand > span {
+  font-size: 23px;
+  line-height: 1.1;
+  font-weight: 800;
+  letter-spacing: 2px;
+}
+
+.brand small {
+  display: block;
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 4px;
+  margin-top: 5px;
+  margin-left: 1px;
+}
+
+.site-header {
+  height: 82px;
+  max-width: 1240px;
+  padding: 0 36px;
+  margin: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.site-header nav {
+  display: flex;
+  gap: 39px;
+  align-items: center;
+  font-size: 13px;
+  color: #65718a;
+}
+
+.site-header nav a {
+  padding: 29px 0;
+  position: relative;
+}
+
+.site-header nav .active {
+  color: var(--blue);
+  font-weight: 600;
+}
+
+.site-header nav .active:after {
+  content: "";
+  position: absolute;
+  bottom: 18px;
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--blue);
+}
+
+.header-cta {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  border: 1px solid #dce1ef;
+  border-radius: 9px;
+  padding: 9px 15px;
+  background: #ffffffb0;
+  font-size: 12px;
+}
+
+.site-footer {
+  max-width: 1240px;
+  margin: 50px auto 0;
+  padding: 27px 36px;
+  display: flex;
+  align-items: center;
+  gap: 27px;
+  border-top: 1px solid var(--line);
+}
+
+.site-footer .brand img {
+  width: 28px;
+  height: 23px;
+}
+
+.site-footer .brand > span {
+  font-size: 16px;
+}
+
+.site-footer .brand small {
+  font-size: 6px;
+  letter-spacing: 3px;
+}
+
+.site-footer > span {
+  font-size: 10px;
+  color: #8c96ab;
+}
+
+.site-footer > small {
+  font-size: 9px;
+  margin-left: auto;
+  color: #a0a8ba;
+}
+
+@media (max-width: 850px) {
+  .site-header {
+    padding-inline: 24px;
+    height: 72px;
+  }
+  .site-header nav {
+    gap: 25px;
+    font-size: 12px;
+  }
+  .site-footer {
+    padding-inline: 28px;
+    flex-wrap: wrap;
+    gap: 20px;
+  }
+  .site-footer > small {
+    margin-left: 0;
+    width: 100%;
+  }
+}
+
+@media (max-width: 600px) {
+  .site-header {
+    height: 67px;
+    padding-inline: 19px;
+  }
+  .brand img {
+    width: 31px;
+    height: 25px;
+  }
+  .brand > span {
+    font-size: 20px;
+  }
+  .brand small {
+    font-size: 6px;
+    letter-spacing: 3px;
+  }
+  .site-header nav {
+    gap: 18px;
+    font-size: 10px;
+  }
+  .site-header nav a {
+    padding-block: 22px;
+  }
+  .site-header nav .active:after {
+    bottom: 12px;
+  }
+  .site-header nav a:last-child {
+    display: none;
+  }
+  .header-cta {
+    padding: 7px 10px;
+    font-size: 9px;
+    gap: 5px;
+  }
+  .header-cta svg {
+    width: 13px;
+  }
+  .site-footer {
+    margin-top: 35px;
+    padding: 23px;
+    gap: 15px;
+  }
+  .site-footer > span {
+    font-size: 8px;
+  }
+  .site-footer > small {
+    font-size: 8px;
+  }
+}

@@ -1,0 +1,137 @@
+/* 业务页面结构及其响应式规则。 */
+@media screen {
+
+  .editor-page {
+
+    background: #f5f7fa;
+
+    .editor-header {
+    height: 70px;
+    background: #fff;
+    border-color: #e4e9ef;
+    }
+
+    .editor-title input {
+    font-size: 14px;
+    font-weight: 550;
+    color: #50617a;
+    }
+
+    .editor-title > span {
+    font-size: 10px;
+    color: #6a7686;
+    }
+
+    .editor-subbar {
+    height: 45px;
+    background: #fbfcfd;
+    }
+
+    .preview-panel {
+    background: #edf1f4;
+    }
+
+    .preview-panel .editor-pane-heading {
+    background: #f7f9fb;
+    }
+
+    .editor-pane-heading {
+    height: 52px;
+    }
+
+    .editor-settings {
+    background: #fff;
+    border-color: #e3e8ee;
+    }
+
+    .settings-tabs {
+    background: #fff;
+    }
+
+    .settings-tabs button {
+    font-size: 12px;
+    color: #68778a;
+    }
+
+    .settings-tabs button.active {
+    color: #4d6ce3;
+    }
+
+    .settings-section-title h3 {
+    font-size: 15px;
+    font-weight: 550;
+    color: #61748f;
+    }
+
+    .settings-section-title p {
+    font-size: 11px;
+    color: #6a7685;
+    }
+
+    .theme-option {
+    border-radius: 8px;
+    }
+
+    .theme-option.active {
+    border-color: #8fa7ea;
+    background: #f6f8ff;
+    box-shadow: 0 0 0 1px #b9c9f230;
+    }
+
+    .theme-option > span {
+    font-size: 10px;
+    }
+
+    .settings-tip {
+    background: #f4f6f1;
+    color: #6e7965;
+    border-radius: 8px;
+    }
+
+    .settings-tip p {
+    font-size: 10px;
+    }
+
+    .paper-bottom-note {
+    color: #687785;
+    font-size: 10px;
+    }
+  }
+}
+
+@keyframes mg-paper-in {
+  from {
+    opacity: 0.6;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (max-width: 640px) {
+
+  .editor-page {
+
+    .editor-header {
+    height: 62px;
+    }
+
+    .editor-title input {
+    font-size: 12px;
+    }
+
+    .editor-title > span {
+    font-size: 8px;
+    }
+
+    .editor-pane-heading {
+    height: 49px;
+    }
+
+    .editor-subbar {
+    height: 39px;
+    }
+  }
+}

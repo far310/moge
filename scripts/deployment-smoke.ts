@@ -12,7 +12,7 @@ import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { createSiweMessage } from "viem/siwe";
 import { HocuspocusProvider } from "@hocuspocus/provider";
 import * as Y from "yjs";
-import { createResume } from "../lib/model";
+import { createResume } from "../features/resume/model/model";
 
 const original = new URL(process.env.DATABASE_URL || "");
 assert(

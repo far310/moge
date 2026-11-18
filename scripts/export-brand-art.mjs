@@ -8,7 +8,7 @@ let html = fs.readFileSync(
 );
 const runtime = fs.readFileSync("node_modules/p5/lib/p5.min.js", "utf8");
 const algorithm = ts
-  .transpileModule(fs.readFileSync("lib/brand/ink-field.ts", "utf8"), {
+  .transpileModule(fs.readFileSync("features/home/ink/ink-field.ts", "utf8"), {
     compilerOptions: {
       target: ts.ScriptTarget.ES2020,
       module: ts.ModuleKind.ESNext,

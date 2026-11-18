@@ -1,0 +1,6 @@
+/* 全站基础入口：仅保留 Tailwind、HeroUI、共享主题变量、元素重置与减少动态效果设置。 */
+@import "tailwindcss";
+@import "@heroui/styles";
+@import "./tokens.css";
+@import "./reset.css";
+@import "./accessibility.css";

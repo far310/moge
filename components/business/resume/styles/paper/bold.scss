@@ -1,0 +1,12 @@
+// 模板结构：墨迹 · 深色（theme-bold）
+// 业务域：模板中心、编辑器预览、首页模板展示。
+
+.theme-bold {
+  h2 {
+    color: white;
+    background: var(--resume-color);
+    padding: 0.35em 0.7em;
+    border: 0;
+    border-radius: 2px;
+  }
+}

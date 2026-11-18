@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { IDBFactory, IDBObjectStore } from "fake-indexeddb";
-import { createResume, emptyLibrary, type Library } from "../lib/model";
+import { createResume, emptyLibrary } from "@/features/resume/model/model";
+import type { Library } from "@/types/business/resume/model";
 
 let data: Map<string, string>;
 let events: EventTarget;
@@ -58,7 +59,7 @@ describe("IndexedDB 简历库与迁移", () => {
       },
     };
     data.set("moge.library.v1", JSON.stringify(library));
-    const store = await import("../lib/store");
+    const store = await import("../features/resume/library/store");
     await store.initialize();
     expect(store.editorStore.state.library).toEqual(library);
     // Cloud cutover preserves the legacy browser record as a read-only backup.
@@ -68,7 +69,7 @@ describe("IndexedDB 简历库与迁移", () => {
     expect(disk.photos[0].source).toBe(photo);
     expect(JSON.stringify(disk.record)).not.toContain("data:image/");
     expect(disk.record.library.history[resume.id]).toHaveLength(30);
-    const db = await import("../lib/local-library-db");
+    const db = await import("../features/resume/library/local-library-db");
     expect((await db.readLocalLibrary())!.library).toEqual(library);
   });
 
@@ -81,7 +82,7 @@ describe("IndexedDB 简历库与迁移", () => {
       .mockImplementation(() => {
         throw new DOMException("full", "QuotaExceededError");
       });
-    const store = await import("../lib/store");
+    const store = await import("../features/resume/library/store");
     await store.initialize();
     expect(data.get("moge.library.v1")).toBe(raw);
     expect(store.editorStore.state.saveState).toBe("error");
@@ -95,7 +96,7 @@ describe("IndexedDB 简历库与迁移", () => {
     failure.mockRestore();
     expect(await store.retrySave()).toBe(true);
     await expect(
-      (await import("../lib/local-library-db"))
+      (await import("../features/resume/library/local-library-db"))
         .readLocalLibrary()
         .then((value) => value!.library.resumes[0].markdown),
     ).resolves.toBe("# 仍在内存的新稿");
@@ -110,7 +111,7 @@ describe("IndexedDB 简历库与迁移", () => {
         throw Error("blocked");
       },
     });
-    const store = await import("../lib/store");
+    const store = await import("../features/resume/library/store");
     await store.initialize();
     const photo = "data:image/png;base64," + "a".repeat(6 * 1024 * 1024);
     const resume = createResume("大照片", "# 正文", { photo });
@@ -123,19 +124,19 @@ describe("IndexedDB 简历库与迁移", () => {
     expect(disk.photos).toHaveLength(1);
     expect(JSON.stringify(disk.record).length).toBeLessThan(5000);
     const restored = (await (
-      await import("../lib/local-library-db")
+      await import("../features/resume/library/local-library-db")
     ).readLocalLibrary())!;
     expect(restored.library.resumes[0].appearance.photo).toBe(photo);
     expect(restored.library.history[resume.id]).toHaveLength(2);
   });
 
   it("并发标签页保存不会覆盖另一页的正文或新简历", async () => {
-    const first = await import("../lib/store");
+    const first = await import("../features/resume/library/store");
     await first.initialize();
     const resume = createResume("第一页", "# 初稿");
     await first.insertResume(resume);
     vi.resetModules();
-    const second = await import("../lib/store");
+    const second = await import("../features/resume/library/store");
     await second.initialize();
     const another = createResume("第二页", "# 新简历");
     await Promise.all([
@@ -149,7 +150,7 @@ describe("IndexedDB 简历库与迁移", () => {
     ).toBe("# 另一页的新稿");
     await first.updateResume(resume.id, { title: "新标题" });
     const disk = (await (
-      await import("../lib/local-library-db")
+      await import("../features/resume/library/local-library-db")
     ).readLocalLibrary())!;
     expect(disk.library.resumes.find((r) => r.id === resume.id)!.markdown).toBe(
       "# 另一页的新稿",
@@ -157,7 +158,7 @@ describe("IndexedDB 简历库与迁移", () => {
   });
 
   it("快速连续编辑按顺序写入，失败后重试不丢失之前的改动", async () => {
-    const store = await import("../lib/store");
+    const store = await import("../features/resume/library/store");
     await store.initialize();
     const resume = createResume("快速输入", "# 初稿");
     await store.insertResume(resume);
@@ -183,7 +184,7 @@ describe("IndexedDB 简历库与迁移", () => {
   });
 
   it("历史保留引用的旧照片，删除简历后仅回收完全不再使用的照片", async () => {
-    const store = await import("../lib/store");
+    const store = await import("../features/resume/library/store");
     await store.initialize();
     const photo = "data:image/png;base64,AAAA";
     const resume = createResume("历史照片", "# 正文", { photo });
@@ -204,7 +205,7 @@ describe("IndexedDB 简历库与迁移", () => {
   });
 
   it("导出内容保留完整照片，重新导入相同 ID 会创建独立副本", async () => {
-    const store = await import("../lib/store");
+    const store = await import("../features/resume/library/store");
     await store.initialize();
     const resume = createResume("备份", "# 正文", {
       photo: "data:image/png;base64,AAAA",
@@ -229,7 +230,7 @@ describe("IndexedDB 简历库与迁移", () => {
       resumes: [createResume("原文", "# 原文")],
     });
     data.set("moge.library.v1", raw);
-    const store = await import("../lib/store");
+    const store = await import("../features/resume/library/store");
     await store.initialize();
     expect(store.editorStore.state.ready).toBe(true);
     expect(
@@ -243,7 +244,7 @@ describe("IndexedDB 简历库与迁移", () => {
 
   it("无法解析的旧数据保留原始备份，不被空库覆盖", async () => {
     data.set("moge.library.v1", "broken-json");
-    const store = await import("../lib/store");
+    const store = await import("../features/resume/library/store");
     await store.initialize();
     expect(data.get("moge.library.v1")).toBe("broken-json");
     expect(store.editorStore.state.recoveryRaw).toBe("broken-json");
@@ -251,7 +252,7 @@ describe("IndexedDB 简历库与迁移", () => {
   });
 
   it("事务中断时正文与照片一起回滚，不出现半份数据", async () => {
-    const store = await import("../lib/store");
+    const store = await import("../features/resume/library/store");
     await store.initialize();
     const resume = createResume("原稿", "# 原稿", {
       photo: "data:image/png;base64,AAAA",
@@ -290,7 +291,7 @@ describe("IndexedDB 简历库与迁移", () => {
   });
 
   it("IDB 已有新版内容时保留不同的旧标签页数据，不擅自清除", async () => {
-    const store = await import("../lib/store");
+    const store = await import("../features/resume/library/store");
     await store.initialize();
     const resume = createResume("新版", "# IndexedDB 中的新稿");
     await store.insertResume(resume);
@@ -300,7 +301,7 @@ describe("IndexedDB 简历库与迁移", () => {
     });
     data.set("moge.library.v1", legacy);
     vi.resetModules();
-    const another = await import("../lib/store");
+    const another = await import("../features/resume/library/store");
     await another.initialize();
     expect(another.editorStore.state.library.resumes[0].markdown).toBe(
       resume.markdown,

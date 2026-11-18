@@ -3,8 +3,8 @@ import { config } from "dotenv";
 config({ path: ".env.local" });
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { db, closeDatabase } from "../server/db";
-import { seedTemplates } from "../server/services/templates";
-import { seedThemes } from "../server/services/themes";
+import { seedTemplates } from "../server/services/templates/templates";
+import { seedThemes } from "../server/services/templates/themes";
 
 async function main() {
   try {

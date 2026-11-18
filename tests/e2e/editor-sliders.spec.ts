@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { defaultAppearance } from "../../lib/model";
+import { defaultAppearance } from "@/features/resume/model/model";
 
 test.setTimeout(120000);
 test.use({ reducedMotion: "reduce" });

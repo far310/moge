@@ -1,0 +1,281 @@
+/* 折纸加载图形、关键帧及减少动效状态。 */
+.b-paper-loader {
+
+  --paper-cycle: 1.6s;
+  position: relative;
+  width: 206px;
+  height: 230px;
+  perspective: 800px;
+  isolation: isolate;
+
+  &.is-compact {
+  --paper-cycle: 1.4s;
+  width: 164px;
+  height: 184px;
+  }
+}
+
+.b-paper-loader-stack {
+  position: absolute;
+  inset: 16px 27px 22px;
+  transform: rotate(-7deg);
+  transform-style: preserve-3d;
+  animation: b-paper-lift var(--paper-cycle) cubic-bezier(0.22, 1, 0.36, 1)
+    infinite;
+}
+
+.b-paper-loader-leaf, .b-paper-loader-sheet {
+  position: absolute;
+  inset: 0;
+  border: 1px solid #dce4fb;
+  border-radius: 5px 25px 5px 5px;
+  transform-origin: 20% 90%;
+}
+
+.b-paper-loader-leaf {
+
+  &.is-back {
+  background: #cbd5ff;
+  animation: b-paper-back var(--paper-cycle) cubic-bezier(0.22, 1, 0.36, 1)
+    infinite;
+  }
+
+  &.is-middle {
+  background: #e4e9ff;
+  animation: b-paper-middle var(--paper-cycle) cubic-bezier(0.22, 1, 0.36, 1)
+    infinite;
+  }
+}
+
+.b-paper-loader-sheet {
+  background: linear-gradient(135deg, #fff 60%, #f7f9ff);
+  box-shadow: 0 18px 45px #4f6ee518;
+  padding: 22% 17% 15%;
+  animation: b-paper-open var(--paper-cycle) cubic-bezier(0.22, 1, 0.36, 1)
+    infinite;
+}
+
+.b-paper-loader-corner {
+  position: absolute;
+  top: -1px;
+  right: -1px;
+  width: 25px;
+  height: 25px;
+  border-radius: 0 0 0 5px;
+  background: linear-gradient(45deg, #cbd6ff, #ecf0ff 50%, #f3f6ff 51%);
+  transform-origin: bottom left;
+  animation: b-paper-corner var(--paper-cycle) cubic-bezier(0.22, 1, 0.36, 1)
+    infinite;
+}
+
+.b-paper-loader-mark {
+  display: block;
+  width: 88%;
+  overflow: visible;
+  margin-bottom: 20%;
+}
+
+.b-paper-loader-mark-back, .b-paper-loader-mark-front, .b-paper-loader-mark-page, .b-paper-loader-mark-line {
+  transform-box: fill-box;
+  animation: b-mark-unfold var(--paper-cycle) cubic-bezier(0.22, 1, 0.36, 1)
+    infinite;
+}
+
+.b-paper-loader-mark-back {
+  transform-origin: left bottom;
+}
+
+.b-paper-loader-mark-front {
+  transform-origin: right center;
+  animation-name: b-mark-front;
+}
+
+.b-paper-loader-mark-page {
+  transform-origin: left center;
+  animation-name: b-mark-page;
+}
+
+.b-paper-loader-copy i {
+  display: block;
+  height: 3px;
+  margin-bottom: 9px;
+  border-radius: 2px;
+  background: #dce3fa;
+}
+
+.b-paper-loader-copy i, .b-paper-loader-mark-line {
+  transform-origin: left;
+  animation: b-paper-write var(--paper-cycle) cubic-bezier(0.22, 1, 0.36, 1)
+    infinite;
+}
+
+.b-paper-loader-copy i:nth-child(2), .b-paper-loader-mark-line:nth-child(2) {
+  animation-name: b-paper-write-second;
+}
+
+.b-paper-loader-copy i:nth-child(3), .b-paper-loader-mark-line:nth-child(3) {
+  animation-name: b-paper-write-third;
+}
+
+.b-paper-loader-copy i:last-child {
+  width: 65%;
+  background: #a9b9f3;
+}
+
+.b-paper-loader-rule {
+  position: absolute;
+  bottom: 12%;
+  left: 17%;
+  width: 20%;
+  height: 2px;
+  background: #4f6ee5;
+  opacity: 0.5;
+}
+
+.b-paper-loader-shadow {
+  position: absolute;
+  bottom: 0;
+  left: 18%;
+  width: 64%;
+  height: 16px;
+  border-radius: 50%;
+  background: radial-gradient(ellipse, #4f6ee525, transparent 70%);
+  animation: b-paper-shadow var(--paper-cycle) ease-in-out infinite;
+}
+
+@keyframes b-paper-lift {
+  0%, 100% {
+    transform: translateY(9px) rotate(-7deg);
+  }
+  28%, 70% {
+    transform: translateY(-6px) rotate(-7deg);
+  }
+}
+
+@keyframes b-paper-back {
+  0%, 100% {
+    transform: rotate(0deg) translate(0, 0);
+  }
+  22%, 72% {
+    transform: rotate(15deg) translate(13px, -3px);
+  }
+}
+
+@keyframes b-paper-middle {
+  0%, 100% {
+    transform: rotate(0deg) translate(0, 0);
+  }
+  26%, 74% {
+    transform: rotate(7deg) translate(6px, -2px);
+  }
+}
+
+@keyframes b-paper-open {
+  0%, 100% {
+    transform: rotateY(-52deg) rotate(-5deg);
+  }
+  28%, 74% {
+    transform: rotateY(0deg) rotate(0deg);
+  }
+}
+
+@keyframes b-paper-corner {
+  0%, 100% {
+    transform: rotateY(-65deg);
+  }
+  32%, 72% {
+    transform: rotateY(0deg);
+  }
+}
+
+@keyframes b-mark-unfold {
+  0%, 100% {
+    transform: scaleX(0.3) skewY(12deg);
+    opacity: 0.35;
+  }
+  26%, 76% {
+    transform: scaleX(1) skewY(0deg);
+    opacity: 1;
+  }
+}
+
+@keyframes b-mark-front {
+  0%, 100% {
+    transform: scaleX(0.65) skewY(-12deg);
+  }
+  30%, 76% {
+    transform: scaleX(1) skewY(0deg);
+  }
+}
+
+@keyframes b-mark-page {
+  0%, 12%, 100% {
+    transform: scaleX(0.15);
+    opacity: 0.2;
+  }
+  36%, 76% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+}
+
+@keyframes b-paper-write {
+  0%, 24%, 95%, 100% {
+    transform: scaleX(0);
+    opacity: 0;
+  }
+  43%, 78% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+}
+
+@keyframes b-paper-write-second {
+  0%, 30%, 95%, 100% {
+    transform: scaleX(0);
+    opacity: 0;
+  }
+  49%, 78% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+}
+
+@keyframes b-paper-write-third {
+  0%, 36%, 95%, 100% {
+    transform: scaleX(0);
+    opacity: 0;
+  }
+  55%, 78% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+}
+
+@keyframes b-paper-shadow {
+  0%, 100% {
+    transform: scaleX(0.75);
+    opacity: 0.55;
+  }
+  28%, 70% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .b-paper-loader *, .b-paper-loader .b-paper-loader-leaf, .b-paper-loader .b-paper-loader-mark-line {
+    animation: none;
+  }
+
+  .b-paper-loader-leaf {
+
+    &.is-back {
+    transform: rotate(15deg) translate(13px, -3px);
+    }
+
+    &.is-middle {
+    transform: rotate(7deg) translate(6px, -2px);
+    }
+  }
+}

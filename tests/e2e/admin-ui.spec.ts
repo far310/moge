@@ -1,5 +1,5 @@
 import { test, expect as baseExpect, type Page } from "@playwright/test";
-import { configSchema } from "../../lib/platform-config";
+import { configSchema } from "@/features/admin/settings/schema";
 
 // Visual/interaction fixtures stay inside the browser; no real admin writes.
 const expect = baseExpect.configure({ timeout: 30000 });

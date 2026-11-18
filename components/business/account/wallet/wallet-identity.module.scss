@@ -1,0 +1,65 @@
+/* 业务域：工作台账号入口；组件：WalletIdentity；用途：钱包头像、网络标识和账号文字。 */
+.avatar {
+  position: relative;
+  display: block;
+  width: 30px;
+  height: 30px;
+  flex: 0 0 30px;
+  border-radius: 50%;
+  background: #eef0f4;
+
+  :global(wui-avatar) {
+    display: block;
+    width: 30px !important;
+    height: 30px !important;
+    border-radius: 50%;
+  }
+}
+
+.chainIcon {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  padding: 1px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: #eaf0ff;
+  color: #5470ca;
+
+  img {
+    width: 100%;
+    height: 100%;
+    border-radius: inherit;
+    object-fit: contain;
+  }
+}
+
+.copy {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  line-height: 1.15;
+}
+
+.address {
+  overflow: hidden;
+  max-width: 112px;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.network {
+  font-size: 10px;
+  font-weight: 400;
+  color: #8a93a3;
+}

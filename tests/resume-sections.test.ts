@@ -4,7 +4,7 @@ import {
   moveResumeSection,
   addResumeSection,
   getSectionTagTitle,
-} from "../lib/resume-sections";
+} from "../features/resume/model/resume-sections";
 
 describe("章节标签", () => {
   it("仅保留文字和数字，最多显示四个字符", () => {

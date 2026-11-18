@@ -1,0 +1,59 @@
+/* 基础元素与原生控件重置，保持在 Tailwind 的 base 层。 */
+@layer base {
+  * {
+    box-sizing: border-box;
+  }
+  body {
+    margin: 0;
+    color: var(--ink);
+    background: var(--canvas);
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.6;
+  }
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+  }
+  button,
+  a,
+  input,
+  textarea,
+  select {
+    -webkit-tap-highlight-color: transparent;
+  }
+  button {
+    cursor: pointer;
+    color: inherit;
+  }
+  button:not(.button) {
+    background: none;
+    border: 0;
+  }
+  button:not(.button):disabled {
+    cursor: not-allowed;
+    opacity: 0.4;
+  }
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
+  input:not(.input):focus,
+  textarea:not(.textarea):focus,
+  select:focus {
+    outline: 2px solid #a3afff;
+    outline-offset: 1px;
+  }
+  h1,
+  h2,
+  h3,
+  h4,
+  p {
+    margin: 0;
+  }
+  img {
+    max-width: 100%;
+  }
+}

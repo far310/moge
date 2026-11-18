@@ -1,6 +1,6 @@
 import { localLibrary } from "./helpers/local-library";
 import { test, expect, type Page, type Locator } from "@playwright/test";
-import { defaultAppearance } from "../../lib/model";
+import { defaultAppearance } from "@/features/resume/model/model";
 
 async function openEditor(page: Page, mobile = false) {
   if (mobile) await page.setViewportSize({ width: 390, height: 844 });

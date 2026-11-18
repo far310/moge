@@ -1,0 +1,12 @@
+/* 读取快照和模板时的文字占位，不影响读取完成后的内容。 */
+.loading-message {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  min-height: 160px;
+  padding: 30px;
+  color: #9ba4b8;
+  font-size: 12px;
+}

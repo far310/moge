@@ -1,0 +1,22 @@
+/* 工作台导航等待图标及链接状态。 */
+.mg-workspace .workspace-nav-spinner {
+  animation: mg-workspace-nav-spin 0.8s linear infinite;
+}
+
+.mg-workspace .workspace-side nav a:has(.workspace-nav-spinner),
+.mg-workspace-mobile nav a:has(.workspace-nav-spinner) {
+  background: #eef2ff;
+  color: #334eac;
+}
+
+@keyframes mg-workspace-nav-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mg-workspace .workspace-nav-spinner {
+    animation: none;
+  }
+}

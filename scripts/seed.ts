@@ -1,7 +1,7 @@
 import { config } from "dotenv";
 config({ path: ".env.local" });
-import { seedThemes } from "../server/services/themes";
-import { seedTemplates } from "../server/services/templates";
+import { seedThemes } from "../server/services/templates/themes";
+import { seedTemplates } from "../server/services/templates/templates";
 Promise.all([seedTemplates(), seedThemes()])
   .then(() => {
     console.log(

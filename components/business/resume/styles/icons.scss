@@ -1,0 +1,22 @@
+/* 内嵌简历图标及编辑节点的呈现。 */
+.resume-icon-inline, .rich-resume-icon {
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  line-height: 1;
+  vertical-align: -0.125em;
+}
+
+.resume-icon-inline {
+  color: var(--resume-color);
+}
+
+.resume-icon-inline svg, .rich-resume-icon svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.rich-resume-icon {
+  color: #5969d8;
+}

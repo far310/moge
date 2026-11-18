@@ -1,0 +1,226 @@
+/* 章节大纲、拖拽和可访问交互。 */
+.editor-outline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 36px;
+  height: 36px;
+  padding: 6px 12px;
+  border-bottom: 1px solid #edf0f4;
+  background: #fbfcfe;
+  flex-shrink: 0;
+}
+
+.editor-outline-heading {
+  display: flex;
+  align-items: center;
+  color: #58657a;
+  flex-shrink: 0;
+}
+
+.editor-outline-actions {
+
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  flex-shrink: 0;
+  padding-left: 8px;
+  border-left: 1px solid #e1e6ee;
+
+  button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  min-height: 28px;
+  border-radius: 5px;
+  color: #58657a;
+  cursor: pointer;
+  }
+
+  button:disabled {
+  opacity: 0.35;
+  cursor: default;
+  }
+
+  .editor-add-section {
+  color: #3955bc;
+  }
+}
+
+.editor-outline-list {
+
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 3px;
+  margin: -3px;
+  isolation: isolate;
+
+  &::-webkit-scrollbar {
+  display: none;
+  }
+}
+
+.editor-section-chip {
+
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  min-height: 28px;
+  padding: 0 6px;
+  font-size: 11px;
+  color: #58657a;
+  white-space: nowrap;
+  border: 1px solid #e1e6ee;
+  background: #fff;
+  border-radius: 4px;
+  cursor: pointer;
+  transition:
+    color 150ms,
+    background-color 150ms,
+    border-color 150ms;
+
+  &:has(.editor-section-grip) {
+  padding-left: 0;
+  }
+}
+
+.editor-section-title {
+  line-height: 1;
+}
+
+.editor-section-chip[aria-current] {
+  border-color: #8e9bee;
+  background: #edf1ff;
+  color: #354dae;
+  font-weight: 600;
+}
+
+.editor-section-grip {
+
+  display: grid;
+  place-items: center;
+  align-self: stretch;
+  width: 18px;
+  color: #7b879a;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+
+  &:active {
+  cursor: grabbing;
+  }
+}
+
+.editor-section-chip {
+
+  &[data-dragging] {
+  border-style: dashed;
+  opacity: 0.5;
+  }
+
+  &[data-drop-position]::after {
+  content: "";
+  position: absolute;
+  top: 1px;
+  bottom: 1px;
+  width: 3px;
+  background: #4f5ee8;
+  border-radius: 2px;
+  }
+
+  &[data-drop-position="before"]::after {
+  left: -4px;
+  }
+
+  &[data-drop-position="after"]::after {
+  right: -4px;
+  }
+}
+
+.editor-outline button:hover:not(:disabled) {
+  background: #eaf0ff;
+  color: #3955bc;
+}
+
+.editor-outline-empty {
+  font-size: 12px;
+  padding-block: 5px;
+  color: #64748b;
+  white-space: nowrap;
+}
+
+.editor-section-drag-preview {
+  position: fixed;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 200px;
+  padding: 6px 8px;
+  border: 1px solid #8e9bee;
+  background: #fff;
+  color: #354dae;
+  box-shadow: 0 6px 20px #1722381f;
+  border-radius: 4px;
+  font-size: 11px;
+  pointer-events: none;
+}
+
+.editor-section-suggestions {
+
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+
+  button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 40px;
+  border: 1px solid #e1e6ee;
+  color: #475569;
+  border-radius: 5px;
+  font-size: 12px;
+  cursor: pointer;
+  }
+
+  button:hover {
+  background: #eaf0ff;
+  color: #3955bc;
+  }
+}
+
+@media (pointer: coarse) {
+
+  .editor-page .editor-mode-tabs .toggle-button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .editor-outline-actions button, .editor-section-chip, .editor-section-suggestions button {
+    min-height: 44px;
+  }
+
+  .editor-outline-actions button {
+    min-width: 44px;
+  }
+
+  .editor-section-grip {
+    width: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+  .editor-section-chip {
+    transition: none;
+  }
+}

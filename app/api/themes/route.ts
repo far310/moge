@@ -1,4 +1,4 @@
-import { publishedThemes } from "@/server/services/themes";
+import { publishedThemes } from "@/server/services/templates/themes";
 export const dynamic = "force-dynamic";
 export async function GET() {
   try {

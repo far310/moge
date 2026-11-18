@@ -10,10 +10,10 @@ import { randomBytes } from "node:crypto";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { createSiweMessage } from "viem/siwe";
 import { db, closeDatabase } from "../server/db";
-import { seedTemplates } from "../server/services/templates";
-import { seedThemes } from "../server/services/themes";
+import { seedTemplates } from "../server/services/templates/templates";
+import { seedThemes } from "../server/services/templates/themes";
 import { startCollaboration } from "../server/collaboration/server";
-import { createResume } from "../lib/model";
+import { createResume } from "../features/resume/model/model";
 import { audit } from "../server/db/schema";
 
 const original = new URL(process.env.DATABASE_URL || "");

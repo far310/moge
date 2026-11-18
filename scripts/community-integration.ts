@@ -7,11 +7,11 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import { and, eq } from 'drizzle-orm';
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { db, closeDatabase } from '../server/db';
-import { configSchema } from '../lib/platform-config';
-import { createResume } from '../lib/model';
+import { configSchema } from '../features/admin/settings/schema';
+import { createResume } from '../features/resume/model/model';
 import { configs, users, communityTemplates, communityVersions, templateUnlocks } from '../server/db/schema';
-import { seedThemes } from '../server/services/themes';
-import * as community from '../server/services/community';
+import { seedThemes } from '../server/services/templates/themes';
+import * as community from '../server/services/templates/community';
 
 const original = new URL(process.env.DATABASE_URL || '');
 assert(['127.0.0.1', 'localhost'].includes(original.hostname), 'Community smoke requires local PostgreSQL');

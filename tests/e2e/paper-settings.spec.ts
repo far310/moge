@@ -1,7 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
-import { defaultAppearance } from "../../lib/model";
-import { getPaperSize, paperSizes, paperColors } from "../../lib/paper";
+import { defaultAppearance } from "@/features/resume/model/model";
+import { getPaperSize, paperSizes, paperColors } from "@/features/resume/rendering/paper";
 
 async function openEditor(page: Page) {
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -229,4 +229,16 @@ test("手机可选择纸张和底色，编辑状态也能按所选尺寸导出",
   const pending = page.waitForEvent("download");
   await dialog.getByRole("button", { name: "导出并下载", exact: true }).click();
   expectPdfSize(await readFile((await (await pending).path())!), 215.9, 279.4);
+});
+
+test("从编辑器返回工作台后，打印仍显示我的简历", async ({ page }) => {
+  await openEditor(page);
+  // 必须用页面中的链接返回：整页刷新会清掉编辑器样式，掩盖跨路由的打印问题。
+  await page.getByRole("link", { name: "返回我的简历" }).click();
+  await expect(page).toHaveURL(/\/resumes$/);
+  const title = page.getByRole("heading", { name: "我的简历", exact: true });
+  await expect(title).toBeVisible();
+  await page.emulateMedia({ media: "print" });
+  await expect(title).toBeVisible();
+  await expect(title).toHaveCSS("page", "auto");
 });

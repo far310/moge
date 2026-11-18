@@ -1,0 +1,38 @@
+/* 跨业务弹窗的产品外观。 */
+.moge-dialog {
+
+  border: 1px solid #e2e6ec;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 30px 100px #1b293825;
+
+  .modal__heading {
+  font-size: 23px;
+  font-weight: 550;
+  letter-spacing: -0.5px;
+  }
+
+  .muted {
+  line-height: 1.8;
+  font-size: 12px;
+  color: #6a7687;
+  margin-top: 10px;
+  }
+
+  .export-format-grid b {
+  font-size: 13px;
+  }
+}
+
+.moge-dialog .export-format-grid small, .moge-dialog .export-summary, .moge-dialog .export-summary > span, .moge-dialog .export-note {
+  font-size: 12px;
+  line-height: 1.8;
+  color: #697382;
+}
+
+@media (max-width: 640px) {
+
+  .moge-dialog .modal__heading {
+    font-size: 21px;
+  }
+}

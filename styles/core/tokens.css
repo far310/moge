@@ -1,0 +1,16 @@
+/* 公共颜色、品牌渐变及字体变量。 */
+:root {
+  --accent: oklch(0.55 0.2 272);
+  --accent-foreground: #fff;
+  --ink: var(--foreground);
+  --line: var(--border);
+  --canvas: var(--background);
+  --blue: var(--accent);
+  --brand-gradient: linear-gradient(
+    125deg,
+    color-mix(in oklab, var(--accent) 72%, white),
+    var(--accent) 62%,
+    color-mix(in oklab, var(--accent) 68%, #8b5cf6)
+  );
+  --font-sans: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+}

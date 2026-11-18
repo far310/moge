@@ -1,0 +1,42 @@
+/* 官方模板嵌入简历编辑面板，宽度和滚动由面板管理。 */
+@use "./styles/variables";
+@use "./styles/keyframe-animations";
+/* 正文跟随面板滚动，工具栏保持可用；窄屏可左右滑动浏览全部按钮。 */
+.simple-editor-wrapper {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--background, white);
+  .simple-mode-tools {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 4px 12px;
+  }
+  .tiptap-toolbar[data-variant="fixed"] {
+    position: sticky;
+    top: 0;
+    bottom: auto;
+    height: auto;
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    padding: 4px 8px;
+    overflow-x: auto;
+  }
+  .tiptap-toolbar-group {
+    flex-shrink: 0;
+  }
+  .simple-editor-content {
+    display: flex;
+    flex: 1;
+    width: 100%;
+    min-width: 0;
+    cursor: text;
+  }
+  .simple-editor-content .simple-editor {
+    flex: 1;
+    min-height: 100%;
+    padding: clamp(16px, 3vw, 32px);
+    overflow-wrap: anywhere;
+  }
+}

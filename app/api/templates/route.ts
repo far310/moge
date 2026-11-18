@@ -1,4 +1,4 @@
-import { publishedTemplates } from "@/server/services/templates";
+import { publishedTemplates } from "@/server/services/templates/templates";
 export const dynamic = "force-dynamic";
 export async function GET() {
   try {

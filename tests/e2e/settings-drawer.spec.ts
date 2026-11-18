@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { defaultAppearance } from "../../lib/model";
+import { defaultAppearance } from "@/features/resume/model/model";
 
 for (const mobile of [false, true]) {
   test.describe(mobile ? "手机排版抽屉" : "桌面排版抽屉", () => {

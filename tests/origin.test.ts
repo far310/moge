@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { assertOrigin } from "../server/core";
+import { assertOrigin } from "@/server/http/origin";
 
 afterEach(() => vi.unstubAllEnvs());
 

@@ -1,0 +1,73 @@
+/* 编辑器入口：通用外观以当前路由为界，纸张规则可用于导出。 */
+@use "sass:meta";
+
+:where(body:has(template[data-moge-style="editor"])) {
+  @include meta.load-css("../../../common/layout/styles/shared");
+}
+
+@include meta.load-css("../../resume/styles/paper/index");
+
+@include meta.load-css("./editor-base");
+
+@include meta.load-css("../../resume/styles/editor-print");
+
+@include meta.load-css("../../sharing/styles/editor-share");
+
+@include meta.load-css("./cloud-base");
+
+@include meta.load-css("./draft-preview");
+
+@include meta.load-css("./rich-editor");
+
+:where(body:has(template[data-moge-style="editor"])) {
+  @include meta.load-css("./service-panels");
+  @include meta.load-css("../../account/styles/wallet");
+  @include meta.load-css("../../../ui/table/editor-grid");
+  @include meta.load-css("./access");
+  @include meta.load-css("../../../common/layout/styles/product-surface");
+  @include meta.load-css("../../../ui/overlay/styles/product-dialog");
+  @include meta.load-css("../../../ui/forms/styles/search");
+}
+
+@include meta.load-css("./layout");
+
+:where(body:has(template[data-moge-style="editor"])) {
+  @include meta.load-css("../../../ui/controls/styles/studio");
+}
+
+@include meta.load-css("./toolbar");
+
+@include meta.load-css("./cloud");
+
+@include meta.load-css("./appearance");
+
+@include meta.load-css("./rich-tools");
+
+@include meta.load-css("../../resume/styles/icons");
+
+@include meta.load-css("./preview");
+
+@include meta.load-css("./writing");
+
+@include meta.load-css("./outline");
+
+@include meta.load-css("./export");
+
+@include meta.load-css("./settings-drawer");
+
+/* 编辑器主操作：保存、导出、创建和确认按钮。控件结构与主题仍由 HeroUI 提供。 */
+.editor-page .primary-btn {
+  min-height: 41px;
+  padding: 10px 18px;
+  border-radius: 10px;
+  background: var(--brand-gradient) !important;
+  color: #fff !important;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* 编辑器保存状态：保存失败时显示强调色。 */
+.editor-page .danger-text {
+  color: #d84f67 !important;
+}

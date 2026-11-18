@@ -1,0 +1,25 @@
+/* 账号异步加载时的骨架和头像占位。 */
+.placeholder {
+  display: inline-block;
+  width: 132px;
+  height: 30px;
+  border-radius: 8px;
+  background: #f1f3f7;
+}
+
+.loading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 230px;
+  height: 44px;
+  padding: 6px;
+
+  span {
+    width: 150px;
+    height: 20px;
+    border-radius: 6px;
+    background: #f1f3f7;
+  }
+}
+

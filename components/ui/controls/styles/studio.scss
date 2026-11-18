@@ -1,0 +1,82 @@
+/* 通用工具控件、选择器、分段按钮与提示。 */
+$studio-control-radius: 9px;
+$studio-segment-radius: 10px;
+
+.studio-select {
+  min-width: 140px;
+  font-size: 13px;
+  gap: 8px;
+
+  .select__trigger {
+    min-height: 36px;
+    border: 1px solid #e2e6ee;
+    border-radius: $studio-control-radius;
+    background: #fff;
+    box-shadow: 0 1px 2px #0f172a04;
+  }
+
+  .select__value {
+    font-size: 13px;
+  }
+}
+
+.studio-popover {
+  z-index: 100;
+  font-size: 13px;
+}
+
+.studio-segments {
+  display: inline-flex;
+  flex-shrink: 0;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid #e5e9f0;
+  border-radius: $studio-segment-radius;
+  background: #f3f5f9;
+
+  .toggle-button {
+    min-height: 30px;
+    padding: 6px 12px;
+    gap: 6px;
+    border: 0;
+    border-radius: 7px;
+    color: #64748b;
+    font-size: 12px;
+    background: transparent;
+    box-shadow: none;
+    transition: background 160ms, color 160ms, box-shadow 160ms;
+
+    &[data-selected="true"], &[aria-pressed="true"] {
+      background: #fff;
+      color: #3955bc;
+      box-shadow: 0 1px 4px #0f172a14;
+    }
+
+    &[data-focus-visible="true"] {
+      outline: 2px solid #4f6ee5;
+      outline-offset: 2px;
+    }
+  }
+}
+
+.studio-tool-trigger {
+  display: inline-flex;
+}
+
+.studio-tooltip {
+
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+
+  kbd {
+  color: #94a3b8;
+  font-size: 11px;
+  }
+}
+
+.studio-rename-form {
+  display: grid;
+  gap: 20px;
+}

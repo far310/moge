@@ -1,5 +1,4 @@
-import { VIP } from "@/components/platform/vip";
-export const metadata = { title: "永久 VIP" };
+import { redirect } from "next/navigation";
 export default function Page() {
-  return <VIP />;
+  redirect("/account?tab=membership");
 }

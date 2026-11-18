@@ -1,6 +1,6 @@
 import { expect, sourceSnapshot } from "./helpers/markdown-source";
 import { test, type Page, type Locator } from "@playwright/test";
-import { defaultAppearance } from "../../lib/model";
+import { defaultAppearance } from "@/features/resume/model/model";
 
 const header = "# 林墨\n产品设计师\n\n";
 const work = "## 工作经历\n### 公司 A\n- 负责体验设计\n\n";

@@ -1,0 +1,31 @@
+/* 跨业务内容差异预览。 */
+.compare-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  min-width: 0;
+}
+
+.compare-grid > div {
+  min-width: 0;
+}
+
+.compare-grid pre {
+  white-space: pre-wrap;
+  overflow: auto;
+  max-height: 370px;
+  overflow-wrap: anywhere;
+  background: #f7f8fc;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  font:
+    12px/1.8 ui-monospace,
+    monospace;
+}
+
+@media (max-width: 650px) {
+  .compare-grid {
+    grid-template-columns: 1fr;
+  }
+}

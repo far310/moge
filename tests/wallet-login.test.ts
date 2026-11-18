@@ -5,7 +5,7 @@ import {
   type LoginAccount,
   type WalletLoginClient,
   type WalletLoginPhase,
-} from "../lib/wallet-login";
+} from "../features/account/wallet/wallet-login";
 
 const wallet: LoginAccount = {
   address: "0x1234567890123456789012345678901234567890",

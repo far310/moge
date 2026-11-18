@@ -1,0 +1,112 @@
+/* 写作工具栏和源码操作布局。 */
+.editor-page .editor-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 3px;
+  min-height: 42px;
+  padding: 4px 12px;
+  flex-shrink: 0;
+  min-width: 0;
+  background: #fff;
+  border-bottom: 1px solid #eef0f4;
+  color: #8994aa;
+}
+
+.editor-page {
+
+  .editor-toolbar.editor-toolbar-simple {
+  --simple-toolbar-height: 44px;
+  min-height: var(--simple-toolbar-height);
+  padding: 5px 16px;
+  background: #fff;
+  border-bottom-color: #e5e7eb;
+  }
+
+  .editor-toolbar.editor-toolbar-simple .editor-toolbar-group {
+  gap: 2px;
+  }
+
+  .editor-toolbar.editor-toolbar-simple .editor-toolbar-group + .editor-toolbar-group {
+  margin-left: 6px;
+  padding-left: 9px;
+  border-left-color: #e5e7eb;
+  }
+
+  .editor-toolbar.editor-toolbar-simple .studio-tool-button {
+  width: 32px;
+  min-width: 32px;
+  height: 32px;
+  border-radius: 7px;
+  color: #8d99b0;
+  }
+}
+
+.editor-page .editor-toolbar.editor-toolbar-simple .studio-tool-button:hover, .editor-page .editor-toolbar.editor-toolbar-simple .studio-tool-button.active {
+  background: #f0f1f3;
+  color: #24272b;
+}
+
+.editor-source-pane {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+
+.editor-source-pane[hidden], .rich-scroll[hidden] {
+  display: none;
+}
+
+.editor-page .source-toolbar-tools, .editor-page .rich-toolbar-tools {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  gap: 3px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.editor-page .source-toolbar-tools::-webkit-scrollbar, .editor-page .rich-toolbar-tools::-webkit-scrollbar {
+  display: none;
+}
+
+.editor-page .source-toolbar-tools > *, .editor-page .rich-toolbar-tools > * {
+  flex-shrink: 0;
+}
+
+.editor-page {
+
+  .editor-toolbar .studio-tool-button {
+  width: 30px;
+  min-width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 6px;
+  font-size: 13px;
+  color: #8d99b0;
+  }
+
+  .editor-toolbar .studio-tool-button:disabled {
+  opacity: 0.35;
+  }
+
+  .editor-toolbar-group {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  }
+
+  .editor-toolbar-group + .editor-toolbar-group {
+  border-left: 1px solid #e2e8f0;
+  padding-left: 7px;
+  margin-left: 4px;
+  }
+}
+
+.editor-page .editor-toolbar .studio-tool-button:hover, .editor-page .editor-toolbar .studio-tool-button.active {
+  background: #edf1ff;
+  color: #3955bc;
+}
