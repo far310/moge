@@ -10,7 +10,7 @@ import { useTiptapEditor } from "@/components/business/editor/v2/template/hooks/
 import { ChevronDownIcon } from "@/components/business/editor/v2/template/tiptap-icons/chevron-down-icon"
 
 // --- Tiptap UI ---
-import { ListButton, type ListType } from "@/components/business/editor/v2/template/tiptap-ui/list-button"
+import { canToggleList, toggleList, type ListType } from "@/components/business/editor/v2/template/tiptap-ui/list-button"
 
 import { useListDropdownMenu } from "@/components/business/editor/v2/template/tiptap-ui/list-dropdown-menu/use-list-dropdown-menu"
 
@@ -49,6 +49,7 @@ export interface ListDropdownMenuProps extends Omit<ButtonProps, "type"> {
   modal?: boolean
 }
 
+/** 使用菜单项的选择事件切换列表，鼠标、键盘和触屏共用同一入口。 */
 function ListDropdownMenuImpl(
   {
     editor: providedEditor,
@@ -63,7 +64,7 @@ function ListDropdownMenuImpl(
   const { editor } = useTiptapEditor(providedEditor)
   const [isOpen, setIsOpen] = useState(false)
 
-  const { filteredLists, canToggle, isActive, isVisible, Icon } =
+  const { filteredLists, canToggle, activeType, isActive, isVisible, Icon } =
     useListDropdownMenu({
       editor,
       types,
@@ -93,8 +94,8 @@ function ListDropdownMenuImpl(
           tabIndex={-1}
           disabled={!canToggle}
           data-disabled={!canToggle}
-          aria-label="List options"
-          tooltip="List"
+          aria-label="列表类型"
+          tooltip="列表"
           {...props}
           ref={ref}
         >
@@ -105,14 +106,15 @@ function ListDropdownMenuImpl(
 
       <DropdownMenuContent align="start">
         <DropdownMenuGroup>
-          {filteredLists.map((option) => (
-            <DropdownMenuItem key={option.type} asChild>
-              <ListButton
-                editor={editor}
-                type={option.type}
-                text={option.label}
-                showTooltip={false}
-              />
+          {filteredLists.map(({ type, label, icon: ItemIcon }) => (
+            <DropdownMenuItem
+              key={type}
+              disabled={!canToggleList(editor, type)}
+              data-active-state={activeType === type ? "on" : "off"}
+              onSelect={() => toggleList(editor, type)}
+            >
+              <ItemIcon className="tiptap-button-icon" />
+              {label}
             </DropdownMenuItem>
           ))}
         </DropdownMenuGroup>

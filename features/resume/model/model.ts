@@ -1,6 +1,7 @@
 import type { Appearance, Resume, Snapshot, Library } from "@/types/business/resume/model";
 import { z } from "zod";
 import { resumeTitle } from "./resume-title";
+import { resumeMarkdownLimit } from "../markdown/image";
 import { paperSizeIds } from "../rendering/paper";
 export const pluginIds = [
   "check",
@@ -52,7 +53,7 @@ export const appearanceSchema = z.object({
 export const resumeSchema = z.object({
   id: z.string(),
   title: z.string().min(1).max(80),
-  markdown: z.string().max(150000),
+  markdown: z.string().max(resumeMarkdownLimit),
   appearance: appearanceSchema,
   plugins: z
     .array(z.enum(pluginIds))

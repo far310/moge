@@ -1,4 +1,6 @@
 import "@/components/business/editor/styles/editor.scss";
+// 目录短线的尺寸和定位随页面加载，避免依赖可视化组件的异步样式。
+import "@/components/business/editor/v2/template/simple-toc.scss";
 import { EditorV2Route } from "@/components/business/editor/v2/editor-v2";
 
 export const metadata = { title: "简历编辑器 V2" };

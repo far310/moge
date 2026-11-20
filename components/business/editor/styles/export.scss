@@ -100,8 +100,6 @@
   .editor-page {
 
     .editor-header-actions .studio-export-button {
-    min-height: 36px;
-    height: 36px;
     margin-left: 0;
     padding: 6px 10px;
     font-size: 12px;
@@ -110,14 +108,6 @@
 
     .studio-export-button > svg:last-child {
     display: none;
-    }
-
-    .mobile-editor-switch {
-    margin: 0;
-    align-self: stretch;
-    padding: 8px 12px;
-    min-height: 54px;
-    flex-shrink: 0;
     }
 
     .editor-pane-heading {
@@ -136,31 +126,72 @@
   }
 }
 
-@media (pointer: coarse) {
+/* 窄屏页头统一操作按钮的高度，保留带文字的按钮所需宽度。 */
+@media screen and (max-width: 850px) {
+  .editor-page {
+    .editor-header .editor-back,
+    .editor-header-tools > .button,
+    .editor-header-actions .button {
+      min-width: var(--editor-mobile-control-size);
+      min-height: var(--editor-mobile-control-size);
+      height: var(--editor-mobile-control-size);
+      justify-content: center;
+    }
 
+    .editor-header .editor-back {
+      align-items: center;
+    }
+  }
+}
+
+/* 手机上图标按钮使用等宽按钮，为简历名称留出空间。 */
+@media screen and (max-width: 480px) {
+  .editor-page {
+    .editor-header, .editor-header-actions {
+      gap: 4px;
+    }
+
+    .editor-header {
+      padding-inline: 6px;
+    }
+
+    .editor-header .editor-back,
+    .editor-header-tools > .button,
+    .editor-header-actions .button {
+      flex: 0 0 var(--editor-mobile-control-size);
+      width: var(--editor-mobile-control-size);
+      padding: 0;
+    }
+
+    .editor-header-actions .studio-export-button > span {
+      display: none;
+    }
+
+    .editor-title > span {
+      white-space: nowrap;
+    }
+  }
+}
+
+/* 宽屏触控设备继续使用较大的点按目标。 */
+@media screen and (min-width: 851px) and (pointer: coarse) {
   .editor-page .editor-header-actions .button, .editor-page .editor-back {
     min-width: 44px;
     min-height: 44px;
   }
 
-  .editor-page {
-
-    .editor-back {
+  .editor-page .editor-back {
     align-items: center;
     justify-content: center;
-    }
+  }
+
+  .editor-page {
 
     .preview-tools {
     min-height: 36px;
     height: 36px;
     padding: 0 8px;
     gap: 2px;
-    }
-
-    .editor-outline {
-    min-height: 36px;
-    height: 36px;
-    padding: 4px 8px;
     }
   }
 
@@ -198,6 +229,10 @@
     margin-left: 2px;
   }
 
+}
+
+/* 浮层菜单有独立空间，触屏列表项保留较大的点按区域。 */
+@media (pointer: coarse) {
   .preview-quick-menu .menu-item {
     min-height: 44px;
   }

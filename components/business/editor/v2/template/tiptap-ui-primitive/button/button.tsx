@@ -81,6 +81,7 @@ export const ShortcutDisplay: React.FC<{ shortcuts: string[] }> = ({
   )
 }
 
+/** 渲染模板按钮，菜单展开时隐藏可能遮挡选项的快捷提示。 */
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
   (
     {
@@ -154,10 +155,12 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
         >
           {content}
         </TooltipTrigger>
-        <TooltipContent>
-          {tooltip}
-          <ShortcutDisplay shortcuts={shortcuts} />
-        </TooltipContent>
+        {props["aria-expanded"] !== true && props["aria-expanded"] !== "true" && (
+          <TooltipContent>
+            {tooltip}
+            <ShortcutDisplay shortcuts={shortcuts} />
+          </TooltipContent>
+        )}
       </Tooltip>
     )
   }

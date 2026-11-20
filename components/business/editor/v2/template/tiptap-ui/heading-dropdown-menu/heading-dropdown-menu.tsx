@@ -9,7 +9,7 @@ import { ChevronDownIcon } from "@/components/business/editor/v2/template/tiptap
 import { useTiptapEditor } from "@/components/business/editor/v2/template/hooks/use-tiptap-editor"
 
 // --- Tiptap UI ---
-import { HeadingButton } from "@/components/business/editor/v2/template/tiptap-ui/heading-button"
+import { HeadingButton, canToggle as canToggleHeading } from "@/components/business/editor/v2/template/tiptap-ui/heading-button"
 import type { UseHeadingDropdownMenuConfig } from "@/components/business/editor/v2/template/tiptap-ui/heading-dropdown-menu"
 import { useHeadingDropdownMenu } from "@/components/business/editor/v2/template/tiptap-ui/heading-dropdown-menu"
 
@@ -37,7 +37,7 @@ export interface HeadingDropdownMenuProps
 }
 
 /**
- * Dropdown menu component for selecting heading levels in a Tiptap editor.
+ * 选择标题级别，并将各级别的可用状态传给 Radix 菜单。
  *
  * For custom dropdown implementations, use the `useHeadingDropdownMenu` hook instead.
  */
@@ -67,7 +67,7 @@ export const HeadingDropdownMenu = forwardRef<
 
     const handleOpenChange = useCallback(
       (open: boolean) => {
-        if (!editor || !canToggle) return
+        if (open && (!editor || !canToggle)) return
         setIsOpen(open)
         onOpenChange?.(open)
       },
@@ -89,9 +89,9 @@ export const HeadingDropdownMenu = forwardRef<
             tabIndex={-1}
             disabled={!canToggle}
             data-disabled={!canToggle}
-            aria-label="Format text as heading"
+            aria-label="标题级别"
             aria-pressed={isActive}
-            tooltip="Heading"
+            tooltip="标题"
             {...buttonProps}
             ref={ref}
           >
@@ -109,11 +109,11 @@ export const HeadingDropdownMenu = forwardRef<
         <DropdownMenuContent align="start">
           <DropdownMenuGroup>
             {levels.map((level) => (
-              <DropdownMenuItem key={`heading-${level}`} asChild>
+              <DropdownMenuItem key={`heading-${level}`} disabled={!canToggleHeading(editor, level)} asChild>
                 <HeadingButton
                   editor={editor}
                   level={level}
-                  text={`Heading ${level}`}
+                  text={`${level} 级标题`}
                   showTooltip={false}
                 />
               </DropdownMenuItem>

@@ -1,4 +1,5 @@
 "use client";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { EditorContent, EditorContext } from "@tiptap/react";
 import {
   RichEditor,
@@ -6,109 +7,191 @@ import {
   type VisualSurfaceProps,
 } from "../../shared/rich-editor";
 import { Button } from "./tiptap-ui-primitive/button";
-import "./simple-editor.scss";
-import {
-  Columns2,
-  Highlighter,
-  ImagePlus,
-  Link,
-  Minus,
-  Table,
-  WrapText,
-} from "lucide-react";
-import {
-  Toolbar,
-  ToolbarGroup,
-  ToolbarSeparator,
-} from "./tiptap-ui-primitive/toolbar";
+import { SimpleToolbar } from "./simple-toolbar";
+import { SimpleToc } from "./simple-toc";
+import { SimpleBlockMenu } from "./simple-block-menu";
+import { SimpleSlashMenu } from "./simple-slash-menu";
+import { SimpleSlashTrigger } from "./simple-slash-trigger";
+import { SimpleImageTools } from "./simple-context-tools";
+import { SimpleTableResizeGuide, SimpleTableTools } from "./simple-table-tools";
+import { SimpleSelectionToolbar } from "./simple-selection-toolbar";
+import { SimpleInlineAI } from "./simple-inline-ai";
+import type { InlineAIRequest } from "./simple-inline-ai-target";
+import { SimpleNumberingMenu } from "./simple-numbering-menu";
 import { HeadingDropdownMenu } from "./tiptap-ui/heading-dropdown-menu";
 import { ListDropdownMenu } from "./tiptap-ui/list-dropdown-menu";
-import { BlockquoteButton } from "./tiptap-ui/blockquote-button";
-import { CodeBlockButton } from "./tiptap-ui/code-block-button";
 import { MarkButton } from "./tiptap-ui/mark-button";
 import { UndoRedoButton } from "./tiptap-ui/undo-redo-button";
-/** 官方 Simple Editor 模板的正文及工具栏，文档实例由简历编辑器提供。 */
-function SimpleSurface({ editor, actions, tools, end }: VisualSurfaceProps) {
-  // 这些简历操作沿用原有序列化逻辑，切换 Markdown 时可完整保留。
-  const extra = [
-    ["highlight", "高亮", Highlighter],
-    ["link", "链接", Link],
-    ["image", "图片", ImagePlus],
-    ["table", "表格", Table],
-    ["layout", "双栏", Columns2],
-    ["rule", "分割线", Minus],
-    ["break", "换行", WrapText],
-  ] as const;
+import { ColorHighlightPopover } from "./tiptap-ui/color-highlight-popover";
+import { LinkPopover } from "./tiptap-ui/link-popover";
+import {
+  SearchAndReplace,
+  SearchAndReplaceButton,
+} from "./tiptap-ui/search-and-replace";
+import { MoonStarIcon } from "./tiptap-icons/moon-star-icon";
+import { SunIcon } from "./tiptap-icons/sun-icon";
+import {
+  AlignmentMenu,
+  VisualInsertMenu,
+  VisualMoreFormattingMenu,
+} from "./simple-toolbar-menus";
+
+/** 可视化工具栏复用页面上的图标选择入口。 */
+const InsertIconContext = createContext<(() => void) | undefined>(undefined);
+
+/** 官方模板右侧的搜索和主题按钮，主题只影响编辑器工具栏。 */
+function TemplateUtilityButtons({
+  searchOpen,
+  searchButtonRef,
+  onToggleSearch,
+  dark,
+  onToggleDark,
+}: {
+  searchOpen: boolean;
+  searchButtonRef: React.Ref<HTMLButtonElement>;
+  onToggleSearch: () => void;
+  dark: boolean;
+  onToggleDark: () => void;
+}) {
   return (
-    <div className="simple-editor-wrapper" data-tiptap-template="simple">
+    <>
+      <SearchAndReplaceButton
+        ref={searchButtonRef}
+        aria-expanded={searchOpen}
+        data-active-state={searchOpen ? "on" : "off"}
+        onClick={onToggleSearch}
+      />
+      <Button
+        type="button"
+        variant="ghost"
+        aria-label={dark ? "切换浅色主题" : "切换深色主题"}
+        tooltip={dark ? "浅色主题" : "深色主题"}
+        onClick={onToggleDark}
+      >
+        {dark ? (
+          <SunIcon className="tiptap-button-icon" />
+        ) : (
+          <MoonStarIcon className="tiptap-button-icon" />
+        )}
+      </Button>
+    </>
+  );
+}
+
+/** 官方 Simple Editor 模板的正文及工具栏，文档实例由简历编辑器提供。 */
+function SimpleSurface({ editor, actions, end, active }: VisualSurfaceProps) {
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [surface, setSurface] = useState<HTMLDivElement | null>(null);
+  const [insertPosition, setInsertPosition] = useState<number | null>(null);
+  const [aiRequest, setAIRequest] = useState<InlineAIRequest | null>(null);
+  const canShowBlockMenu = active && !!editor?.isEditable && !editor.isDestroyed;
+  const pauseTools = searchOpen || !!aiRequest;
+
+  /** 同一编辑面板仅允许一个 AI 任务；关闭或切换模式后终止等待。 */
+  const closeAI = useCallback(() => setAIRequest(null), []);
+
+  /** 关闭由块旁入口唤起的插入菜单，保留空段落供继续输入。 */
+  const cancelBlockInsert = useCallback(() => setInsertPosition(null), []);
+
+  useEffect(() => {
+    if (!canShowBlockMenu || searchOpen) {
+      setInsertPosition(null);
+      closeAI();
+    }
+  }, [canShowBlockMenu, closeAI, searchOpen]);
+  const searchButtonRef = useRef<HTMLButtonElement>(null);
+
+  /** 关闭搜索后把键盘焦点交还给入口，维持当前正文位置。 */
+  function closeSearch() {
+    setSearchOpen(false);
+    searchButtonRef.current?.focus({ preventScroll: true });
+  }
+  const [dark, setDark] = useState(false);
+  const onInsertIcon = useContext(InsertIconContext);
+  return (
+    <div ref={setSurface} className="simple-editor-wrapper" data-block-tools={canShowBlockMenu || undefined}>
       <EditorContext.Provider value={{ editor }}>
-        <div className="simple-mode-tools">
-          {tools}
-          {end}
-        </div>
-        <Toolbar aria-label="可视化格式工具栏">
-          <ToolbarGroup>
-            <UndoRedoButton action="undo" aria-label="撤销" tooltip="撤销" />
-            <UndoRedoButton action="redo" aria-label="重做" tooltip="重做" />
-          </ToolbarGroup>
-
-          <ToolbarSeparator />
-
-          <ToolbarGroup>
-            <HeadingDropdownMenu
-              aria-label="标题"
-              tooltip="标题"
-              modal={false}
-              levels={[1, 2, 3, 4]}
+        <SimpleToolbar
+          label="可视化格式工具栏"
+          dark={dark}
+          end={end}
+          history={<><UndoRedoButton action="undo" /><UndoRedoButton action="redo" /></>}
+          blocks={(
+            <>
+              <HeadingDropdownMenu aria-label="标题" tooltip="标题" modal={false} levels={[1, 2, 3, 4]} />
+              <ListDropdownMenu modal={false} types={["bulletList", "orderedList", "taskList"]} />
+              <SimpleNumberingMenu editor={editor} />
+              <AlignmentMenu editor={editor} />
+            </>
+          )}
+          marks={(
+            <>
+              <MarkButton type="bold" />
+              <MarkButton type="italic" />
+              <MarkButton type="underline" />
+              <ColorHighlightPopover />
+              <LinkPopover />
+            </>
+          )}
+          menus={(
+            <>
+              <VisualMoreFormattingMenu editor={editor} />
+              <VisualInsertMenu editor={editor} actions={actions} onInsertIcon={onInsertIcon} />
+            </>
+          )}
+          utilities={(
+            <TemplateUtilityButtons searchOpen={searchOpen} searchButtonRef={searchButtonRef} onToggleSearch={() => setSearchOpen((value) => !value)} dark={dark} onToggleDark={() => setDark((value) => !value)} />
+          )}
+          overlay={editor && (
+            <SearchAndReplace
+              editor={editor}
+              open={active && searchOpen}
+              enableShortcut={active}
+              onClose={closeSearch}
+              onOpen={() => setSearchOpen(true)}
+              className="simple-editor-search-panel"
             />
-            <ListDropdownMenu
-              aria-label="列表"
-              tooltip="列表"
-              modal={false}
-              types={["bulletList", "orderedList"]}
-            />
-            <BlockquoteButton aria-label="引用" tooltip="引用" />
-            <CodeBlockButton aria-label="代码块" tooltip="代码块" />
-          </ToolbarGroup>
-
-          <ToolbarSeparator />
-
-          <ToolbarGroup>
-            <MarkButton type="bold" aria-label="加粗" tooltip="加粗" />
-            <MarkButton type="italic" aria-label="斜体" tooltip="斜体" />
-            <MarkButton type="strike" aria-label="删除线" tooltip="删除线" />
-            <MarkButton type="code" aria-label="行内代码" tooltip="行内代码" />
-            <MarkButton type="underline" aria-label="下划线" tooltip="下划线" />
-          </ToolbarGroup>
-          <ToolbarSeparator />
-          <ToolbarGroup>
-            {extra.map(([key, label, Icon]) => (
-              <Button
-                key={key}
-                type="button"
-                aria-label={label}
-                tooltip={label}
-                onMouseDown={(event) => event.preventDefault()}
-                disabled={!editor?.isEditable}
-                onClick={actions[key]}
-              >
-                <Icon aria-hidden="true" className="tiptap-button-icon" />
-              </Button>
-            ))}
-          </ToolbarGroup>
-        </Toolbar>
+          )}
+        />
+        {/* 浮动目录只挂载在可视化模式，不影响保存内容或源码视图。 */}
+        {active && editor && <SimpleToc editor={editor} />}
         <EditorContent
           editor={editor}
           role="presentation"
           className="simple-editor-content"
         />
+        {/* 仅可编辑的可视化正文挂载浮层；查找面板展开期间暂停正文菜单。 */}
+        {canShowBlockMenu && surface && editor && (
+          <>
+            <SimpleBlockMenu editor={editor} surface={surface} paused={pauseTools} onInsert={setInsertPosition} />
+            {/* 列宽参考线跟随表格插件，独立于操作菜单的显示状态。 */}
+            <SimpleTableResizeGuide editor={editor} surface={surface} />
+            {/* 图片、表格和选区工具就地出现，不增加常驻工具栏按钮。 */}
+            {!pauseTools && (
+              <>
+                <SimpleImageTools editor={editor} surface={surface} />
+                <SimpleTableTools editor={editor} surface={surface} />
+              </>
+            )}
+            <SimpleSelectionToolbar editor={editor} surface={surface} paused={pauseTools || insertPosition !== null} onOpenAI={setAIRequest} />
+            {!pauseTools && insertPosition === null && <SimpleSlashTrigger editor={editor} surface={surface} onOpen={setInsertPosition} />}
+            <SimpleSlashMenu editor={editor} surface={surface} actions={actions} onInsertIcon={onInsertIcon} paused={pauseTools} insertPosition={insertPosition} onDismissInsert={cancelBlockInsert} onOpenAI={setAIRequest} />
+            {!searchOpen && aiRequest && <SimpleInlineAI editor={editor} surface={surface} request={aiRequest} onClose={closeAI} />}
+          </>
+        )}
       </EditorContext.Provider>
     </div>
   );
 }
+
 /** 将 V2 的本地或云端文档接入官方模板。 */
-export function SimpleEditor(props: RichEditorProps) {
+export function SimpleEditor({
+  onInsertIcon,
+  ...props
+}: RichEditorProps & { onInsertIcon?: () => void }) {
   return (
-    <RichEditor {...props} toolbarVariant="simple" Surface={SimpleSurface} />
+    <InsertIconContext.Provider value={onInsertIcon}>
+      <RichEditor {...props} toolbarVariant="simple" Surface={SimpleSurface} />
+    </InsertIconContext.Provider>
   );
 }

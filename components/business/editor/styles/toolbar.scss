@@ -15,12 +15,19 @@
 
 .editor-page {
 
+  /* Markdown 和可视化模式共用旧版 V2 写作工具栏的颜色。 */
+  --editor-simple-toolbar-surface: #fff;
+  --editor-simple-toolbar-border: #e5e7eb;
+  --editor-simple-toolbar-icon: #8d99b0;
+  --editor-simple-toolbar-selected-surface: #f0f1f3;
+  --editor-simple-toolbar-selected-text: #24272b;
+
   .editor-toolbar.editor-toolbar-simple {
   --simple-toolbar-height: 44px;
   min-height: var(--simple-toolbar-height);
   padding: 5px 16px;
-  background: #fff;
-  border-bottom-color: #e5e7eb;
+  background: var(--editor-simple-toolbar-surface);
+  border-bottom-color: var(--editor-simple-toolbar-border);
   }
 
   .editor-toolbar.editor-toolbar-simple .editor-toolbar-group {
@@ -30,7 +37,7 @@
   .editor-toolbar.editor-toolbar-simple .editor-toolbar-group + .editor-toolbar-group {
   margin-left: 6px;
   padding-left: 9px;
-  border-left-color: #e5e7eb;
+  border-left-color: var(--editor-simple-toolbar-border);
   }
 
   .editor-toolbar.editor-toolbar-simple .studio-tool-button {
@@ -38,13 +45,13 @@
   min-width: 32px;
   height: 32px;
   border-radius: 7px;
-  color: #8d99b0;
+  color: var(--editor-simple-toolbar-icon);
   }
 }
 
 .editor-page .editor-toolbar.editor-toolbar-simple .studio-tool-button:hover, .editor-page .editor-toolbar.editor-toolbar-simple .studio-tool-button.active {
-  background: #f0f1f3;
-  color: #24272b;
+  background: var(--editor-simple-toolbar-selected-surface);
+  color: var(--editor-simple-toolbar-selected-text);
 }
 
 .editor-source-pane {
@@ -109,4 +116,11 @@
 .editor-page .editor-toolbar .studio-tool-button:hover, .editor-page .editor-toolbar .studio-tool-button.active {
   background: #edf1ff;
   color: #3955bc;
+}
+
+/* 编辑与预览在窄屏共用 32px 的基础控件尺寸。 */
+@media screen and (max-width: 850px) {
+  .editor-page {
+    --editor-mobile-control-size: 32px;
+  }
 }

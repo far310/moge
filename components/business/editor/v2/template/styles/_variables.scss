@@ -67,19 +67,6 @@
   --tt-gray-dark-800: rgba(224, 224, 225, 1);
   --tt-gray-dark-900: rgba(245, 245, 245, 1);
 
-  /* Brand colors */
-  --tt-brand-color-50: rgba(239, 238, 255, 1);
-  --tt-brand-color-100: rgba(222, 219, 255, 1);
-  --tt-brand-color-200: rgba(195, 189, 255, 1);
-  --tt-brand-color-300: rgba(157, 138, 255, 1);
-  --tt-brand-color-400: rgba(122, 82, 255, 1);
-  --tt-brand-color-500: rgba(98, 41, 255, 1);
-  --tt-brand-color-600: rgba(84, 0, 229, 1);
-  --tt-brand-color-700: rgba(75, 0, 204, 1);
-  --tt-brand-color-800: rgba(56, 0, 153, 1);
-  --tt-brand-color-900: rgba(43, 25, 102, 1);
-  --tt-brand-color-950: hsla(257, 100%, 9%, 1);
-
   /* Green */
   --tt-color-green-inc-5: hsla(129, 100%, 97%, 1);
   --tt-color-green-inc-4: hsla(129, 100%, 92%, 1);
@@ -188,8 +175,6 @@
   --tt-border-color-tint: var(--tt-gray-light-a-100);
   --tt-sidebar-bg-color: var(--tt-gray-light-100);
   --tt-scrollbar-color: var(--tt-gray-light-a-200);
-  --tt-cursor-color: var(--tt-brand-color-500);
-  --tt-selection-color: rgba(157, 138, 255, 0.2);
   --tt-card-bg-color: var(--white);
   --tt-card-border-color: var(--tt-gray-light-a-100);
 }
@@ -201,8 +186,6 @@
   --tt-border-color-tint: var(--tt-gray-dark-a-100);
   --tt-sidebar-bg-color: var(--tt-gray-dark-100);
   --tt-scrollbar-color: var(--tt-gray-dark-a-200);
-  --tt-cursor-color: var(--tt-brand-color-400);
-  --tt-selection-color: rgba(122, 82, 255, 0.2);
   --tt-card-bg-color: var(--tt-gray-dark-50);
   --tt-card-border-color: var(--tt-gray-dark-a-50);
 
@@ -299,4 +282,26 @@
   --tt-color-highlight-brown-contrast: rgba(184, 101, 69, 0.25);
   --tt-color-highlight-orange-contrast: rgba(233, 126, 37, 0.2);
   --tt-color-highlight-pink-contrast: rgba(220, 76, 145, 0.22);
+}
+
+/* 用工作台原有的交互色派生模板色阶，供输入框、查找和上传等控件使用。 */
+:is(.simple-editor-wrapper, .simple-editor-toolbar-row) {
+  --tt-brand-color-500: var(--studio-control-selected-color);
+  --tt-brand-color-50: color-mix(in oklab, var(--tt-brand-color-500) 8%, white);
+  --tt-brand-color-100: color-mix(in oklab, var(--tt-brand-color-500) 15%, white);
+  --tt-brand-color-200: color-mix(in oklab, var(--tt-brand-color-500) 25%, white);
+  --tt-brand-color-300: color-mix(in oklab, var(--tt-brand-color-500) 48%, white);
+  --tt-brand-color-400: color-mix(in oklab, var(--tt-brand-color-500) 62%, white);
+  --tt-brand-color-600: color-mix(in oklab, var(--tt-brand-color-500) 82%, black);
+  --tt-brand-color-700: color-mix(in oklab, var(--tt-brand-color-500) 69%, black);
+  --tt-brand-color-800: color-mix(in oklab, var(--tt-brand-color-500) 43%, black);
+  --tt-brand-color-900: color-mix(in oklab, var(--tt-brand-color-500) 23%, black);
+  --tt-brand-color-950: color-mix(in oklab, var(--tt-brand-color-500) 12%, black);
+  --tt-cursor-color: var(--studio-control-focus-color);
+  --tt-selection-color: color-mix(in oklab, var(--tt-brand-color-500) 22%, transparent);
+}
+
+.simple-editor-toolbar-row.dark {
+  --tt-cursor-color: var(--tt-brand-color-400);
+  --tt-selection-color: color-mix(in oklab, var(--tt-brand-color-400) 28%, transparent);
 }

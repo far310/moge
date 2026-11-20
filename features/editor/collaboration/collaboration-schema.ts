@@ -1,21 +1,55 @@
 import { getSchema } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 import { MarkdownManager } from "@tiptap/markdown";
-import Highlight from "@tiptap/extension-highlight";
-import Image from "@tiptap/extension-image";
-import { TableKit } from "@tiptap/extension-table";
-import { LayoutBlock, MarkdownUnderline, RawHtml } from "../content/tiptap-extensions";
+import { MarkdownImage } from "../content/markdown-image";
+import { resumeTableExtensions } from "@/features/editor/content/markdown-table";
+import TextAlign from "@tiptap/extension-text-align";
+import Subscript from "@tiptap/extension-subscript";
+import Superscript from "@tiptap/extension-superscript";
+import FindAndReplace from "@tiptap/extension-find-and-replace";
+import { Selection, TrailingNode } from "@tiptap/extensions";
+import { TaskItem, TaskList } from "@tiptap/extension-list";
+import {
+  LayoutBlock,
+  MarkdownHeading,
+  MarkdownParagraph,
+  MarkdownTextAlign,
+  MarkdownUnderline,
+  RawHtml,
+} from "../content/tiptap-extensions";
 import { ResumeIconNode } from "../content/resume-icon-node";
+import { ImageUploadNodeSchema } from "../content/image-upload-node";
+import { MarkdownHighlight, MarkdownTextColor } from "../content/markdown-text-colors";
+import { MarkdownTextFont } from "../content/markdown-text-font";
+import { MarkdownListItem, MarkdownOrderedList } from "../content/markdown-ordered-list";
+/** 提供协作编辑与云端 Markdown 投影共用的内容扩展。 */
 export function contentExtensions() {
   return [
-    StarterKit.configure({ underline: false, undoRedo: false }),
+    StarterKit.configure({ underline: false, undoRedo: false, heading: false, paragraph: false, orderedList: false, listItem: false }),
+    MarkdownOrderedList,
+    MarkdownListItem,
+    MarkdownHeading,
+    MarkdownParagraph,
+    MarkdownTextAlign,
     MarkdownUnderline,
     LayoutBlock,
     RawHtml,
     ResumeIconNode,
-    Image.configure({ allowBase64: true }),
-    TableKit,
-    Highlight,
+    MarkdownImage.configure({ allowBase64: true }),
+    ...resumeTableExtensions(),
+    TextAlign.configure({ types: ["heading", "paragraph"] }),
+    TaskList,
+    TaskItem.configure({ nested: true }),
+    Superscript,
+    Subscript,
+    FindAndReplace.configure({ searchDebounceMs: 300 }),
+    Selection,
+    TrailingNode,
+    ImageUploadNodeSchema,
+    // 协作客户端、服务端与 Markdown 投影统一保留文字颜色和局部字体。
+    MarkdownTextColor,
+    MarkdownHighlight,
+    MarkdownTextFont,
   ];
 }
 export const markdownManager = () =>

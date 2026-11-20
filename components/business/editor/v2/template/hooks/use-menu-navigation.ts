@@ -49,7 +49,7 @@ interface MenuNavigationOptions<T> {
 }
 
 /**
- * Hook that implements keyboard navigation for dropdown menus and command palettes.
+ * 处理工具栏、下拉菜单与命令面板的方向键导航。
  *
  * Handles arrow keys, tab, home/end, enter for selection, and escape to close.
  * Works with both Tiptap editors and regular DOM elements.
@@ -142,6 +142,8 @@ export function useMenuNavigation<T>({
 
         case "Enter": {
           if (event.isComposing) return false
+          // 工具栏里的原生按钮及 Radix 触发器需要接收 Enter，才能打开相应菜单。
+          if (orientation === "horizontal" && event.target !== containerRef?.current) return false
           event.preventDefault()
           if (selectedIndex !== -1 && items[selectedIndex]) {
             onSelect?.(items[selectedIndex])

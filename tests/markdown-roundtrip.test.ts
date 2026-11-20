@@ -8,6 +8,20 @@ import {
 } from "../features/editor/content/tiptap-extensions";
 import { ResumeIconNode as EditorIconNode } from "../components/business/resume/resume-icon-node";
 import { ResumeIconNode as SharedIconNode } from "../features/editor/content/resume-icon-node";
+import { documentSchema, markdownManager } from "../features/editor/collaboration/collaboration-schema";
+
+/** 局部字体与颜色、加粗共存，嵌套编号和起始值不随原稿投影丢失。 */
+it("协作 Markdown 往返保留局部字体和有序列表样式", () => {
+  const manager = markdownManager();
+  const doc = manager.parse('3. <span data-resume-list="A"></span><span data-resume-color="#123456"><span data-resume-font="serif">**标题**</span></span>\n   1. <span data-resume-list="I"></span>子项\n4. 下一项');
+  const output = manager.serialize(doc);
+  expect(output).toContain('3. <span data-resume-list="A"></span>');
+  expect(output).toContain('1. <span data-resume-list="I"></span>子项');
+  expect(output).toContain('<span data-resume-font="serif">');
+  // Schema 会统一标记顺序；Markdown 的等价嵌套不应被当作格式变化。
+  const schema = documentSchema();
+  expect(schema.nodeFromJSON(manager.parse(output)).eq(schema.nodeFromJSON(doc))).toBe(true);
+});
 
 describe.each([
   ["编辑器", EditorIconNode],

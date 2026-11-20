@@ -292,6 +292,24 @@ body:has(.editor-page .editor-body[data-resize-phase="dragging"]) {
   }
 }
 
+/* 只在正常双栏宽度以下柔化正文，拖到边缘时模糊随栏宽增加。模糊是状态提示，不随减少动态效果关闭。 */
+@media screen and (min-width: 851px) {
+  @container editor-pane (max-width: 250px) {
+    .editor-page :is(.content-editor, .preview-panel) > :not(.editor-pane-rail) {
+      filter: blur(clamp(0px, calc(12.5px - 5cqi), 5px));
+    }
+  }
+}
+
+@media screen and (min-width: 851px) and (prefers-reduced-motion: no-preference) {
+  /* 展开时让清晰度稍晚追上宽度，窄栏入口和小人始终清晰。 */
+  .editor-page .editor-body[data-resize-phase="settling"]
+    > :is(.content-editor, .preview-panel):not([data-collapsed])
+    > :not(.editor-pane-rail) {
+    transition: filter 140ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
+}
+
 /* 折页角色和竖排小字只作提示，指针仍可命中分栏拖拽区。 */
 .editor-page .editor-pane-rail-note {
   display: grid;
@@ -679,11 +697,12 @@ body:has(.editor-page .editor-body[data-resize-phase="dragging"]) {
 
   .editor-page {
 
+    /* 页头缩短后仍为 32px 工具按钮和简历保存状态留出空间。 */
     .editor-header {
     padding-inline: 10px;
     gap: 8px;
-    min-height: 56px;
-    height: 56px;
+    min-height: 46px;
+    height: 46px;
     }
 
     .editor-title input {

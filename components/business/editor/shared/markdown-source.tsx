@@ -26,16 +26,22 @@ import {
 } from "@codemirror/commands";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import {
+  ensureSyntaxTree,
   HighlightStyle,
   indentUnit,
   syntaxHighlighting,
 } from "@codemirror/language";
+import { resumeMarkdownLimit } from "@/features/resume/markdown/image";
 import { tags } from "@lezer/highlight";
 
 export interface MarkdownSourceHandle {
   /** 恢复键盘输入并保留 CodeMirror 的当前选区。 */
   focus: () => void;
   selection: () => { start: number; end: number };
+  /** 读取选区覆盖的顶层 Markdown 段落和标题，跳过代码、表格与列表。 */
+  alignmentTargets: () => { start: number; end: number }[];
+  /** 获取当前选区之后完整 Markdown 块的边界，供独立图片块插入。 */
+  blockEnd: () => number;
   replace: (
     start: number,
     end: number,
@@ -53,7 +59,8 @@ type Props = {
   editorRef: RefObject<MarkdownSourceHandle | null>;
   value: string;
   onChange: (value: string) => void;
-  onSelection: (position: number) => void;
+  /** 同步光标和选区起点，选区方向变化时工具栏也能更新。 */
+  onSelection: (head: number, anchor: number) => void;
   onScroll: (area: HTMLElement) => void;
   onHistory: (history: { undo: boolean; redo: boolean }) => void;
   onLimit: () => void;
@@ -127,7 +134,7 @@ export function MarkdownSource(props: Props) {
             spellcheck: "false",
           }),
           EditorState.transactionFilter.of((transaction) => {
-            if (!transaction.docChanged || transaction.newDoc.length <= 150000)
+            if (!transaction.docChanged || transaction.newDoc.length <= resumeMarkdownLimit)
               return transaction;
             latest.current.onLimit();
             return [];
@@ -175,7 +182,7 @@ export function MarkdownSource(props: Props) {
               latest.current.active &&
               (update.selectionSet || update.docChanged)
             )
-              latest.current.onSelection(update.state.selection.main.head);
+              latest.current.onSelection(update.state.selection.main.head, update.state.selection.main.anchor);
             if (update.docChanged) reportHistory();
           }),
         ],
@@ -204,6 +211,32 @@ export function MarkdownSource(props: Props) {
       selection: () => {
         const { from, to } = view.state.selection.main;
         return { start: from, end: to };
+      },
+      /** 读取选区覆盖的顶层标题和段落。 */
+      alignmentTargets() {
+        const state = view.state;
+        const { from, to } = state.selection.main;
+        const tree = ensureSyntaxTree(state, to, 30);
+        const targets: { start: number; end: number }[] = [];
+        for (let node = tree?.topNode.firstChild; node && node.from <= to; node = node.nextSibling) {
+          const touches = from === to
+            ? node.from <= from && from <= node.to
+            : node.from < to && from < node.to;
+          if (touches && /^(?:Paragraph|ATXHeading[1-6]|SetextHeading[12])$/.test(node.name)) {
+            targets.push({ start: state.doc.lineAt(node.from).from, end: state.doc.lineAt(node.to).to });
+          }
+        }
+        return targets;
+      },
+      /** 将插图定位到完整块之后，选中的文字和块内语法都保留。 */
+      blockEnd() {
+        const { state } = view;
+        const end = state.selection.main.to;
+        // 解析未完成时放到文档末尾，避免将图片插入尚未识别的块内部。
+        const tree = ensureSyntaxTree(state, state.doc.length, 30);
+        if (!tree) return state.doc.length;
+        const block = tree?.topNode.childBefore(end + 1);
+        return state.doc.lineAt(block && block.to >= end ? block.to : end).to;
       },
       replace(start, end, text, from = start + text.length, to = from) {
         if (view.state.readOnly) return;
@@ -238,6 +271,8 @@ export function MarkdownSource(props: Props) {
       redo: performRedo,
     };
     reportHistory();
+    // 工具栏初次挂载时同步当前光标，保证格式入口立即显示选中态。
+    latest.current.onSelection(view.state.selection.main.head, view.state.selection.main.anchor);
     return () => {
       initial.editorRef.current = null;
       viewRef.current = null;

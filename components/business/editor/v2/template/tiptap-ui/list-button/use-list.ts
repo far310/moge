@@ -14,11 +14,7 @@ import { ListTodoIcon } from "@/components/business/editor/v2/template/tiptap-ic
 
 // --- Lib ---
 import {
-  findNodePosition,
-  getSelectedBlockNodes,
   isNodeInSchema,
-  isNodeTypeSelected,
-  isValidPosition,
   selectionWithinConvertibleTypes,
 } from "@/components/business/editor/v2/template/lib/tiptap-utils"
 
@@ -54,9 +50,9 @@ export const listIcons = {
 }
 
 export const listLabels: Record<ListType, string> = {
-  bulletList: "Bullet List",
-  orderedList: "Ordered List",
-  taskList: "Task List",
+  bulletList: "无序列表",
+  orderedList: "有序列表",
+  taskList: "任务列表",
 }
 
 export const LIST_SHORTCUT_KEYS: Record<ListType, string> = {
@@ -65,177 +61,72 @@ export const LIST_SHORTCUT_KEYS: Record<ListType, string> = {
   taskList: "mod+shift+9",
 }
 
-/**
- * Checks if a list can be toggled in the current editor state
- */
-export function canToggleList(
-  editor: Editor | null,
-  type: ListType,
-  turnInto: boolean = true
-): boolean {
-  if (!editor || !editor.isEditable) return false
-  if (!isNodeInSchema(type, editor) || isNodeTypeSelected(editor, ["image"]))
-    return false
+/** 三种列表共用原生命令，由 Tiptap 负责互转、取消和嵌套层级。 */
+const toggleListCommands = {
+  bulletList: "toggleBulletList",
+  orderedList: "toggleOrderedList",
+  taskList: "toggleTaskList",
+} as const satisfies Record<ListType, string>
 
-  if (!turnInto) {
-    switch (type) {
-      case "bulletList":
-        return editor.can().toggleBulletList()
-      case "orderedList":
-        return editor.can().toggleOrderedList()
-      case "taskList":
-        return editor.can().toggleList("taskList", "taskItem")
-      default:
-        return false
-    }
-  }
+/** 块选区转换成节点内部的文字范围，普通光标和多行选区保持原位。 */
+function getListTextSelection(editor: Editor) {
+  const { selection, doc } = editor.state
+  if (!(selection instanceof NodeSelection) || selection.node.isLeaf) return null
 
-  // Ensure selection is in nodes we're allowed to convert
-  if (
-    !selectionWithinConvertibleTypes(editor, [
-      "paragraph",
-      "heading",
-      "bulletList",
-      "orderedList",
-      "taskList",
-      "blockquote",
-      "codeBlock",
-    ])
-  )
-    return false
-
-  // Either we can set list directly on the selection,
-  // or we can clear formatting/nodes to arrive at a list.
-  switch (type) {
-    case "bulletList":
-      return editor.can().toggleBulletList() || editor.can().clearNodes()
-    case "orderedList":
-      return editor.can().toggleOrderedList() || editor.can().clearNodes()
-    case "taskList":
-      return (
-        editor.can().toggleList("taskList", "taskItem") ||
-        editor.can().clearNodes()
-      )
-    default:
-      return false
-  }
+  const inner = TextSelection.between(doc.resolve(selection.from + 1), doc.resolve(selection.to - 1))
+  return inner instanceof TextSelection && inner.from > selection.from && inner.to < selection.to
+    ? inner
+    : null
 }
 
-/**
- * Checks if list is currently active
- */
+/** 检查选区是否支持列表命令，同时保留原生的标题及代码块转段落能力。 */
+export function canToggleList(editor: Editor | null, type: ListType): boolean {
+  if (!editor?.isEditable || editor.isDestroyed || !isNodeInSchema(type, editor)) return false
+  if (!selectionWithinConvertibleTypes(editor, [
+    "paragraph", "heading", "bulletList", "orderedList", "taskList", "blockquote", "codeBlock",
+  ])) return false
+
+  const selection = getListTextSelection(editor)
+  if (editor.state.selection instanceof NodeSelection && !selection) return false
+
+  const chain = editor.can().chain()
+  if (selection) {
+    chain.command(({ tr }) => {
+      tr.setSelection(selection)
+      return true
+    })
+  }
+  if (chain[toggleListCommands[type]]().run()) return true
+
+  // can() 不会执行原生命令内部的 clearNodes；仅为可能需要先转段落的选区保留入口。
+  const { doc, selection: { from, to } } = editor.state
+  let needsParagraph = false
+  doc.nodesBetween(from, to, (node) => {
+    if (node.type.name === "heading" || node.type.name === "codeBlock") needsParagraph = true
+    return !needsParagraph
+  })
+  return needsParagraph
+}
+
+/** 返回当前文字选区或直接选中的块是否已经是指定类型。 */
 export function isListActive(editor: Editor | null, type: ListType): boolean {
-  if (!editor || !editor.isEditable) return false
-
-  switch (type) {
-    case "bulletList":
-      return editor.isActive("bulletList")
-    case "orderedList":
-      return editor.isActive("orderedList")
-    case "taskList":
-      return editor.isActive("taskList")
-    default:
-      return false
-  }
+  return !!editor?.isEditable && editor.isActive(type)
 }
 
-/**
- * Toggles list in the editor
- */
+/** 在同一事务内切换列表，命令失败时保留原文和选区。 */
 export function toggleList(editor: Editor | null, type: ListType): boolean {
-  if (!editor || !editor.isEditable) return false
-  if (!canToggleList(editor, type)) return false
+  if (!editor || !canToggleList(editor, type)) return false
 
-  try {
-    const view = editor.view
-    let state = view.state
-    let tr = state.tr
-
-    const blocks = getSelectedBlockNodes(editor)
-
-    // In case a selection contains multiple blocks, we only allow
-    // toggling to node if there's exactly one block selected
-    // we also dont block the canToggle since it will fall back to the bottom logic
-    const isPossibleToTurnInto =
-      selectionWithinConvertibleTypes(editor, [
-        "paragraph",
-        "heading",
-        "bulletList",
-        "orderedList",
-        "taskList",
-        "blockquote",
-        "codeBlock",
-      ]) && blocks.length === 1
-
-    // No selection, find the the cursor position
-    if (
-      (state.selection.empty || state.selection instanceof TextSelection) &&
-      isPossibleToTurnInto
-    ) {
-      const pos = findNodePosition({
-        editor,
-        node: state.selection.$anchor.node(1),
-      })?.pos
-      if (!isValidPosition(pos)) return false
-
-      tr = tr.setSelection(NodeSelection.create(state.doc, pos))
-      view.dispatch(tr)
-      state = view.state
-    }
-
-    const selection = state.selection
-
-    let chain = editor.chain().focus()
-
-    // Handle NodeSelection
-    if (selection instanceof NodeSelection) {
-      const firstChild = selection.node.firstChild?.firstChild
-      const lastChild = selection.node.lastChild?.lastChild
-
-      const from = firstChild
-        ? selection.from + firstChild.nodeSize
-        : selection.from + 1
-
-      const to = lastChild
-        ? selection.to - lastChild.nodeSize
-        : selection.to - 1
-
-      const resolvedFrom = state.doc.resolve(from)
-      const resolvedTo = state.doc.resolve(to)
-
-      chain = chain
-        .setTextSelection(TextSelection.between(resolvedFrom, resolvedTo))
-        .clearNodes()
-    }
-
-    if (editor.isActive(type)) {
-      // Unwrap list
-      chain
-        .liftListItem("listItem")
-        .lift("bulletList")
-        .lift("orderedList")
-        .lift("taskList")
-        .run()
-    } else {
-      // Wrap in specific list type
-      const toggleMap: Record<ListType, () => typeof chain> = {
-        bulletList: () => chain.toggleBulletList(),
-        orderedList: () => chain.toggleOrderedList(),
-        taskList: () => chain.toggleList("taskList", "taskItem"),
-      }
-
-      const toggle = toggleMap[type]
-      if (!toggle) return false
-
-      toggle().run()
-    }
-
-    editor.chain().focus().selectTextblockEnd().run()
-
-    return true
-  } catch {
-    return false
-  }
+  const selection = getListTextSelection(editor)
+  const changed = editor.commands.command(({ tr, commands }) => {
+    if (selection) tr.setSelection(selection)
+    const success = commands[toggleListCommands[type]]()
+    // 原生命令可能先尝试转段落再包裹列表，失败时丢弃这次局部修改。
+    if (!success) tr.setMeta("preventDispatch", true)
+    return success
+  })
+  if (changed) editor.commands.focus()
+  return changed
 }
 
 /**

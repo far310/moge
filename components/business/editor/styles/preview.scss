@@ -304,3 +304,20 @@
   color: #3955bc;
   background: #eaf0ff;
 }
+
+/* 移动端预览按钮与开关统一为 32px，文字和百分比可按内容扩宽。 */
+@media screen and (max-width: 850px) {
+  .editor-page .preview-panel .preview-tools {
+    height: auto;
+    padding: 1px 8px;
+    gap: 3px;
+
+    button,
+    .studio-fit .switch__content {
+      min-width: var(--editor-mobile-control-size);
+      min-height: var(--editor-mobile-control-size);
+      height: var(--editor-mobile-control-size);
+      justify-content: center;
+    }
+  }
+}

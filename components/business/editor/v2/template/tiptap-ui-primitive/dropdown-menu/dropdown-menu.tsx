@@ -1,7 +1,9 @@
 "use client"
 
+import { useContext } from "react"
+import { OverlayContainerContext } from "../../hooks/use-overlay-container"
 import * as DropdownMenuPrimitive from "@radix-ui/react-dropdown-menu"
-import { cn } from "@/components/business/editor/v2/template/lib/tiptap-utils"
+import { cn } from "cn"
 import { CheckIcon } from "@/components/business/editor/v2/template/tiptap-icons/check-icon"
 
 import "@/components/business/editor/v2/template/tiptap-ui-primitive/dropdown-menu/dropdown-menu.scss"
@@ -36,20 +38,31 @@ function DropdownMenuTrigger({
   )
 }
 
+/** 渲染工具栏浮层，优先挂载到编辑器容器以继承主题变量。 */
 function DropdownMenuContent({
   className,
   align = "start",
   sideOffset = 4,
   ...props
 }: React.ComponentProps<typeof DropdownMenuPrimitive.Content>) {
+  const container = useContext(OverlayContainerContext) ?? undefined
   return (
-    <DropdownMenuPrimitive.Portal>
+    <DropdownMenuPrimitive.Portal container={container}>
       <DropdownMenuPrimitive.Content
         data-slot="tiptap-dropdown-menu-content"
         sideOffset={sideOffset}
+        collisionPadding={8}
         align={align}
         className={cn("tiptap-dropdown-menu-content", className)}
-        onCloseAutoFocus={(e) => e.preventDefault()}
+        onCloseAutoFocus={(event) => {
+          // 命令可能已将焦点交还正文，插入图标也可能已打开另一个对话框。
+          const menu = event.target as HTMLElement | null
+          const document = menu?.ownerDocument
+          const focused = document?.activeElement
+          if (menu && focused && focused !== document?.body && !menu.contains(focused)) {
+            event.preventDefault()
+          }
+        }}
         {...props}
       />
     </DropdownMenuPrimitive.Portal>
@@ -239,6 +252,7 @@ function DropdownMenuSubContent({
   return (
     <DropdownMenuPrimitive.SubContent
       data-slot="tiptap-dropdown-menu-sub-content"
+      collisionPadding={8}
       className={cn("tiptap-dropdown-menu-sub-content", className)}
       {...props}
     />

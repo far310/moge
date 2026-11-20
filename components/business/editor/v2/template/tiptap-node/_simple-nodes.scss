@@ -1,0 +1,115 @@
+@use "sass:meta";
+
+/* 在 V2 正文容器内加载公开模板的节点样式；上传组件由其 NodeView 自行加载。 */
+.simple-editor-wrapper .simple-editor-content {
+  @include meta.load-css("paragraph-node/paragraph-node");
+  @include meta.load-css("code-block-node/code-block-node");
+  @include meta.load-css("list-node/list-node");
+  @include meta.load-css("image-node/image-node");
+
+  .tiptap.ProseMirror {
+    /* 正文采用 12px 基准，并压过模板段落默认 16px 的字号和固定大间距。 */
+    font-size: 0.75rem;
+    line-height: 1.55;
+    color: var(--editor-simple-toolbar-selected-text);
+    --simple-editor-paragraph-gap: 0.65em;
+
+    :is(h1, h2, h3, h4) {
+      color: inherit;
+      font-style: inherit;
+      margin-block-end: 0;
+    }
+    h1 { font-size: 1.4em; font-weight: 700; margin-block-start: 2.2em; }
+    h2 { font-size: 1.2em; font-weight: 700; margin-block-start: 1.8em; }
+    h3 { font-size: 1.08em; font-weight: 600; margin-block-start: 1.5em; }
+    h4 { font-size: 1em; font-weight: 600; margin-block-start: 1.4em; }
+    :is(h1, h2, h3, h4):first-child { margin-block-start: 0; }
+
+    /* 覆盖模板中 16px 段落和 20px 间距，列表与表格内文字继续继承正文规格。 */
+    p:not(td p):not(th p) {
+      margin-block: 0;
+      font-size: inherit;
+      line-height: inherit;
+    }
+    p:not(:first-child):not(td p):not(th p) {
+      margin-block-start: var(--simple-editor-paragraph-gap);
+    }
+    :is(ol, ul) {
+      margin-block: 1.1em;
+      padding-inline-start: 1.35em;
+    }
+    pre {
+      max-width: 100%;
+      margin-block: 1em;
+      padding: 0.7em;
+      overflow: auto;
+      font-size: inherit;
+      line-height: 1.5;
+    }
+    pre > code { font: inherit; font-family: monospace; padding: 0; }
+    .is-empty.with-slash[data-placeholder]::before { content: "输入正文，或输入 / 选择命令…"; }
+
+    /* 引用边线、任务勾选与图片选框沿用当前页面主题。 */
+    --tt-checklist-bg-active-color: var(--studio-control-selected-color);
+    --tt-checklist-border-active-color: var(--studio-control-selected-color);
+    blockquote {
+      margin-block: 1.2em;
+      border: 0;
+      border-inline-start: 0.25em solid var(--editor-simple-toolbar-selected-text);
+      padding: 0.375em 0.85em;
+    }
+
+    /* 当前 StarterKit 输出原生 hr，给该元素本身设置可见线条和块间距。 */
+    hr {
+      /* 给细线增加轻量命中区，并从外边距扣回增量，保持原有段落节奏。 */
+      margin-block: 2.2em;
+      height: 8px;
+      border: 0;
+      background: linear-gradient(
+        to bottom,
+        transparent calc(50% - .5px),
+        var(--editor-simple-toolbar-border) calc(50% - .5px) calc(50% + .5px),
+        transparent calc(50% + .5px)
+      );
+      position: relative;
+
+      /* 选中线和细描边都直接采用编辑器焦点色，避免出现独立强调色。 */
+      &.ProseMirror-selectednode {
+        border-radius: 999px;
+        background: var(--tt-cursor-color);
+        outline: 1px solid var(--tt-cursor-color);
+        outline-offset: 2px;
+      }
+    }
+  }
+}
+
+/* 按可视化面板实际宽度分档，拖窄桌面分栏时也同步压缩文字和节奏。 */
+@container (max-width: 640px) {
+  .simple-editor-wrapper .simple-editor-content .tiptap.ProseMirror {
+    font-size: 0.71875rem;
+    line-height: 1.5;
+    --simple-editor-paragraph-gap: 0.55em;
+
+    h1 { font-size: 1.35em; margin-block-start: 1.9em; }
+    h2 { font-size: 1.16em; margin-block-start: 1.6em; }
+    h3 { font-size: 1.05em; margin-block-start: 1.35em; }
+    h4 { margin-block-start: 1.25em; }
+    :is(ol, ul) { margin-block: 0.9em; padding-inline-start: 1.25em; }
+    pre { margin-block: 0.85em; padding: 0.6em; }
+    blockquote { margin-block: 0.9em; }
+    hr { margin-block: 1.8em; height: 7px; }
+  }
+}
+
+/* 手机窄栏再收一级，避免正文和标题把有限的阅读宽度占满。 */
+@container (max-width: 420px) {
+  .simple-editor-wrapper .simple-editor-content .tiptap.ProseMirror {
+    font-size: 0.6875rem;
+    --simple-editor-paragraph-gap: 0.5em;
+
+    h1 { font-size: 1.3em; margin-block-start: 1.7em; }
+    h2 { font-size: 1.12em; margin-block-start: 1.45em; }
+    h3 { font-size: 1.03em; margin-block-start: 1.2em; }
+  }
+}

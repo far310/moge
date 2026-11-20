@@ -19,33 +19,34 @@
   flex-shrink: 0;
 }
 
+/* 收紧操作组的横向间距，为章节标题留出更多可见空间。 */
 .editor-outline-actions {
-
   display: flex;
-  gap: 4px;
+  gap: 2px;
   align-items: center;
   flex-shrink: 0;
-  padding-left: 8px;
-  border-left: 1px solid #e1e6ee;
+  padding-inline-start: 4px;
+  border-inline-start: 1px solid #e1e6ee;
 
   button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 28px;
-  min-height: 28px;
-  border-radius: 5px;
-  color: #58657a;
-  cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 24px;
+    min-height: 28px;
+    padding-inline: 0;
+    border-radius: 5px;
+    color: #58657a;
+    cursor: pointer;
   }
 
   button:disabled {
-  opacity: 0.35;
-  cursor: default;
+    opacity: 0.35;
+    cursor: default;
   }
 
   .editor-add-section {
-  color: #3955bc;
+    color: #3955bc;
   }
 }
 
@@ -198,23 +199,31 @@
   }
 }
 
-@media (pointer: coarse) {
-
-  .editor-page .editor-mode-tabs .toggle-button {
-    min-width: 44px;
-    min-height: 44px;
+/* 章节栏随点按目标撑开，列表可以单独横滑，右侧操作始终可见。 */
+@media screen and (max-width: 850px), screen and (pointer: coarse) {
+  .editor-outline {
+    height: auto;
+    padding: 4px 8px;
+    gap: 6px;
   }
 
-  .editor-outline-actions button, .editor-section-chip, .editor-section-suggestions button {
-    min-height: 44px;
+  .editor-outline-actions button, .editor-section-chip {
+    min-height: var(--editor-mobile-control-size, 44px);
   }
 
+  /* 点按按钮保留纵向尺寸，横向占用独立于其他工具栏。 */
   .editor-outline-actions button {
-    min-width: 44px;
+    min-width: 28px;
   }
 
+  /* 添加章节弹窗中的建议项仍保留较大的点按区域。 */
+  .editor-section-suggestions button {
+    min-height: 44px;
+  }
+
+  /* 拖动把手与章节按钮同高，减小宽度为可横滑的标题留出空间。 */
   .editor-section-grip {
-    width: 44px;
+    width: 24px;
   }
 }
 

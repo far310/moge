@@ -1,0 +1,319 @@
+"use client"
+
+import { forwardRef, useCallback, useEffect, useState } from "react"
+import type { Editor } from "@tiptap/react"
+
+// --- Hooks ---
+import { useIsBreakpoint } from "@/components/business/editor/v2/template/hooks/use-is-breakpoint"
+import { useTiptapEditor } from "@/components/business/editor/v2/template/hooks/use-tiptap-editor"
+
+// --- Icons ---
+import { CornerDownLeftIcon } from "@/components/business/editor/v2/template/tiptap-icons/corner-down-left-icon"
+import { ExternalLinkIcon } from "@/components/business/editor/v2/template/tiptap-icons/external-link-icon"
+import { LinkIcon } from "@/components/business/editor/v2/template/tiptap-icons/link-icon"
+import { TrashIcon } from "@/components/business/editor/v2/template/tiptap-icons/trash-icon"
+
+// --- Tiptap UI ---
+import type { UseLinkPopoverConfig } from "@/components/business/editor/v2/template/tiptap-ui/link-popover"
+import { useLinkPopover } from "@/components/business/editor/v2/template/tiptap-ui/link-popover"
+
+// --- UI Primitives ---
+import type { ButtonProps } from "@/components/business/editor/v2/template/tiptap-ui-primitive/button"
+import { Button } from "@/components/business/editor/v2/template/tiptap-ui-primitive/button"
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/business/editor/v2/template/tiptap-ui-primitive/popover"
+import { Separator } from "@/components/business/editor/v2/template/tiptap-ui-primitive/separator"
+import {
+  Card,
+  CardBody,
+  CardItemGroup,
+} from "@/components/business/editor/v2/template/tiptap-ui-primitive/card"
+import { Input } from "@/components/business/editor/v2/template/tiptap-ui-primitive/input"
+import { ButtonGroup } from "@/components/business/editor/v2/template/tiptap-ui-primitive/button-group"
+
+import "./link-popover.scss"
+
+export interface LinkMainProps {
+  /**
+   * The URL to set for the link.
+   */
+  url: string
+  /**
+   * Function to update the URL state.
+   */
+  setUrl: React.Dispatch<React.SetStateAction<string | null>>
+  /**
+   * Function to set the link in the editor.
+   */
+  setLink: () => void
+  /**
+   * Function to remove the link from the editor.
+   */
+  removeLink: () => void
+  /**
+   * Function to open the link.
+   */
+  openLink: () => void
+  /**
+   * Whether the link is currently active in the editor.
+   */
+  isActive: boolean
+}
+
+export interface LinkPopoverProps
+  extends Omit<ButtonProps, "type">, UseLinkPopoverConfig {
+  /**
+   * Callback for when the popover opens or closes.
+   */
+  onOpenChange?: (isOpen: boolean) => void
+  /**
+   * Whether to automatically open the popover when a link is active.
+   * @default true
+   */
+  autoOpenOnLinkActive?: boolean
+}
+
+/**
+ * Link button component for triggering the link popover
+ */
+export const LinkButton = forwardRef<HTMLButtonElement, ButtonProps>(
+  ({ className, children, ...props }, ref) => {
+    return (
+      <Button
+        type="button"
+        className={className}
+        variant="ghost"
+        role="button"
+        tabIndex={-1}
+        aria-label="链接"
+        tooltip="链接"
+        ref={ref}
+        {...props}
+      >
+        {children || <LinkIcon className="tiptap-button-icon" />}
+      </Button>
+    )
+  }
+)
+
+LinkButton.displayName = "LinkButton"
+
+/**
+ * Main content component for the link popover
+ */
+const LinkMain: React.FC<LinkMainProps> = ({
+  url,
+  setUrl,
+  setLink,
+  removeLink,
+  openLink,
+  isActive,
+}) => {
+  const isMobile = useIsBreakpoint()
+
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === "Enter") {
+      event.preventDefault()
+      setLink()
+    }
+  }
+
+  return (
+    <Card
+      style={{
+        ...(isMobile ? { boxShadow: "none", border: 0 } : {}),
+      }}
+    >
+      <CardBody
+        style={{
+          ...(isMobile ? { padding: 0 } : {}),
+        }}
+      >
+        <CardItemGroup orientation="horizontal">
+          <Input
+            type="url"
+            placeholder="粘贴链接…"
+            aria-label="链接地址"
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+            onKeyDown={handleKeyDown}
+            autoFocus
+            autoComplete="off"
+            autoCorrect="off"
+            autoCapitalize="off"
+            className="tiptap-link-input"
+          />
+
+          <ButtonGroup>
+            <Button
+              type="button"
+              onClick={setLink}
+              aria-label="应用链接"
+              title="应用链接"
+              disabled={!url && !isActive}
+              variant="ghost"
+            >
+              <CornerDownLeftIcon className="tiptap-button-icon" />
+            </Button>
+          </ButtonGroup>
+
+          <Separator />
+
+          <ButtonGroup>
+            <ButtonGroup>
+              <Button
+                type="button"
+                onClick={openLink}
+                aria-label="在新窗口打开链接"
+                title="在新窗口打开链接"
+                disabled={!url && !isActive}
+                variant="ghost"
+              >
+                <ExternalLinkIcon className="tiptap-button-icon" />
+              </Button>
+            </ButtonGroup>
+
+            <ButtonGroup>
+              <Button
+                type="button"
+                onClick={removeLink}
+                aria-label="移除链接"
+                title="移除链接"
+                disabled={!url && !isActive}
+                variant="ghost"
+              >
+                <TrashIcon className="tiptap-button-icon" />
+              </Button>
+            </ButtonGroup>
+          </ButtonGroup>
+        </CardItemGroup>
+      </CardBody>
+    </Card>
+  )
+}
+
+/**
+ * Link content component for standalone use
+ */
+export const LinkContent: React.FC<{
+  editor?: Editor | null
+}> = ({ editor }) => {
+  const linkPopover = useLinkPopover({
+    editor,
+  })
+
+  return <LinkMain {...linkPopover} />
+}
+
+/**
+ * Link popover component for Tiptap editors.
+ *
+ * For custom popover implementations, use the `useLinkPopover` hook instead.
+ */
+export const LinkPopover = forwardRef<HTMLButtonElement, LinkPopoverProps>(
+  (
+    {
+      editor: providedEditor,
+      hideWhenUnavailable = false,
+      onSetLink,
+      onOpenChange,
+      autoOpenOnLinkActive = true,
+      onClick,
+      children,
+      ...buttonProps
+    },
+    ref
+  ) => {
+    const { editor } = useTiptapEditor(providedEditor)
+    const [isOpen, setIsOpen] = useState(false)
+
+    const {
+      isVisible,
+      canSet,
+      isActive,
+      url,
+      setUrl,
+      setLink,
+      removeLink,
+      openLink,
+      label,
+      Icon,
+    } = useLinkPopover({
+      editor,
+      hideWhenUnavailable,
+      onSetLink,
+    })
+
+    const shouldAutoOpen =
+      autoOpenOnLinkActive && !!editor?.isFocused && isActive
+
+    const handleOnOpenChange = useCallback(
+      (nextIsOpen: boolean) => {
+        setIsOpen(nextIsOpen)
+        onOpenChange?.(nextIsOpen)
+      },
+      [onOpenChange]
+    )
+
+    const handleSetLink = useCallback(() => {
+      setLink()
+      setIsOpen(false)
+    }, [setLink])
+
+    const handleClick = useCallback(
+      (event: React.MouseEvent<HTMLButtonElement>) => {
+        onClick?.(event)
+        if (event.defaultPrevented) return
+        setIsOpen(!isOpen)
+      },
+      [onClick, isOpen]
+    )
+
+    useEffect(() => {
+      if (shouldAutoOpen) {
+        setIsOpen(true)
+      }
+    }, [shouldAutoOpen])
+
+    if (!isVisible) {
+      return null
+    }
+
+    return (
+      <Popover open={isOpen} onOpenChange={handleOnOpenChange}>
+        <PopoverTrigger asChild>
+          <LinkButton
+            disabled={!canSet}
+            data-active-state={isActive ? "on" : "off"}
+            data-disabled={!canSet}
+            aria-label={label}
+            aria-pressed={isActive}
+            onClick={handleClick}
+            {...buttonProps}
+            ref={ref}
+          >
+            {children ?? <Icon className="tiptap-button-icon" />}
+          </LinkButton>
+        </PopoverTrigger>
+
+        <PopoverContent collisionPadding={4}>
+          <LinkMain
+            url={url}
+            setUrl={setUrl}
+            setLink={handleSetLink}
+            removeLink={removeLink}
+            openLink={openLink}
+            isActive={isActive}
+          />
+        </PopoverContent>
+      </Popover>
+    )
+  }
+)
+
+LinkPopover.displayName = "LinkPopover"
+
+export default LinkPopover

@@ -25,6 +25,12 @@ $studio-segment-radius: 10px;
   font-size: 13px;
 }
 
+/* 分段控件和编辑器浮层共用工作台原有的选中与焦点色。 */
+:where(.editor-page, .studio-segments) {
+  --studio-control-selected-color: #3955bc;
+  --studio-control-focus-color: #4f6ee5;
+}
+
 .studio-segments {
   display: inline-flex;
   flex-shrink: 0;
@@ -48,12 +54,12 @@ $studio-segment-radius: 10px;
 
     &[data-selected="true"], &[aria-pressed="true"] {
       background: #fff;
-      color: #3955bc;
+      color: var(--studio-control-selected-color);
       box-shadow: 0 1px 4px #0f172a14;
     }
 
     &[data-focus-visible="true"] {
-      outline: 2px solid #4f6ee5;
+      outline: 2px solid var(--studio-control-focus-color);
       outline-offset: 2px;
     }
   }

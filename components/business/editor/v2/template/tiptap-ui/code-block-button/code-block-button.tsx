@@ -102,7 +102,7 @@ export const CodeBlockButton = forwardRef<
         tabIndex={-1}
         aria-label={label}
         aria-pressed={isActive}
-        tooltip="Code Block"
+        tooltip="代码块"
         onClick={handleClick}
         {...buttonProps}
         ref={ref}

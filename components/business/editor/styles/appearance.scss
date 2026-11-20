@@ -537,24 +537,34 @@
 
   .editor-page {
 
+    /* 保留编辑、预览和样式的文字入口，收紧分段外框与行内留白。 */
     .mobile-editor-switch {
-    display: flex;
-    gap: 8px;
-    padding: 7px 12px;
-    background: #fff;
-    border-bottom: 1px solid #e5e9ef;
-    }
+      display: flex;
+      align-self: stretch;
+      flex-shrink: 0;
+      gap: 6px;
+      margin: 0;
+      padding: 4px 8px;
+      background: #fff;
+      border-bottom: 1px solid #e5e9ef;
 
-    .mobile-editor-switch .studio-segments {
-    flex: 1;
-    }
+      .studio-segments {
+        flex: 1;
+        padding: 2px;
+      }
 
-    .mobile-editor-switch .toggle-button {
-    flex: 1;
-    }
+      .toggle-button {
+        flex: 1;
+        min-height: var(--editor-mobile-control-size);
+        height: var(--editor-mobile-control-size);
+        padding-block: 0;
+      }
 
-    .mobile-editor-switch > .button {
-    min-height: 36px;
+      > .button {
+        min-width: var(--editor-mobile-control-size);
+        min-height: var(--editor-mobile-control-size);
+        height: var(--editor-mobile-control-size);
+      }
     }
   }
 }

@@ -1,0 +1,154 @@
+/* 零高度粘性锚点把目录叠在正文右侧，展开不会占用编辑区高度或改变分栏。 */
+.simple-toc-anchor {
+  position: sticky;
+  inset-block-start: 64px;
+  z-index: 10;
+  align-self: flex-end;
+  flex: 0 0 0;
+  inline-size: 34px;
+  block-size: 0;
+  margin-inline-end: 6px;
+}
+
+/* 宽屏为目录入口留出间距，手机正文沿用原本的内边距。 */
+@media screen and (width > 850px) {
+  .simple-editor-wrapper:has(.simple-toc-anchor) .simple-editor-content .simple-editor {
+    padding-inline-end: 46px;
+  }
+
+  @media (pointer: coarse) {
+    .simple-editor-wrapper:has(.simple-toc-anchor) .simple-editor-content .simple-editor {
+      padding-inline-end: 56px;
+    }
+  }
+}
+
+.simple-toc {
+  position: absolute;
+  inset-inline-end: 0;
+  inset-block-start: 14px;
+  color: var(--editor-simple-toolbar-selected-text);
+}
+
+.simple-toc .simple-toc-trigger {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-inline-size: 34px;
+  min-block-size: 28px;
+  block-size: auto;
+  padding: 4px;
+  border: 0;
+  background: transparent;
+  color: var(--editor-simple-toolbar-icon);
+}
+
+/* 仅收紧短线的视觉尺寸，保留外层按钮的悬停范围。 */
+.simple-toc-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: clamp(3px, calc((100cqh - 134px) / 18), 6px);
+  padding-block: 6px;
+}
+
+.simple-toc-mark {
+  inline-size: 16px;
+  block-size: 2px;
+  border-radius: 99px;
+  background: var(--editor-simple-toolbar-border);
+
+  &[data-nested] {
+    inline-size: 11px;
+  }
+
+  &[data-current] {
+    background: var(--editor-simple-toolbar-selected-text);
+  }
+}
+
+/* 展开列表贴住短线入口，指针可连续移入，不会经过会关闭面板的空隙。 */
+.simple-toc-panel {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 100%;
+  inline-size: min(14rem, calc(100cqw - 58px));
+  max-block-size: max(52px, calc(100cqh - 92px));
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+  margin: 0;
+  list-style: none;
+  border: 1px solid var(--editor-simple-toolbar-border);
+  border-radius: 12px;
+  background: var(--editor-simple-toolbar-surface, #fff);
+  box-shadow: var(--tt-shadow-elevated-md);
+}
+
+.simple-toc .simple-toc-item {
+  display: flex;
+  justify-content: flex-start;
+  align-items: center;
+  inline-size: 100%;
+  min-inline-size: 0;
+  block-size: 28px;
+  min-block-size: 28px;
+  padding-block: 0;
+  padding-inline: calc(8px + var(--toc-indent)) 8px;
+  font-size: 0.8125rem;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: inherit;
+  text-align: start;
+
+  span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  &[data-hovered],
+  &[data-focus-visible] {
+    background: var(--editor-simple-toolbar-selected-surface);
+  }
+
+  &[aria-current="location"] {
+    color: var(--studio-control-selected-color, var(--accent));
+    font-weight: 600;
+  }
+}
+
+/* 窄屏和触屏保留短线入口的点按高度。 */
+@media screen and (max-width: 850px), screen and (pointer: coarse) {
+  .simple-toc .simple-toc-trigger {
+    min-inline-size: 44px;
+  }
+
+  .simple-toc .simple-toc-trigger,
+  .simple-toc .simple-toc-item {
+    min-block-size: 44px;
+  }
+}
+
+/* 手机目录叠放在编辑区边缘，短线贴右以减少对正文的遮挡。 */
+@media screen and (max-width: 850px) {
+  .simple-toc-anchor {
+    inline-size: 0;
+    margin-inline-end: 2px;
+  }
+
+  .simple-toc .simple-toc-trigger {
+    min-inline-size: var(--editor-mobile-control-size, 32px);
+    justify-content: flex-end;
+    padding-inline: 2px;
+  }
+
+  .simple-toc-mark {
+    inline-size: 12px;
+
+    &[data-nested] {
+      inline-size: 8px;
+    }
+  }
+}

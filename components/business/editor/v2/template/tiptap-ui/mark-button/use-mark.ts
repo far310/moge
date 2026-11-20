@@ -129,8 +129,17 @@ export function shouldShowButton(props: {
 /**
  * Gets the formatted mark name
  */
+/** 将 Tiptap 标记名转换成按钮和提示使用的中文名称。 */
 export function getFormattedMarkName(type: Mark): string {
-  return type.charAt(0).toUpperCase() + type.slice(1)
+  return {
+    bold: "加粗",
+    italic: "斜体",
+    underline: "下划线",
+    strike: "删除线",
+    code: "行内代码",
+    superscript: "上标",
+    subscript: "下标",
+  }[type]
 }
 
 /**

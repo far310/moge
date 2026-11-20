@@ -8,14 +8,16 @@ export class ApiError extends Error {
     super(message);
   }
 }
-/** 调用同源平台 API，自动编码 JSON 或直接发送 FormData。 */
+/** 调用同源平台 API，自动编码 JSON 或直接发送 FormData，可停止等待响应。 */
 export async function api<T = unknown>(
   path: string,
   method = "GET",
   value?: unknown,
+  signal?: AbortSignal,
 ): Promise<T> {
   const response = await fetch("/api/platform/" + path, {
     method,
+    signal,
     credentials: "same-origin",
     cache: "no-store",
     headers:

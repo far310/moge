@@ -1,3 +1,5 @@
+import { markdownAlignmentBlock } from "../markdown/alignment";
+
 export interface ResumeSection {
   title: string;
   level: 1 | 2;
@@ -13,10 +15,14 @@ export function getSectionTagTitle(title: string) {
   return Array.from(text).slice(0, 4).join("") || "章节";
 }
 
-/** Only document-level headings form chapters; fenced code and layout columns
- * stay inside their parent chapter and move with it, without reserializing it. */
+/** 顶层标题形成章节，移动章节时一并保留其对齐围栏；代码和双栏中的标题不形成章节。 */
 export function getResumeSections(markdown: string): ResumeSection[] {
   const sections: ResumeSection[] = [];
+  const alignedStarts = new Map<number, number>();
+  for (const match of markdown.matchAll(new RegExp(markdownAlignmentBlock, "gm"))) {
+    const headingPosition = match.index + match[0].indexOf("\n\n") + 2;
+    alignedStarts.set(headingPosition, match.index);
+  }
   let fence: { character: string; length: number } | null = null;
   let layout = false;
   let comment = false;
@@ -60,7 +66,8 @@ export function getResumeSections(markdown: string): ResumeSection[] {
     }
     const heading = /^ {0,3}(#{1,2})(?:[ \t]+(.*)|[ \t]*)$/.exec(text);
     if (!heading) continue;
-    const start = match.index!;
+    const headingStart = match.index;
+    const start = alignedStarts.get(headingStart) ?? headingStart;
     const level = heading[1].length as 1 | 2;
     if (level === 1) group = start;
     if (sections.length) sections[sections.length - 1].end = start;
@@ -74,7 +81,7 @@ export function getResumeSections(markdown: string): ResumeSection[] {
           .trim() || "未命名章节",
       level,
       start,
-      headingEnd: start + text.length,
+      headingEnd: headingStart + text.length,
       end: markdown.length,
       line: lineNumber,
       group,

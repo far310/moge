@@ -1,0 +1,188 @@
+/* 表格内部横向滚动，预留上下边缘供浮层定位，不随菜单开合改变正文高度。 */
+.simple-editor-content .simple-editor .tableWrapper {
+  overflow-x: auto;
+  padding-block: 24px;
+
+  :is(td, th) {
+    vertical-align: top;
+    padding: .5em .7em;
+    border-color: var(--tt-gray-light-a-200);
+    > :first-child { margin-top: 0; }
+    /* 悬停时插件会在内容末尾插入装饰，计算末尾块的间距时跳过它。 */
+    > :nth-last-child(1 of :not(.column-resize-handle)) { margin-bottom: 0; }
+  }
+  .selectedCell:not([data-resume-cell-background]) {
+    background-color: transparent;
+  }
+  th.selectedCell:not([data-resume-cell-background]) {
+    background-color: var(--editor-simple-toolbar-selected-surface, #f0f1f3);
+  }
+  /* 连续参考线由覆盖层绘制，原生装饰不生成盒子，避免改变滚动范围。 */
+  .column-resize-handle {
+    display: none;
+  }
+  &.resize-cursor {
+    cursor: col-resize;
+  }
+  .column-resize-dragging {
+    background: color-mix(in oklab, var(--tt-brand-color-500) 7%, transparent);
+  }
+}
+
+/* 单条覆盖线贯穿整张表格，避免合并单元格造成原生装饰线断段。 */
+.simple-table-resize-guide {
+  position: absolute;
+  z-index: 17;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  border-radius: 999px;
+  background: var(--tt-brand-color-500);
+  box-shadow: 0 0 0 1px
+    color-mix(in oklab, var(--tt-brand-color-500) 20%, transparent);
+  opacity: 0.84;
+  visibility: hidden;
+  pointer-events: none;
+  transform-origin: top left;
+  will-change: transform, width, height;
+  transition:
+    opacity 140ms ease,
+    box-shadow 180ms cubic-bezier(0.22, 1, 0.36, 1);
+
+  &[data-dragging] {
+    opacity: 1;
+    box-shadow: 0 0 0 2px
+      color-mix(in oklab, var(--tt-brand-color-500) 20%, transparent);
+  }
+}
+
+/* 把手和选区共用文档外的覆盖层，仅按钮接收指针事件。 */
+.simple-table-tools {
+  position: absolute;
+  inset: 0;
+  z-index: 18;
+  pointer-events: none;
+}
+
+.simple-table-selection {
+  position: absolute;
+  box-sizing: border-box;
+  /* 单元格边框和右侧圆点跟随正文输入光标的主题色。 */
+  border: 2px solid var(--tt-cursor-color);
+  border-radius: 3px;
+  pointer-events: none;
+  &[data-range] { background: color-mix(in srgb, var(--tt-cursor-color) 9%, transparent); }
+}
+
+/* 输入框紧贴实际选区；离开编辑器与表格工具后收起输入态。 */
+.simple-editor-wrapper:not(:focus-within) .simple-table-tools :is(.simple-table-selection:not([data-range]), [data-scope="cell"]) {
+  visibility: hidden;
+}
+
+/* 行列菜单与新增入口占用宽点击轨道，视觉胶囊保持纤细。 */
+.simple-table-tools :is(.simple-table-grip, .simple-table-edge).tiptap-button {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  color: var(--tt-gray-light-a-700);
+  background: transparent;
+  cursor: pointer;
+  pointer-events: auto;
+  -webkit-tap-highlight-color: transparent;
+
+  &::before {
+    content: "";
+    position: absolute;
+    border-radius: inherit;
+    background: var(--editor-simple-toolbar-selected-surface, #f1f2f4);
+    transition: background-color 140ms ease, transform 140ms ease;
+  }
+  &[data-scope="column"]::before, &[data-edge="row"]::before { inset: 5px 1px; }
+  &[data-scope="row"]::before, &[data-edge="column"]::before { inset: 1px 5px; }
+  svg { position: relative; width: 13px; height: 13px; stroke-width: 2.5; }
+  &[data-edge] { color: var(--tt-gray-light-a-500); }
+  &:is(:hover, :focus-visible, [data-state="open"]) {
+    color: var(--tt-cursor-color);
+    &::before { background: color-mix(in srgb, var(--tt-cursor-color) 12%, white); }
+  }
+  &:focus-visible { outline: 2px solid var(--tt-cursor-color); outline-offset: -2px; }
+
+  /* 单元格右缘常态是一颗实心点，悬停、键盘聚焦和菜单打开时展开为四点。 */
+  &[data-scope="cell"] {
+    z-index: 2;
+    color: white;
+    &::before { inset: 3px; background: var(--tt-cursor-color); transform: scale(.5); }
+    &:is(:hover, :focus-visible, [data-state="open"])::before { transform: scale(1); }
+    &:is(:hover, :focus-visible, [data-state="open"]) .simple-table-cell-dots { opacity: 1; }
+  }
+}
+.simple-table-cell-dots {
+  position: relative;
+  width: 8px;
+  height: 8px;
+  opacity: 0;
+  background: radial-gradient(circle, currentColor 1px, transparent 1.2px) 0 0 / 4px 4px;
+  transition: opacity 120ms ease;
+}
+
+/* 菜单共用 H1 选项的颜色和状态，长菜单可以在自身范围内滚动。 */
+.simple-editor-context-menu.simple-table-menu {
+  width: min(13rem, calc(100vw - 16px));
+  min-width: 0;
+  max-height: min(
+    var(--radix-dropdown-menu-content-available-height, 100dvh),
+    calc(100dvh - 16px)
+  );
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid
+    var(--editor-simple-toolbar-border, var(--tt-gray-light-a-100));
+  border-radius: 12px;
+  padding: 6px;
+  touch-action: pan-y;
+
+  &.simple-table-submenu {
+    width: min(10rem, calc(100vw - 16px));
+  }
+
+  [role="menuitem"] {
+    min-height: 32px;
+    white-space: normal;
+  }
+
+  .simple-table-menu-chevron {
+    width: 14px;
+    margin-inline-start: auto;
+  }
+
+  .simple-table-color {
+    width: 16px;
+    height: 16px;
+    flex: 0 0 16px;
+    border: 1px solid rgb(15 23 42 / 12%);
+    border-radius: 4px;
+  }
+
+  [data-variant="destructive"] {
+    color: var(--danger, #b42318);
+  }
+}
+
+@media (pointer: coarse) {
+  .simple-editor-context-menu.simple-table-menu [role="menuitem"] {
+    min-height: 36px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .simple-table-tools *,
+  .simple-table-tools *::before,
+  .simple-table-tools *::after,
+  .simple-table-resize-guide {
+    transition: none !important;
+  }
+}

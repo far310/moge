@@ -7,7 +7,7 @@ import { useEditor, EditorContent, useEditorState } from "@tiptap/react";
 import { Markdown } from "@tiptap/markdown";
 import Collaboration from "@tiptap/extension-collaboration";
 import CollaborationCaret from "@tiptap/extension-collaboration-caret";
-import Image from "@tiptap/extension-image";
+import { MarkdownImage } from "@/features/editor/content/markdown-image";
 import { HocuspocusProvider } from "@hocuspocus/provider";
 import * as Y from "yjs";
 import { Button } from "@heroui/react";
@@ -129,7 +129,8 @@ function Session({
   });
   const availableThemes =
     published.data || themes.map((t) => ({ ...t, css: "" }));
-  const image = Image.extend({
+  // 兼容分享资源地址，同时保留 V2 写入的正文图片布局。
+  const image = MarkdownImage.extend({
     renderHTML({ HTMLAttributes }) {
       const attrs = { ...HTMLAttributes };
       if (

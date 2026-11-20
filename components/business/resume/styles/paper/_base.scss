@@ -42,18 +42,39 @@
 .resume-paper p {
   margin: 0.35em 0;
 }
-/* 样式组： .resume-paper ul,；业务：工作区与编辑器 */
-.resume-paper ul,
-/* 样式组： .resume-paper ol；业务：工作区与编辑器 */
-.resume-paper ol {
-  padding-left: 1.5em;
-  margin: 0.4em 0;
-  list-style: revert;
+/* 项目符号和编号放在文字栏外，长项目换行后仍从同一列起笔。 */
+.resume-paper :is(ul, ol) {
+  padding-inline-start: 1.6em;
+  margin-block: 0.4em;
+  list-style-type: revert;
+  list-style-position: outside;
 }
-/* 样式组： .resume-paper li；业务：工作区与编辑器 */
+
 .resume-paper li {
-  margin: 0.3em 0;
-  padding-left: 0.15em;
+  margin-block: 0.3em;
+  padding-inline-start: 0.15em;
+
+  /* 松散列表也让第一段与项目符号共用首行。 */
+  > p:first-child { margin-block-start: 0; }
+  > p:last-child { margin-block-end: 0; }
+}
+
+/* GFM 任务框占用同一标记栏，兼容直接文字与带段落的列表项。 */
+.resume-paper li.task-list-item {
+  position: relative;
+  list-style: none;
+
+  > input[type="checkbox"],
+  > p:first-child > input[type="checkbox"] {
+    position: absolute;
+    inset-inline-start: -1.15em;
+    inset-block-start: calc((var(--resume-line, 1.65) - 0.9) * 0.5em);
+    inline-size: 0.9em;
+    block-size: 0.9em;
+    margin: 0;
+    font-size: inherit;
+    accent-color: var(--resume-color);
+  }
 }
 /* 样式组： .resume-paper a,；业务：工作区与编辑器 */
 .resume-paper a,
@@ -108,25 +129,43 @@
   color: #67738d;
   margin-bottom: 1em;
 }
-/* 样式组： .resume-paper table；业务：工作区与编辑器 */
+/* 表头使用主色墨底，正文以轻量行底纹引导阅读，手动设定的列宽和单元格样式优先。 */
 .resume-paper table {
+  --table-ink: color-mix(in srgb, var(--resume-color) 54%, #192536);
+  --table-line: color-mix(in srgb, var(--resume-color) 15%, var(--resume-paper-color, white));
   width: 100%;
-  border-collapse: collapse;
-  margin: 12px 0;
-  font-size: 0.95em;
-  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+  margin: 1em 0 1.2em;
+  font-size: 1em;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  border: 1px solid var(--table-line);
+  border-radius: .55em;
+  overflow: hidden;
+  &:has(colgroup) { table-layout: fixed; }
+  :is(th, td) {
+    padding: .67em .95em;
+    overflow-wrap: anywhere;
+    vertical-align: top;
+    &:not([align]) { text-align: start; }
+    > :first-child { margin-top: 0; }
+    > :last-child { margin-bottom: 0; }
+  }
+  th { color: white; background: var(--table-ink); font-weight: 650; }
+  td { border-top: 1px solid var(--table-line); }
+  tbody tr:nth-child(even) td { background: color-mix(in srgb, var(--resume-color) 3%, var(--resume-paper-color, white)); }
+  td:first-child { font-weight: 550; }
+  tr { break-inside: avoid; }
+  @media print { print-color-adjust: exact; }
 }
-/* 样式组： .resume-paper th,；业务：工作区与编辑器 */
-.resume-paper th,
-/* 样式组： .resume-paper td；业务：工作区与编辑器 */
-.resume-paper td {
-  border: 1px solid #dfe3ed;
-  padding: 5px 8px;
-  text-align: left;
-}
-/* 样式组： .resume-paper th；业务：工作区与编辑器 */
-.resume-paper th {
-  background: #f4f5fa;
+/* 说明和图片按同一宽度及对齐方式排版，长说明可以完整换行。 */
+.resume-paper .resume-captioned-image {
+  display: block; width: fit-content; max-width: 100%; break-inside: avoid;
+  &[data-align="center"] { margin-inline: auto; }
+  &[data-align="right"] { margin-inline-start: auto; }
+  img { display: block; }
+  .resume-image-caption { display: block; margin-top: .4em; text-align: center; font-size: .94em; }
 }
 /* 样式组： .resume-paper img；业务：工作区与编辑器 */
 .resume-paper img {
@@ -335,3 +374,9 @@
     outline: none !important;
   }
 }
+
+/* 正文图片带有显式对齐时才修改布局，保持普通图片和证件照的原有排版。 */
+.resume-paper img[data-resume-image-align] { display: block; height: auto; }
+.resume-paper img[data-resume-image-align="left"] { margin-inline: 0 auto; }
+.resume-paper img[data-resume-image-align="center"] { margin-inline: auto; }
+.resume-paper img[data-resume-image-align="right"] { margin-inline: auto 0; }

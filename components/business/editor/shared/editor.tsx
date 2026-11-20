@@ -1,5 +1,6 @@
 "use client";
 import { useState, useRef, useEffect, useCallback, useMemo } from "react";
+import { flushSync } from "react-dom";
 import { cn } from "cn";
 import { ThemeColorPicker } from "./appearance/theme-color-picker";
 import { CollapsedPaneRail } from "./collapsed-pane-rail";
@@ -224,6 +225,9 @@ export function Editor({
     return () => media.removeEventListener("change", changed);
   }, []);
   const paperZone = useRef<HTMLDivElement>(null);
+  // 换位时只测量当前节点的几何位置，保留已挂载的编辑器和预览。
+  const contentEditor = useRef<HTMLElement>(null);
+  const paneSwapAnimations = useRef<Animation[]>([]);
   const editorBody = useRef<HTMLDivElement>(null);
   const splitHandle = useRef<HTMLDivElement>(null);
   // 一次手势只测量一次分栏布局，移动事件合并到下一帧提交。
@@ -236,6 +240,8 @@ export function Editor({
     frame: number | null;
   } | null>(null);
   const sourceRef = useRef<MarkdownSourceHandle>(null);
+  // 同步选区两端，区分同一光标位置下的单块与多块格式。
+  const [sourceSelection, setSourceSelection] = useState({ head: 0, anchor: 0 });
   const previewRef = useRef<HTMLDivElement>(null);
   const importRef = useRef<HTMLInputElement>(null);
   const [photoOpen, setPhotoOpen] = useState(false);
@@ -247,28 +253,64 @@ export function Editor({
     }
     setPanesReversed(readEditorPreference("moge-editor-reversed") === "true");
   }, []);
-  /** 交换编辑区和预览区的位置并记录偏好，沿用当前左栏宽度。 */
+  /** 取消换位的视觉偏移，让拖拽和收起直接接手实际布局。 */
+  const stopPaneSwap = useCallback(() => {
+    for (const animation of paneSwapAnimations.current) animation.cancel();
+    paneSwapAnimations.current = [];
+  }, []);
+
+  /** 提交换位并保存偏好，桌面上从两栏当前的可见位置滑到新位置。 */
   const togglePanesReversed = () => {
     if (resizeDrag.current) return;
-    // 交换位置不属于折叠动效，避免窄栏跨过整个工作区。
-    setSettlingSplit(false);
-    setPanesReversed((current) => {
-      const next = !current;
-      writeEditorPreference("moge-editor-reversed", String(next));
-      return next;
-    });
+    const animate = window.matchMedia(
+      "screen and (min-width: 851px) and (prefers-reduced-motion: no-preference)",
+    ).matches;
+    const next = !panesReversed;
+    const elements = [contentEditor.current, paperZone.current, splitHandle.current];
+    // 先测量动画中的位置，连续换向时可从当前画面接着走。
+    const before = animate ? elements.map((element) => element?.getBoundingClientRect()) : [];
+    stopPaneSwap();
+    /** 在同一帧提交新的网格区域，随后以 transform 衔接两次测量。 */
+    const applySwap = () => {
+      setSettlingSplit(false);
+      setPanesReversed(next);
+    };
+    if (animate) {
+      flushSync(applySwap);
+      const after = elements.map((element) => element?.getBoundingClientRect());
+      elements.forEach((element, index) => {
+        const from = before[index];
+        const to = after[index];
+        if (!element || !from || !to?.width) return;
+        const offset = from.left - to.left;
+        const scale = from.width / to.width;
+        if (offset === 0 && scale === 1) return;
+        paneSwapAnimations.current.push(element.animate(
+          [
+            { transform: `translateX(${offset}px) scaleX(${scale})`, transformOrigin: "left center" },
+            { transform: "none", transformOrigin: "left center" },
+          ],
+          { duration: 280, easing: "cubic-bezier(0.32, 0.72, 0, 1)" },
+        ));
+      });
+    } else {
+      applySwap();
+    }
+    writeEditorPreference("moge-editor-reversed", String(next));
   };
-  // 离开编辑器时取消尚未提交的拖动帧。
+  // 离开编辑器时取消拖动帧和换位动画。
   useEffect(() => {
     return () => {
       const frame = resizeDrag.current?.frame;
       if (frame != null) cancelAnimationFrame(frame);
+      stopPaneSwap();
     };
-  }, []);
+  }, [stopPaneSwap]);
 
   /** 从分隔条的实际位置开始拖动，允许按下时直接打断松手动画。 */
   const startEditorResize = (event: React.PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0 || resizeDrag.current) return;
+    stopPaneSwap();
     const body = editorBody.current?.getBoundingClientRect();
     if (!body?.width) return;
     const handle = event.currentTarget.getBoundingClientRect();
@@ -339,6 +381,7 @@ export function Editor({
   /** 专注写作、图标栏与键盘共用分栏状态，避免焦点留在即将隐藏的按钮上。 */
   const changeCollapsedPane = (pane: EditorPane | null, animate: boolean) => {
     if (resizeDrag.current) return;
+    stopPaneSwap();
     splitHandle.current?.focus({ preventScroll: true });
     setSettlingSplit(animate);
     setCollapsedPane(pane);
@@ -387,6 +430,7 @@ export function Editor({
     }
     event.preventDefault();
     next = clampEditorSplit(next);
+    stopPaneSwap();
     setSettlingSplit(false);
     setCollapsedPane(null);
     setEditorSplit(next);
@@ -405,11 +449,13 @@ export function Editor({
   // 用户切换后才聚焦，兼容正文已经挂载和首次异步载入两种时序。
   const focusSourceOnSwitch = useRef(false);
   const focusVisualOnSwitch = useRef(false);
+  /** 正文挂载后恢复焦点，避免移动端聚焦时派发基于旧文档的事务。 */
   const focusPendingVisual = useCallback(() => {
     const editor = rich.current;
-    if (!focusVisualOnSwitch.current || !editor?.isEditable) return;
+    if (!focusVisualOnSwitch.current || !editor?.isEditable || editor.isDestroyed) return;
     focusVisualOnSwitch.current = false;
-    editor.commands.focus(undefined, { scrollIntoView: false });
+    // 直接聚焦编辑视图，复用当前选区并保持正文滚动位置。
+    editor.view.focus();
   }, []);
   useEffect(() => {
     if (mobile !== "edit") return;
@@ -499,7 +545,9 @@ export function Editor({
   function redoSource() {
     sourceRef.current?.redo();
   }
-  function trackSourceSelection(position: number) {
+  /** 使用光标更新目录高亮，同时将选区变化通知源码工具栏。 */
+  function trackSourceSelection(position: number, anchor: number) {
+    setSourceSelection({ head: position, anchor });
     const index = outline.findLastIndex((section) => section.start <= position);
     setCurrentSection(Math.max(0, index));
   }
@@ -1043,15 +1091,17 @@ export function Editor({
       </div>
     </div>
   );
+  /** 打开图标选择器，并清除上一次的搜索条件。 */
+  const openIconPicker = () => {
+    setIconSearch("");
+    setIconCategory("全部");
+    setModal("icons");
+  };
   const insertIconTool = (
     <ToolButton
       label="插入图标"
       disabled={!!cloud?.readOnly}
-      onPress={() => {
-        setIconSearch("");
-        setIconCategory("全部");
-        setModal("icons");
-      }}
+      onPress={openIconPicker}
     >
       <Shapes size={15} />
     </ToolButton>
@@ -1249,6 +1299,7 @@ export function Editor({
       >
         <section
           className="content-editor"
+          ref={contentEditor}
           data-collapsed={collapsedPane === "editor" || undefined}
         >
           {/* 收起时保留编辑实例和选区，两种窄栏共用展开入口与装饰。 */}
@@ -1281,8 +1332,10 @@ export function Editor({
               }
               editable={!cloud?.readOnly}
               variant={variant}
-              tools={insertIconTool}
+              tools={variant === "simple" ? undefined : insertIconTool}
               end={modeControl}
+              cursor={sourceSelection.head}
+              onInsertIcon={openIconPicker}
             />
             <MarkdownSource
               editorRef={sourceRef}
@@ -1331,7 +1384,7 @@ export function Editor({
                 onChange={change}
                 onReady={onRichReady}
                 onActiveSectionChange={setCurrentSection}
-                toolbarTools={insertIconTool}
+                onInsertIcon={openIconPicker}
                 toolbarEnd={modeControl}
                 collaboration={cloud?.collaboration}
                 editable={!cloud?.readOnly}

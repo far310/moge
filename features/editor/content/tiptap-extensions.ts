@@ -1,5 +1,12 @@
-import { Node, mergeAttributes } from "@tiptap/core";
+import { Extension, Node, mergeAttributes } from "@tiptap/core";
+import Paragraph from "@tiptap/extension-paragraph";
+import Heading from "@tiptap/extension-heading";
 import Underline from "@tiptap/extension-underline";
+import {
+  formatAlignedMarkdown,
+  isMarkdownAlignment,
+  markdownAlignmentBlock,
+} from "@/features/resume/markdown/alignment";
 export const LayoutBlock = Node.create({
   name: "layoutBlock",
   group: "block",
@@ -49,6 +56,57 @@ export const LayoutBlock = Node.create({
     return `::: ${node.attrs?.side || "left"}\n${helpers.renderChildren(node.content || [], "\n\n")}\n:::`;
   },
 });
+
+/** 保留 Tiptap 原有节点与命令，在序列化时附加对齐信息。 */
+export const MarkdownParagraph = Paragraph.extend({
+  renderMarkdown(node, helpers, context) {
+    const content = this.parent?.(node, helpers, context) ?? "";
+    const alignment = node.attrs?.textAlign;
+    return isMarkdownAlignment(alignment)
+      ? formatAlignedMarkdown(content, alignment)
+      : content;
+  },
+});
+
+/** 复用官方标题序列化，输出可在源码与预览中还原的对齐块。 */
+export const MarkdownHeading = Heading.extend({
+  renderMarkdown(node, helpers, context) {
+    const content = this.parent?.(node, helpers, context) ?? "";
+    const alignment = node.attrs?.textAlign;
+    return isMarkdownAlignment(alignment)
+      ? formatAlignedMarkdown(content, alignment)
+      : content;
+  },
+});
+
+/** 读取 Markdown 对齐围栏并恢复现有 textAlign 属性，保持协作节点结构不变。 */
+export const MarkdownTextAlign = Extension.create({
+  name: "markdownTextAlign",
+  markdownTokenName: "textAlignBlock",
+  markdownTokenizer: {
+    name: "textAlignBlock",
+    level: "block",
+    start: (src) => src.indexOf("::: align="),
+    tokenize(src, _tokens, lexer) {
+      const match = markdownAlignmentBlock.exec(src);
+      if (!match || match.index !== 0) return undefined;
+      return {
+        type: "textAlignBlock",
+        raw: match[0],
+        align: match[1],
+        tokens: lexer.blockTokens(match[2]),
+      };
+    },
+  },
+  parseMarkdown(token, helpers) {
+    return helpers.parseChildren(token.tokens || []).map((node) =>
+      node.type === "paragraph" || node.type === "heading"
+        ? { ...node, attrs: { ...node.attrs, textAlign: token.align } }
+        : node,
+    );
+  },
+});
+
 export const MarkdownUnderline = Underline.extend({
   markdownTokenizer: {
     name: "underline",
