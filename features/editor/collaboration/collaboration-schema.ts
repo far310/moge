@@ -11,6 +11,7 @@ import { Selection, TrailingNode } from "@tiptap/extensions";
 import { TaskItem, TaskList } from "@tiptap/extension-list";
 import {
   LayoutBlock,
+  MarkdownHardBreak,
   MarkdownHeading,
   MarkdownParagraph,
   MarkdownTextAlign,
@@ -25,7 +26,9 @@ import { MarkdownListItem, MarkdownOrderedList } from "../content/markdown-order
 /** 提供协作编辑与云端 Markdown 投影共用的内容扩展。 */
 export function contentExtensions() {
   return [
-    StarterKit.configure({ underline: false, undoRedo: false, heading: false, paragraph: false, orderedList: false, listItem: false }),
+    // 仅替换 Markdown 转换逻辑，协作仍使用原有的 hardBreak 节点。
+    StarterKit.configure({ underline: false, undoRedo: false, heading: false, paragraph: false, orderedList: false, listItem: false, hardBreak: false }),
+    MarkdownHardBreak,
     MarkdownOrderedList,
     MarkdownListItem,
     MarkdownHeading,

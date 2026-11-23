@@ -259,17 +259,17 @@ test("预览入口有悬停反馈，排版、图标、CSS 与字体设置可用"
   await page.getByRole("radio", { name: "Markdown", exact: true }).click();
   await page.getByRole("button", { name: "设置 CSS", exact: true }).click();
   const css = page.getByRole("dialog", { name: "设置 CSS", exact: true });
-  await css
-    .getByRole("textbox", { name: "自定义 CSS" })
-    .fill("h2 { color: #123456; }");
+  const cssSource = css.getByRole("textbox", { name: "自定义 CSS" });
+  await cssSource.fill("h2 { color: #123456; }");
   await css.getByRole("button", { name: "取消", exact: true }).click();
   await page.getByRole("button", { name: "设置 CSS", exact: true }).click();
-  await expect(css.getByRole("textbox", { name: "自定义 CSS" })).toHaveValue(
-    "",
-  );
-  await css
-    .getByRole("textbox", { name: "自定义 CSS" })
-    .fill("h2 { color: #123456; }");
+  // 取消后恢复占位提示，超长输入也不能覆写当前草稿。
+  await expect(cssSource.locator(".cm-placeholder")).toBeVisible();
+  await cssSource.focus();
+  await page.keyboard.insertText("a".repeat(5_001));
+  await expect(page.getByText("简历 CSS 最多 5,000 字符", { exact: true })).toBeVisible();
+  await expect(cssSource.locator(".cm-placeholder")).toBeVisible();
+  await cssSource.fill("h2 { color: #123456; }");
   await css.getByRole("button", { name: "应用 CSS", exact: true }).click();
   const paper = page.getByTestId("resume-paper");
   await expect(paper.locator("h2")).toHaveCSS("color", "rgb(18, 52, 86)");
@@ -382,6 +382,33 @@ test("翻译失败和原稿变更不会覆盖原文，未登录时无法发送",
   await expect(
     dialog.getByRole("button", { name: "确认发送并翻译" }),
   ).toBeDisabled();
+});
+
+/** 邮箱行的重复链接语法不显示在纸张上，原稿和自定义标签保留。 */
+test("邮箱预览仅显示地址并保留邮件链接", async ({ page }) => {
+  await openEditor(page);
+  const source = page.getByTestId("markdown-source");
+  const address = "moge@example.com";
+  const href = `mailto:${address}`;
+  const escapedLabel = `\\[${address}\\](${href})`;
+  const markdown = [
+    "# 墨格",
+    "::: left\n" + `icon:email ${escapedLabel}\n\nicon:email [${escapedLabel}](${href})\n:::`,
+    `icon:email [联系我](${href})`,
+  ].join("\n\n");
+  await source.fill(markdown);
+  const paper = page.getByTestId("resume-paper");
+  const contacts = paper.locator(".resume-left p");
+  await expect(contacts).toHaveText([address, address]);
+  const emails = contacts.getByRole("link", { name: address, exact: true });
+  await expect(emails).toHaveCount(2);
+  await expect(emails.first()).toHaveAttribute("href", href);
+  await expect(paper.getByRole("link", { name: "联系我", exact: true })).toHaveAttribute("href", href);
+  await expect(source).toHaveMarkdown(markdown);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("radio", { name: "预览", exact: true }).click();
+  await expect(emails.first()).toBeVisible();
 });
 
 test("手机预览入口可用，专注写作可以返回预览", async ({ page }) => {

@@ -2,8 +2,6 @@
 
 import { cn } from "cn";
 
-import "./loading.scss";
-
 import {
   useMemo,
   useState,
@@ -12,12 +10,11 @@ import {
   type ReactNode,
 } from "react";
 import {
+  Alert,
   Button,
+  Card,
   Checkbox,
-  Dropdown,
-  Label,
   Pagination,
-  Popover,
   Skeleton,
   Table,
   TableLayout,
@@ -35,8 +32,6 @@ import {
   type VisibilityState,
 } from "@tanstack/react-table";
 import {
-  Columns3,
-  SlidersHorizontal,
   ChevronRight,
   GripVertical,
   ListFilter,
@@ -47,6 +42,7 @@ import {
 } from "lucide-react";
 import { InputGroup, TextField } from "@heroui/react";
 import { SelectField } from "../selection/select-field";
+import { GridColumnControl, GridSortControl } from "./grid-view-controls";
 
 type ColumnSize = number | `${number}` | `${number}%` | `${number}fr`;
 type SelectionMode = "none" | "single" | "multiple";
@@ -155,6 +151,7 @@ function asNumber(value: ColumnSize | undefined, fallback: number) {
   return fallback;
 }
 
+/** 用 HeroUI 默认外观渲染数据表格，按配置支持窄容器记录布局、查询和分页。 */
 export function DataGrid<T extends object>({
   label,
   ariaLabel,
@@ -217,6 +214,8 @@ export function DataGrid<T extends object>({
   treeIndent = 20,
   disabledKeys,
   selectionBehavior,
+  responsiveRecords = false,
+  compactPagination = false,
   className = "",
 }: {
   label?: string;
@@ -280,6 +279,10 @@ export function DataGrid<T extends object>({
   disabledKeys?: Iterable<GridKey>;
   selectionBehavior?: "toggle" | "replace";
   showSelectionCheckboxes?: boolean;
+  /** 窄容器中的只读平面表格展示为带字段名的记录；仍可使用已有行内操作。 */
+  responsiveRecords?: boolean;
+  /** 分页只显示 HeroUI 页码导航，隐藏重复的前后页按钮。 */
+  compactPagination?: boolean;
   className?: string;
 }) {
   const sourceRows = rows ?? data ?? [];
@@ -495,6 +498,27 @@ export function DataGrid<T extends object>({
     pageRows.length > 0 && selectedCount === pageRows.length;
   const somePageSelected = selectedCount > 0 && !allPageSelected;
   const tableRows = table.getRowModel().rows;
+  // 选择、树形、拖拽和无限滚动仍使用原表格，避免丢失这些表格专有交互。
+  const showRecords =
+    responsiveRecords &&
+    mode === "none" &&
+    !showSelection &&
+    !getChildren &&
+    !onReorder &&
+    !onRowAction &&
+    !dragAndDropHooks &&
+    !onLoadMore &&
+    !virtualized;
+  /** 共享表格和窄屏记录的空状态，保持自定义状态与文案一致。 */
+  const emptyState =
+    renderEmptyState ??
+    (() => (
+      <div className="grid justify-items-center gap-2 p-4 text-center">
+        <SearchX size={28} />
+        <strong>{emptyTitle}</strong>
+        <p>{emptyDescription}</p>
+      </div>
+    ));
   const loadMoreRow = { __gridLoadMore: true as const, id: "__grid-load-more" };
   const bodyItems = onLoadMore ? [...tableRows, loadMoreRow] : tableRows;
 
@@ -529,6 +553,7 @@ export function DataGrid<T extends object>({
     }
   }
 
+  /** 计算列宽、对齐和固定列偏移，其余外观由 HeroUI 提供。 */
   function columnStyle(column: GridColumn<T>, offset = 0): CSSProperties {
     const size =
       resizedWidths.get(column.id) ?? column.width ?? column.defaultWidth;
@@ -543,12 +568,7 @@ export function DataGrid<T extends object>({
               : size,
       minWidth: column.minWidth,
       maxWidth: column.maxWidth,
-      textAlign:
-        column.align === "end"
-          ? "right"
-          : column.align === "center"
-            ? "center"
-            : "left",
+      textAlign: column.align,
     };
     if (column.pinned) {
       style.position = "sticky";
@@ -627,10 +647,9 @@ export function DataGrid<T extends object>({
 
   return (
     <div
-      data-vertical-align={verticalAlign}
       className={cn(
-        "data-grid adm-grid",
-        { "is-sticky-header": stickyHeader, "is-virtualized": virtualized },
+        "grid min-w-0 gap-3",
+        { "@container": showRecords },
         className,
       )}
     >
@@ -640,11 +659,15 @@ export function DataGrid<T extends object>({
         sortableColumns.length > 0 ||
         (showColumnMenu && hideable.length > 0) ||
         onRefresh) && (
-        <div className="data-grid__toolbar adm-grid-toolbar">
-          <div className="data-grid__toolbar-content">
+        <div
+          role="group"
+          aria-label={`${gridLabel}工具`}
+          className="flex flex-wrap items-start justify-between gap-2"
+        >
+          <div className="flex min-w-0 flex-[1_1_16rem] flex-wrap items-center gap-2">
             {searchable && (
               <form
-                className="data-grid__search"
+                className="min-w-0 flex-[0_1_16rem]"
                 onSubmit={(event) => {
                   event.preventDefault();
                   if (onQueryChange) query({ q: searchText, page: "1" });
@@ -658,25 +681,22 @@ export function DataGrid<T extends object>({
                     setSearchText(value);
                     if (!onQueryChange) setLocalPage(1);
                   }}
-                  className="data-grid__search-field"
                 >
                   <InputGroup>
-                    <InputGroup.Prefix>
-                      <Search size={15} />
-                    </InputGroup.Prefix>
                     <InputGroup.Input placeholder={searchPlaceholder} />
+                    <InputGroup.Suffix>
+                      <Button
+                        type="submit"
+                        variant="ghost"
+                        size="sm"
+                        isIconOnly
+                        aria-label="搜索"
+                      >
+                        <Search size={15} />
+                      </Button>
+                    </InputGroup.Suffix>
                   </InputGroup>
                 </TextField>
-                <Button
-                  type="submit"
-                  variant="ghost"
-                  size="sm"
-                  isIconOnly
-                  aria-label="搜索"
-                  className="data-grid__search-submit"
-                >
-                  <Search size={15} />
-                </Button>
               </form>
             )}
             {columns
@@ -686,7 +706,6 @@ export function DataGrid<T extends object>({
               .map((column) => (
                 <SelectField
                   key={column.id}
-                  className="data-grid__filter"
                   prefix={<ListFilter size={14} />}
                   label={`筛选${columnLabel(column)}`}
                   value={filters[column.id] ?? "all"}
@@ -712,108 +731,33 @@ export function DataGrid<T extends object>({
               ))}
             {toolbar}
           </div>
-          <div className="data-grid__view-tools adm-grid-view-tools">
+          <div className="ms-auto flex flex-wrap items-center gap-2">
+            {/* 排序与列设置即时生效，窄屏记录视图在工具栏切换方向。 */}
             {sortableColumns.length > 0 && (
-              <Dropdown>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  className="data-grid__tool"
-                  aria-label="排序列表"
-                >
-                  <SlidersHorizontal size={15} />
-                  <span>排序</span>
-                </Button>
-                <Dropdown.Popover className="studio-popover">
-                  <Dropdown.Menu
-                    aria-label="排序方式"
-                    selectionMode="single"
-                    selectedKeys={
-                      activeSort
-                        ? new Set([
-                            `${activeSort.column}:${activeSort.direction}`,
-                          ])
-                        : new Set()
-                    }
-                    onAction={(key) => {
-                      const value = String(key);
-                      const separator = value.lastIndexOf(":");
-                      handleSortChange({
-                        column: value.slice(0, separator),
-                        direction: value.slice(
-                          separator + 1,
-                        ) as SortDescriptor["direction"],
-                      });
-                    }}
-                  >
-                    {sortableColumns.flatMap((column) =>
-                      (["ascending", "descending"] as const).map(
-                        (direction) => (
-                          <Dropdown.Item
-                            key={`${column.id}:${direction}`}
-                            id={`${column.id}:${direction}`}
-                            textValue={`${columnLabel(column)}${direction === "ascending" ? "升序" : "降序"}`}
-                          >
-                            <Label>
-                              {columnLabel(column)} ·{" "}
-                              {direction === "ascending" ? "升序" : "降序"}
-                            </Label>
-                            <Dropdown.ItemIndicator />
-                          </Dropdown.Item>
-                        ),
-                      ),
-                    )}
-                  </Dropdown.Menu>
-                </Dropdown.Popover>
-              </Dropdown>
+              <GridSortControl
+                columns={sortableColumns.map((column) => ({
+                  id: column.id,
+                  label: columnLabel(column),
+                }))}
+                value={activeSort}
+                onChange={handleSortChange}
+                responsiveRecords={showRecords}
+              />
             )}
             {showColumnMenu && hideable.length > 0 && (
-              <Popover>
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  className="data-grid__tool"
-                  aria-label="显示列"
-                >
-                  <Columns3 size={15} />
-                  <span>显示列</span>
-                </Button>
-                <Popover.Content
-                  className="data-grid__columns adm-grid-columns adm-popover"
-                  placement="bottom end"
-                >
-                  <Popover.Dialog>
-                    <Popover.Heading>显示列</Popover.Heading>
-                    {hideable.map((column) => (
-                      <Checkbox
-                        key={column.id}
-                        isSelected={column.getIsVisible()}
-                        onChange={(value) => column.toggleVisibility(value)}
-                      >
-                        <Checkbox.Content>
-                          <Checkbox.Control>
-                            <Checkbox.Indicator />
-                          </Checkbox.Control>
-                          <span>{String(column.columnDef.header)}</span>
-                        </Checkbox.Content>
-                      </Checkbox>
-                    ))}
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onPress={() => setVisibility({})}
-                    >
-                      恢复全部列
-                    </Button>
-                  </Popover.Dialog>
-                </Popover.Content>
-              </Popover>
+              <GridColumnControl
+                columns={hideable.map((column) => ({
+                  id: column.id,
+                  label: String(column.columnDef.header),
+                }))}
+                visibility={visibility}
+                onChange={setVisibility}
+              />
             )}
             {onRefresh && (
               <Button
                 variant="secondary"
                 size="sm"
-                className="data-grid__tool"
                 isIconOnly
                 aria-label="刷新列表"
                 isPending={refreshing}
@@ -825,36 +769,87 @@ export function DataGrid<T extends object>({
           </div>
         </div>
       )}
-      <Table variant={variant} className="data-grid__surface">
+      <Table variant={variant}>
         {reorderAnnouncement && (
-          <span className="data-grid__sr-only" role="status" aria-live="polite">
+          <span className="sr-only" role="status" aria-live="polite">
             {reorderAnnouncement}
           </span>
         )}
         {error ? (
-          <div className="data-grid__error adm-state adm-error" role="alert">
-            <strong>{error.message}</strong>
-            {onRefresh && (
-              <Button variant="outline" onPress={() => void onRefresh()}>
-                重新加载
-              </Button>
-            )}
-          </div>
+          <Alert status="danger" role="alert">
+            <Alert.Indicator />
+            <Alert.Content>
+              <Alert.Description>{error.message}</Alert.Description>
+              {onRefresh && (
+                <Button variant="outline" onPress={() => void onRefresh()}>
+                  重新加载
+                </Button>
+              )}
+            </Alert.Content>
+          </Alert>
         ) : pending ? (
           <div
-            className="data-grid__loading adm-grid-loading"
+            className="grid gap-2 p-3"
             role="status"
             aria-label="正在加载列表"
           >
             {[0, 1, 2, 3, 4].map((index) => (
-              <Skeleton
-                key={index}
-                className="data-grid__skeleton adm-grid-skeleton"
-              />
+              <Skeleton key={index} className="h-12" />
             ))}
           </div>
         ) : (
           <>
+            {/* 以表格实际可用宽度切换视图，侧栏和弹窗同样适用。 */}
+            {showRecords && (
+              <div className="@[700px]:hidden">
+                {tableRows.length ? (
+                  <ul aria-label={gridLabel} role="list" className="grid gap-2">
+                    {tableRows.map((row) => (
+                      <li key={row.id} className="min-w-0">
+                        <Card>
+                          <Card.Content>
+                            <dl className="grid grid-cols-2 gap-x-3 gap-y-2.5 text-sm">
+                              {row.getVisibleCells().map((cell) => {
+                                const column = columns.find(
+                                  ({ id }) => id === cell.column.id,
+                                )!;
+                                const primary =
+                                  column.rowHeader || column.isRowHeader;
+                                const actions = column.id === "actions";
+                                return (
+                                  <div
+                                    key={cell.id}
+                                    className={cn("min-w-0 wrap-anywhere", {
+                                      "col-span-full": primary || actions,
+                                    })}
+                                  >
+                                    <dt
+                                      className={cn("text-xs text-muted", {
+                                        "sr-only": actions,
+                                      })}
+                                    >
+                                      {columnLabel(column)}
+                                    </dt>
+                                    <dd>
+                                      {flexRender(
+                                        cell.column.columnDef.cell,
+                                        cell.getContext(),
+                                      )}
+                                    </dd>
+                                  </div>
+                                );
+                              })}
+                            </dl>
+                          </Card.Content>
+                        </Card>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  emptyState()
+                )}
+              </div>
+            )}
             <GridVirtualizer
               enabled={virtualized}
               rowHeight={rowHeight}
@@ -862,19 +857,20 @@ export function DataGrid<T extends object>({
             >
               <Table.ScrollContainer
                 className={cn(
-                  "data-grid__scroll adm-grid-scroll",
-                  { "is-virtualized": virtualized },
+                  { "hidden @[700px]:block": showRecords },
                   scrollContainerClassName,
                 )}
               >
                 <Table.ResizableContainer
+                  // 虚拟化和固定表头共用 HeroUI 的内部滚动容器。
+                  className={virtualized ? "max-h-[400px]" : undefined}
                   onResize={handleColumnResize}
                   onResizeEnd={handleColumnResizeEnd}
                 >
                   <Table.Content
                     aria-label={gridLabel}
                     className={cn(
-                      "data-grid__content adm-grid-table",
+                      { "overflow-visible": stickyHeader },
                       contentClassName,
                     )}
                     sortDescriptor={activeSort}
@@ -887,14 +883,13 @@ export function DataGrid<T extends object>({
                     dragAndDropHooks={dragAndDropHooks}
                     disabledKeys={disabledKeys}
                   >
-                    <Table.Header>
+                    <Table.Header
+                      className={
+                        stickyHeader ? "sticky top-0 z-[3]" : undefined
+                      }
+                    >
                       {showSelection && (
-                        <Table.Column
-                          id="selection"
-                          width={40}
-                          minWidth={40}
-                          className="data-grid__selection-column"
-                        >
+                        <Table.Column id="selection" width={40} minWidth={40}>
                           <Checkbox
                             aria-label="选择本页全部记录"
                             slot="selection"
@@ -942,14 +937,13 @@ export function DataGrid<T extends object>({
                               (definition.width || pinned ? undefined : "1fr")
                             }
                             className={cn(
-                              "data-grid__column",
+                              { "bg-surface-secondary": pinned },
                               definition.headerClassName,
                             )}
                             style={columnStyle(
                               definition,
                               pinned ? pinnedOffset(definition) : 0,
                             )}
-                            data-pinned={pinned}
                           >
                             {({ sortDirection }) => (
                               <>
@@ -978,7 +972,6 @@ export function DataGrid<T extends object>({
                           width={32}
                           minWidth={32}
                           aria-label="排序"
-                          className="data-grid__drag-handle-column"
                         />
                       )}
                     </Table.Header>
@@ -993,19 +986,11 @@ export function DataGrid<T extends object>({
                         activeExpanded,
                         keyboardDrag,
                         dragTargetId,
+                        verticalAlign,
                         bodyItems,
                         isLoadingMore,
                       ]}
-                      renderEmptyState={
-                        renderEmptyState ||
-                        (() => (
-                          <div className="data-grid__empty adm-empty">
-                            <SearchX size={28} />
-                            <strong>{emptyTitle}</strong>
-                            <p>{emptyDescription}</p>
-                          </div>
-                        ))
-                      }
+                      renderEmptyState={emptyState}
                     >
                       {(item) => {
                         if ("__gridLoadMore" in item) {
@@ -1017,7 +1002,7 @@ export function DataGrid<T extends object>({
                               <Table.LoadMoreContent>
                                 {loadMoreContent ??
                                   (isLoadingMore ? (
-                                    <Skeleton className="data-grid__load-more-skeleton" />
+                                    <Skeleton className="mx-auto h-5 w-30" />
                                   ) : null)}
                               </Table.LoadMoreContent>
                             </Table.LoadMore>
@@ -1025,23 +1010,24 @@ export function DataGrid<T extends object>({
                         }
                         const row = item;
                         const rowKey = resolveRowId(row.original, row.index);
+                        // 自管拖拽没有 React Aria 的拖放状态，单独提供当前行反馈。
+                        const isDropTarget =
+                          keyboardDrag?.target === String(rowKey) ||
+                          dragTargetId === String(rowKey);
                         return (
                           <Table.Row
                             key={row.id}
                             id={rowKey}
                             textValue={String(rowKey)}
-                            className={
-                              keyboardDrag?.target === row.id ||
-                              dragTargetId === row.id
-                                ? "is-drop-target"
-                                : ""
-                            }
-                            data-dragging={
-                              keyboardDrag?.source === row.id || undefined
-                            }
+                            className={cn({
+                              "[&>[data-slot=table-cell]]:bg-accent-soft":
+                                isDropTarget,
+                              "opacity-50":
+                                keyboardDrag?.source === String(rowKey),
+                            })}
                           >
                             {showSelection && (
-                              <Table.Cell className="data-grid__selection-cell">
+                              <Table.Cell>
                                 <Checkbox
                                   aria-label={`选择记录 ${row.id}`}
                                   slot="selection"
@@ -1066,22 +1052,19 @@ export function DataGrid<T extends object>({
                                 <Table.Cell
                                   key={cell.id}
                                   className={cn(
-                                    "data-grid__cell",
+                                    {
+                                      "align-top": verticalAlign === "top",
+                                      "align-bottom":
+                                        verticalAlign === "bottom",
+                                    },
                                     definition.cellClassName,
                                   )}
-                                  data-align={definition.align}
-                                  data-pinned={pinned}
                                   style={columnStyle(
                                     definition,
                                     pinned ? pinnedOffset(definition) : 0,
                                   )}
                                 >
                                   <div
-                                    className="data-grid__drop-target"
-                                    data-drop-target={
-                                      dragTargetId === String(rowKey) ||
-                                      undefined
-                                    }
                                     onDragOver={
                                       canReorder
                                         ? (event) => {
@@ -1121,7 +1104,7 @@ export function DataGrid<T extends object>({
                                     {definition.id === firstTreeColumn &&
                                     getChildren ? (
                                       <div
-                                        className="data-grid__tree-cell"
+                                        className="flex min-w-0 items-center gap-1"
                                         style={{
                                           paddingInlineStart:
                                             row.depth * treeIndent,
@@ -1137,19 +1120,22 @@ export function DataGrid<T extends object>({
                                                 ? "收起子项"
                                                 : "展开子项"
                                             }
-                                            className="data-grid__tree-toggle"
+                                            aria-expanded={isExpanded}
+                                            className="shrink-0"
                                             onPress={() => row.toggleExpanded()}
                                           >
                                             <ChevronRight
                                               size={14}
                                               className={
-                                                isExpanded ? "is-expanded" : ""
+                                                isExpanded
+                                                  ? "rotate-90"
+                                                  : undefined
                                               }
                                             />
                                           </Button>
                                         ) : (
                                           <span
-                                            className="data-grid__tree-toggle-spacer"
+                                            className="w-8 shrink-0"
                                             aria-hidden="true"
                                           />
                                         )}
@@ -1169,9 +1155,9 @@ export function DataGrid<T extends object>({
                               );
                             })}
                             {canReorder && (
-                              <Table.Cell className="data-grid__drag-handle-cell">
+                              <Table.Cell>
                                 <span
-                                  className="data-grid__drag-handle"
+                                  className="inline-flex cursor-grab active:cursor-grabbing"
                                   draggable
                                   role="button"
                                   tabIndex={0}
@@ -1312,12 +1298,16 @@ export function DataGrid<T extends object>({
             {(onQueryChange || localPagination || mode !== "none") && (
               <Table.Footer
                 className={cn(
-                  "data-grid__footer adm-grid-footer",
+                  "flex-wrap justify-between gap-2",
                   footerClassName,
                 )}
               >
                 {(onQueryChange || localPagination) && (
-                  <Pagination size="sm" aria-label={`${gridLabel}分页`}>
+                  <Pagination
+                    size="sm"
+                    aria-label={`${gridLabel}分页`}
+                    className="w-auto"
+                  >
                     <Pagination.Content>
                       <Pagination.Item>
                         <Pagination.Previous
@@ -1358,13 +1348,12 @@ export function DataGrid<T extends object>({
                     </Pagination.Content>
                   </Pagination>
                 )}
-                <div className="data-grid__footer-tools">
+                <div className="ms-auto flex flex-wrap items-center gap-2">
                   {(onQueryChange || localPagination) && (
-                    <div className="data-grid__page-size">
+                    <div className="flex items-center gap-2">
                       <span>每页条数</span>
                       <SelectField
                         label="每页条数"
-                        className="data-grid__page-size-select"
                         value={String(activePageSize)}
                         options={[15, 30, 50].map((size) => [
                           String(size),
@@ -1375,7 +1364,7 @@ export function DataGrid<T extends object>({
                     </div>
                   )}
                   <span
-                    className="data-grid__count adm-grid-count"
+                    className="inline-flex items-center gap-2 whitespace-nowrap"
                     role="status"
                   >
                     {mode === "none"
@@ -1393,8 +1382,8 @@ export function DataGrid<T extends object>({
                       </Button>
                     )}
                   </span>
-                  {(onQueryChange || localPagination) && (
-                    <div className="data-grid__page-actions">
+                  {!compactPagination && (onQueryChange || localPagination) && (
+                    <div className="hidden items-center gap-2 md:flex">
                       <Button
                         size="sm"
                         variant="ghost"

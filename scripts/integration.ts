@@ -27,10 +27,10 @@ import {
   eventTotals,
   audit,
 } from "../server/db/schema";
-import { createResume } from "../features/resume/model/model";
+import { appearanceSchema, createResume } from "../features/resume/model/model";
 import { startCollaboration } from "../server/collaboration/server";
 import { materialize } from "../server/services/resume/documents";
-import { seedTemplates } from "../server/services/templates/templates";
+import { publishedTemplates, seedTemplates } from "../server/services/templates/templates";
 import { seedThemes } from "../server/services/templates/themes";
 
 const origin = "http://127.0.0.1:3000";
@@ -292,6 +292,17 @@ async function main() {
   console.log(
     "PASS signed wallet sessions, nonce replay and anonymous rejection",
   );
+  // 旧模板的详情会补齐关联版式，统一列表只返回真正的简历模板。
+  const existingTemplate = (
+    await request("admin/templates/fullstack", "GET", undefined, a.cookie)
+  ).data;
+  assert.equal(existingTemplate.draft.layout, "classic");
+  const catalog = (
+    await request("admin/templates?page=1&size=50", "GET", undefined, a.cookie)
+  ).data;
+  assert(catalog.rows.some((row: { id: string }) => row.id === "fullstack"));
+  assert(!catalog.rows.some((row: { id: string }) => row.id === "moge"));
+  console.log("PASS unified template list and legacy appearance fallback");
   const r = createResume(undefined, "# 张三\n\n## 工作经历\n- **真实成果**\n");
   const { title: _, ...untitled } = r;
   const { data: created } = await request(
@@ -391,35 +402,85 @@ async function main() {
   const template = {
     id: "premium-test",
     name: "Test",
-    role: "Test",
+    role: "AI 应用工程师",
     category: "开发工程",
-    style: "经典",
-    theme: "moge",
+    // 发布和预览直接取模板版式，兼容旧字段但不依赖对应的样式记录。
+    theme: "removed-preset",
+    layout: "columns",
+    css: "h2 { letter-spacing: 1px; }",
+    sidebarWidth: 37,
     color: "#4f5ee8",
     description: "",
-    markdown: "# 高级模板",
+    markdown: "# 高级模板\n\n## 工作经历\n\n工作内容\n\n## 技能<!--resume:sidebar-->\n\n技能内容",
     premium: true,
     cover: "",
   };
+  const appearance = appearanceSchema.parse({
+    theme: template.theme, layout: template.layout, sidebarWidth: template.sidebarWidth,
+    color: template.color, css: template.css, fontSize: 15, pagePadding: 52,
+  });
+  // 字典新增可用于草稿，停用只限制新用法，已经使用的模板照常保存。
+  const roleEntry = { kind: "role", label: template.role };
+  const categoryEntry = { kind: "category", label: "平台设计验收" };
+  const initialDictionary = (await request("admin/template-dictionary", "GET", undefined, a.cookie)).data;
+  assert(initialDictionary.some((entry: { kind: string; label: string }) => entry.kind === roleEntry.kind && entry.label === roleEntry.label));
+  await request("admin/template-dictionary", "GET", undefined, b.cookie, 403);
+  await request("admin/template-dictionary", "POST", categoryEntry, a.cookie);
+  await request("admin/template-dictionary", "POST", categoryEntry, a.cookie, 409);
+  template.category = categoryEntry.label;
+  const legacyPosition = (await request("admin/templates/fullstack", "GET", undefined, a.cookie)).data.position;
+  assert.equal(legacyPosition, 0);
   await request(
     "admin/templates",
     "POST",
-    { template, position: 99 },
+    { template: { ...template, appearance } },
     a.cookie,
   );
+  const savedTemplate = (await request("admin/templates/premium-test", "GET", undefined, a.cookie)).data;
+  assert(savedTemplate.position > legacyPosition);
+  assert.equal(savedTemplate.draft.style, "双栏");
+  await request("admin/template-dictionary", "POST", { ...categoryEntry, active: false }, a.cookie);
+  await request("admin/templates", "POST", { template: { ...template, id: "disabled-category", appearance } }, a.cookie, 400);
+  await request("admin/templates", "POST", { template: { ...template, appearance } }, a.cookie);
+  const resavedTemplate = (await request("admin/templates/premium-test", "GET", undefined, a.cookie)).data;
+  assert.equal(resavedTemplate.position, savedTemplate.position);
+  console.log("PASS template dictionary rejects duplicates, preserves existing labels and appends new templates");
   await request(
     "admin/templates/premium-test",
     "POST",
     { active: true },
     a.cookie,
   );
+  const catalogEntry = (await publishedTemplates()).find((entry) => entry.id === template.id);
+  assert(catalogEntry && "publishedTheme" in catalogEntry);
+  assert.deepEqual(catalogEntry.publishedTheme, { style: template.layout, css: template.css });
+  assert.equal(catalogEntry.sidebarWidth, template.sidebarWidth);
+  assert.equal(catalogEntry.markdown, template.markdown);
+  assert.deepEqual(catalogEntry.publishedAppearance, appearance);
   await request(
     "resumes",
     "POST",
-    { templateId: "premium-test" },
+    { templateId: template.id },
     b.cookie,
     403,
   );
+  // 使用独立测试账号核对新建简历的实际样式，再清理这次创建的简历。
+  const strangerWallet = stranger.address.toLowerCase();
+  await db().update(users).set({ vip: true }).where(eq(users.wallet, strangerWallet));
+  const { data: sourced } = await request(
+    "resumes",
+    "POST",
+    { templateId: template.id },
+    c.cookie,
+    201,
+  );
+  const { resume: sourcedResume } = await materialize(sourced.id);
+  // 新简历从实际协作文档投影读取，确认完整 V2 外观已进入原稿。
+  assert.deepEqual(sourcedResume.appearance, appearance);
+  assert.equal(sourcedResume.markdown, template.markdown);
+  await request("resumes/" + sourced.id, "DELETE", undefined, c.cookie);
+  await db().update(users).set({ vip: false }).where(eq(users.wallet, strangerWallet));
+  console.log("PASS template publishes and applies content and appearance without a separate preset");
   await request("admin/users", "GET", undefined, b.cookie, 403);
   const { data: edit } = await request(
     "resumes/" + id + "/shares",

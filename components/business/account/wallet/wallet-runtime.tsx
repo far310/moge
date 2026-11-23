@@ -18,8 +18,10 @@ import {
 import { getConnection, watchConnection } from "@wagmi/core";
 import { erc20Abi, parseUnits, type Address } from "viem";
 import { Button, Spinner } from "@heroui/react";
-import { Wallet } from "lucide-react";
+import { ArrowRight, Fingerprint, Wallet } from "lucide-react";
+import { cn } from "cn";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import WalletIdentity from "./wallet-identity";
 import { api } from "@/lib/http/platform-client";
 import { useSession, usePlatformRefresh } from "@/features/account/session/queries";
 import {
@@ -84,17 +86,24 @@ function clearSession(refresh: () => Promise<void>) {
   return logoutTask;
 }
 
+/** 钱包运行时参数。appearance 只控制后台登录的展示。 */
+type WalletRuntimeProps = {
+  order?: PayOrder;
+  onPaid?: (hash: string) => void;
+  compact?: boolean;
+  autoLogin?: boolean;
+  appearance?: "admin-login";
+};
+
+/** 使用同一套钱包连接、签名与支付流程，按入口选择对应的界面。 */
 function Controls({
   order,
   onPaid,
   compact,
   autoLogin,
-}: {
-  order?: PayOrder;
-  onPaid?: (hash: string) => void;
-  compact?: boolean;
-  autoLogin?: boolean;
-}) {
+  appearance,
+}: WalletRuntimeProps) {
+  const adminLogin = appearance === "admin-login";
   const { address, chainId } = useAccount(),
     { signMessageAsync } = useSignMessage(),
     { switchChainAsync } = useSwitchChain(),
@@ -103,7 +112,7 @@ function Controls({
     refresh = usePlatformRefresh(),
     notice = useNotice();
   const [busy, setBusy] = useState(false);
-  const phase = useSyncExternalStore(
+  const phase = useSyncExternalStore<WalletLoginPhase>(
     subscribeLogin,
     () => loginPhase,
     () => "idle",
@@ -212,11 +221,44 @@ function Controls({
   const logged =
     session.data?.user && address?.toLowerCase() === session.data.user.wallet;
   if (compact && session.data?.user) return null;
+  // 等待签名时保留当前钱包信息，并暂停钱包管理入口以免误切账号。
+  const pending = phase !== "idle";
+  const connectedLabel = adminLogin ? "签名并登录" : "登录墨格";
+  const loginLabels = {
+    idle: address ? connectedLabel : "连接钱包并登录",
+    connecting: "等待连接钱包…",
+    signing: "等待钱包签名…",
+    verifying: "正在登录…",
+  };
   return (
     <div
-      className={`wallet-controls${compact ? " wallet-controls-compact" : ""}`}
+      className={cn(
+        adminLogin ? "grid w-full gap-3" : "wallet-controls",
+        { "wallet-controls-compact": compact },
+      )}
     >
-      {address && (logged || !compact) && (
+      {/* 后台独立呈现已连接地址和管理动作，签名仍由下方主操作发起。 */}
+      {address && adminLogin && (
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-(--adm-line) bg-(--adm-tint) p-2.5">
+          <div className="flex min-w-0 flex-1 basis-36 items-center gap-2.5">
+            <WalletIdentity wallet={address} />
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            className="ml-auto min-h-11 shrink-0 rounded-lg bg-surface px-3"
+            isDisabled={pending}
+            onPress={() =>
+              void openWalletAccount("Account").catch(() =>
+                notice("暂时无法打开钱包管理，请重试"),
+              )
+            }
+          >
+            管理钱包
+          </Button>
+        </div>
+      )}
+      {address && !adminLogin && (logged || !compact) && (
         <div className="workspace-wallet-web3">
           <AppKitAccountButton balance="hide" />
         </div>
@@ -225,27 +267,27 @@ function Controls({
         <Button
           variant="primary"
           size={compact ? "sm" : "lg"}
-          className="wallet-login-button"
-          isPending={phase !== "idle"}
+          fullWidth={adminLogin}
+          className={
+            adminLogin
+              ? "min-h-12 justify-start gap-2.5 rounded-[10px] px-3.5 text-sm font-semibold"
+              : "wallet-login-button"
+          }
+          isPending={pending}
           isDisabled={busy || session.isPending}
           onPress={login}
         >
-          {phase !== "idle" ? (
+          {pending ? (
             <Spinner size="sm" color="current" />
+          ) : adminLogin && address ? (
+            <Fingerprint size={18} aria-hidden="true" />
           ) : (
-            <Wallet size={17} />
+            <Wallet size={17} aria-hidden="true" />
           )}
-          <span aria-live="polite">
-            {phase === "connecting"
-              ? "等待连接钱包…"
-              : phase === "signing"
-                ? "等待钱包签名…"
-                : phase === "verifying"
-                  ? "正在登录…"
-                  : address
-                    ? "登录墨格"
-                    : "连接钱包并登录"}
-          </span>
+          <span aria-live="polite">{loginLabels[phase]}</span>
+          {adminLogin && !pending && (
+            <ArrowRight className="ml-auto" size={17} aria-hidden="true" />
+          )}
         </Button>
       )}
       {order && logged && (
@@ -265,12 +307,8 @@ function Controls({
     </div>
   );
 }
-export default function WalletRuntime(props: {
-  order?: PayOrder;
-  onPaid?: (hash: string) => void;
-  compact?: boolean;
-  autoLogin?: boolean;
-}) {
+/** 在浏览器提供钱包上下文，未配置钱包服务时不挂载控件。 */
+export default function WalletRuntime(props: WalletRuntimeProps) {
   if (!adapter) return null;
   return (
     <WagmiProvider config={adapter.wagmiConfig}>
@@ -279,7 +317,8 @@ export default function WalletRuntime(props: {
   );
 }
 
-export async function openWalletAccount() {
+/** 打开钱包弹窗，可指定已连接账号的管理视图，默认由 AppKit 判断视图。 */
+export async function openWalletAccount(view?: "Account") {
   if (!appKit) throw new Error("钱包服务尚未配置");
-  await appKit.open();
+  await appKit.open(view ? { view } : undefined);
 }

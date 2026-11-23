@@ -1,6 +1,6 @@
 import { adminList } from "@/server/services/admin/admin-lists";
 import { z } from "zod";
-import { and, eq, desc, sql } from "drizzle-orm";
+import { and, eq, desc, gte, lte, sql } from "drizzle-orm";
 import { db, lock } from "@/server/db";
 import {
   users,
@@ -18,6 +18,8 @@ import { requireThat } from "@/server/http/problem";
 import { hash } from "@/server/security/crypto";
 import { mustAdmin } from "@/server/auth/permissions";
 import { configSchema } from "@/features/admin/settings/schema";
+import { offsetOverviewDay, overviewMaxDays, type AdminStats } from "@/features/admin/overview/model";
+import { shanghaiDay } from "@/utils/shanghai-day";
 import {
   getConfig,
   masked,
@@ -32,9 +34,16 @@ import {
 import { verifyOrder, publicOrder } from "@/server/services/account/payments";
 import { saveTheme, publishTheme } from "@/server/services/templates/themes";
 import {
+  getAdminTemplate,
   saveTemplate,
   publishTemplate,
 } from "@/server/services/templates/templates";
+import {
+  getSystemDictionary,
+  getTemplateDictionary,
+  updateSystemDictionary,
+  updateTemplateDictionary,
+} from "@/server/services/templates/template-dictionary";
 import { json, uuid, type PlatformRequest } from "../platform-request";
 
 /** 在校验后台权限后分发管理请求。 未命中时交给后续路由处理。 */
@@ -129,16 +138,28 @@ export async function adminRoute({
         });
       }
     }
-    if (
-      method === "GET" &&
-      path.length === 3 &&
-      ["templates", "themes"].includes(path[1])
-    ) {
-      const table = path[1] === "templates" ? templateRows : themeRows;
+    // 通用字典供模板、状态和后续业务复用，沿用后台登录和审计链路。
+    if (route === "admin/dictionary" && method === "GET")
+      return json(await getSystemDictionary());
+    if (route === "admin/dictionary" && method === "POST") {
+      await updateSystemDictionary(await body(request), admin.wallet);
+      return json({ ok: true });
+    }
+    // 旧模板字典接口保留，第三方后台扩展无需跟随本次迁移同时切换。
+    if (route === "admin/template-dictionary" && method === "GET")
+      return json(await getTemplateDictionary());
+    if (route === "admin/template-dictionary" && method === "POST") {
+      await updateTemplateDictionary(await body(request), admin.wallet);
+      return json({ ok: true });
+    }
+    // 新编辑页只读模板详情，旧主题接口仍兼容现有调用者。
+    if (method === "GET" && path.length === 3 && path[1] === "templates")
+      return json(await getAdminTemplate(path[2]));
+    if (method === "GET" && path.length === 3 && path[1] === "themes") {
       const [row] = await db()
         .select()
-        .from(table)
-        .where(eq(table.id, path[2]));
+        .from(themeRows)
+        .where(eq(themeRows.id, path[2]));
       requireThat(row, 404, "内容不存在");
       return json(row);
     }
@@ -164,7 +185,7 @@ export async function adminRoute({
       );
     if (route === "admin/templates" && method === "POST") {
       const b = z
-        .object({ template: z.unknown(), position: z.number().int().min(0) })
+        .object({ template: z.unknown(), position: z.number().int().min(0).optional() })
         .parse(await body(request));
       return json(await saveTemplate(b.template, b.position, admin.wallet));
     }
@@ -249,47 +270,62 @@ export async function adminRoute({
           .limit(200),
       );
     if (route === "admin/stats" && method === "GET") {
+      // 趋势按事件原有的上海日历日口径聚合，累计指标不受时间范围影响。
+      const today = shanghaiDay();
+      const firstDay = offsetOverviewDay(today, 1 - overviewMaxDays);
       const [account] = await db()
         .select({
-          users: sql.raw("count(*)::int"),
-          vip: sql.raw("count(*) filter (where vip)::int"),
+          users: sql<number>`count(*)::int`,
+          vip: sql<number>`count(*) filter (where ${users.vip})::int`,
         })
         .from(users);
       const orderStats = await db()
-        .select({ status: orders.status, count: sql.raw("count(*)::int") })
+        .select({ status: orders.status, count: sql<number>`count(*)::int` })
         .from(orders)
         .groupBy(orders.status);
       const [traffic] = await db()
         .select({
-          views: sql.raw("coalesce(sum(views),0)::int"),
-          downloads: sql.raw("coalesce(sum(downloads),0)::int"),
-          visitors: sql.raw("coalesce(sum(visitors),0)::int"),
+          views: sql<number>`coalesce(sum(${eventTotals.views}),0)::int`,
+          downloads: sql<number>`coalesce(sum(${eventTotals.downloads}),0)::int`,
+          visitors: sql<number>`coalesce(sum(${eventTotals.visitors}),0)::int`,
         })
         .from(eventTotals);
       const [templateCount] = await db()
         .select({
-          total: sql.raw("count(*)::int"),
-          active: sql.raw("count(*) filter (where active)::int"),
+          total: sql<number>`count(*)::int`,
+          active: sql<number>`count(*) filter (where ${templateRows.active})::int`,
         })
         .from(templateRows);
+      const trafficDays = await db()
+        .select({
+          day: eventTotals.day,
+          views: sql<number>`sum(${eventTotals.views})::int`,
+          downloads: sql<number>`sum(${eventTotals.downloads})::int`,
+        })
+        .from(eventTotals)
+        .where(and(gte(eventTotals.day, firstDay), lte(eventTotals.day, today)))
+        .groupBy(eventTotals.day);
       const ai = await db()
         .select({
           day: aiJobs.day,
-          calls: sql.raw("count(*)::int"),
-          tokens: sql.raw("sum(tokens)::int"),
-          cost: sql.raw("sum(cost::numeric)::text"),
+          calls: sql<number>`count(*)::int`,
+          tokens: sql<number>`sum(${aiJobs.tokens})::int`,
+          cost: sql<string>`sum(${aiJobs.cost}::numeric)::text`,
         })
         .from(aiJobs)
         .groupBy(aiJobs.day)
         .orderBy(desc(aiJobs.day))
-        .limit(30);
-      return json({
+        .limit(overviewMaxDays);
+      const stats: AdminStats = {
+        today,
         account,
         orders: orderStats,
         traffic,
         templates: templateCount,
+        trafficDays,
         ai,
-      });
+      };
+      return json(stats);
     }
   }
 }

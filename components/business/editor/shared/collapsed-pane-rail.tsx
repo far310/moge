@@ -1,7 +1,8 @@
 import { PanelLeftOpen, PanelRightOpen } from "lucide-react";
 import { ToolButton } from "@/components/ui/actions/tool-button";
+import { PaneRailMascot } from "./pane-rail-mascot";
 
-/** 为两侧窄栏提供展开按钮，根据 side 选择图标方向，折页角色仅作装饰。 */
+/** 保留窄栏顶部的展开入口和折页角色，按实际 side 在底部放置对应方向的机器人。 */
 export function CollapsedPaneRail({
   label,
   side,
@@ -18,7 +19,7 @@ export function CollapsedPaneRail({
         <OpenIcon size={17} />
       </ToolButton>
       <div className="editor-pane-rail-note" aria-hidden="true">
-        {/* 直接沿用墨格折页 M 标志，在标志外单独绘制表情、垂脚和落座阴影。 */}
+        {/* 保留原来的折页 M、垂脚和落座动画，底部机器人是独立的装饰。 */}
         <div className="editor-pane-rail-seat">
           <div className="editor-pane-rail-mascot">
             <span className="editor-pane-rail-feet" />
@@ -28,6 +29,7 @@ export function CollapsedPaneRail({
         </div>
         <span className="editor-pane-rail-caption">我被收起来啦</span>
       </div>
+      <PaneRailMascot side={side} />
     </div>
   );
 }

@@ -6,6 +6,7 @@ import {
   type Editor,
 } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
+import { wrapSelectionInLayout } from "@/features/editor/content/layout-selection";
 import { Markdown } from "@tiptap/markdown";
 import { MarkdownImage } from "@/features/editor/content/markdown-image";
 import { TaskItem, TaskList } from "@tiptap/extension-list";
@@ -23,6 +24,8 @@ import { EditorToolbar, type EditorToolActions } from "./editor-toolbar";
 import { useEffect, useState, type ReactNode, type ComponentType } from "react";
 import {
   LayoutBlock,
+  isResumeOutlineNode,
+  MarkdownHardBreak,
   MarkdownHeading,
   MarkdownParagraph,
   MarkdownTextAlign,
@@ -38,6 +41,7 @@ import { syncMarkdown } from "@/features/editor/content/markdown-sync";
 import { MarkdownHighlight, MarkdownTextColor } from "@/features/editor/content/markdown-text-colors";
 import { MarkdownTextFont } from "@/features/editor/content/markdown-text-font";
 import { MarkdownListItem, MarkdownOrderedList } from "@/features/editor/content/markdown-ordered-list";
+import { SimpleBlockMenu } from "../v2/template/simple-block-menu";
 import { ImageUploadNode } from "../v2/template/tiptap-node/image-upload-node";
 
 /** 读取本地位图。大图压缩成适合存入 Markdown 的图片，尽量保留透明背景。 */
@@ -116,6 +120,8 @@ export function RichEditor({
   toolbarVariant = "default",
 }: RichEditorProps) {
   const notice = useNotice();
+  // V1 的块手柄定位到含粘性工具栏的画布，与 V2 共用跨栏落点。
+  const [legacySurface, setLegacySurface] = useState<HTMLDivElement | null>(null);
   const [insert, setInsert] = useState<"link" | "image" | null>(null);
   const [url, setUrl] = useState("");
   const [urlError, setUrlError] = useState("");
@@ -127,11 +133,14 @@ export function RichEditor({
         underline: false,
         heading: false,
         paragraph: false,
+        hardBreak: false,
         orderedList: false,
         listItem: false,
         ...(collaboration ? { undoRedo: false } : {}),
       }),
       Markdown,
+      // 与云端使用相同的硬换行语法，Shift+Enter 仍调用 Tiptap 原有命令。
+      MarkdownHardBreak,
       MarkdownOrderedList,
       MarkdownListItem,
       MarkdownParagraph,
@@ -212,13 +221,13 @@ export function RichEditor({
       else if (!active && !transaction.getMeta("markdownSource"))
         onSourceSync?.(editor.getMarkdown());
     },
+    // 同时识别布局中的页眉锚点，保持编辑器和 Markdown 目录索引一致。
     onSelectionUpdate: ({ editor }) => {
       let index = -1;
       editor.state.doc.forEach((node, position) => {
         if (
           position <= editor.state.selection.from &&
-          node.type.name === "heading" &&
-          node.attrs.level <= 2
+          isResumeOutlineNode(node)
         )
           index++;
       });
@@ -305,9 +314,17 @@ export function RichEditor({
       setUrlError("");
       setInsert("image");
     },
+    /** 有选区时按正文行分配左右栏，空选区沿用普通双栏插入。 */
     layout: () => {
+      if (!editor?.isEditable) return;
+      if (!editor.state.selection.empty) {
+        const applied = editor.commands.command(({ tr }) => wrapSelectionInLayout(tr));
+        if (applied) editor.commands.focus();
+        else notice("无法将当前选区转换为双栏，请选中可独立成栏的内容");
+        return;
+      }
       editor
-        ?.chain()
+        .chain()
         .focus()
         .insertContent(
           "\n::: left\n左侧内容\n:::\n::: right\n右侧内容\n:::\n",
@@ -327,7 +344,7 @@ export function RichEditor({
           end={toolbarEnd}
         />
       ) : (
-        <>
+        <div ref={setLegacySurface} className="rich-editor-surface" data-block-tools={editable || undefined}>
           <EditorToolbar
             mode="rich"
             variant={toolbarVariant}
@@ -361,10 +378,11 @@ export function RichEditor({
             tools={toolbarTools}
             end={toolbarEnd}
           />
-          <div>
-            <EditorContent editor={editor} />
-          </div>
-        </>
+          <EditorContent editor={editor} />
+          {active && editable && editor && legacySurface && (
+            <SimpleBlockMenu editor={editor} surface={legacySurface} paused={!!insert} />
+          )}
+        </div>
       )}
       {/* 自定义模板在插入菜单里管理表格，旧版工具栏保留原有入口。 */}
       {!Surface && editor?.isActive("table") && (

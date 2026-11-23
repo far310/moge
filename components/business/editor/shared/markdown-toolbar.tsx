@@ -1,6 +1,8 @@
 "use client";
 
 import { normalizeResumeImageUrl, resumeMarkdownLimit } from "@/features/resume/markdown/image";
+import { markdownHardBreak } from "@/features/resume/markdown/hard-break";
+import { splitMarkdownColumns } from "@/features/editor/content/markdown-layout-selection";
 import { useMemo, useState, type RefObject, type ReactNode } from "react";
 import { Button, TextField, Label, Input, FieldError } from "@heroui/react";
 import { Dialog } from "@/components/ui/overlay/dialog";
@@ -274,7 +276,8 @@ export function MarkdownToolbar({
     orderedList: () => block("orderedList"),
     blockquote: () => block("blockquote"),
     rule: () => snippet("---", true),
-    break: () => snippet("  \n"),
+    // 与可视化模式写入相同的标记，连续插入也不会少换行。
+    break: () => snippet(markdownHardBreak),
     link: () => openUrl("link"),
     image: () => openUrl("image"),
     table: () =>
@@ -282,8 +285,12 @@ export function MarkdownToolbar({
         "| 标题 1 | 标题 2 |\n| --- | --- |\n| 内容 | 内容 |\n| 内容 | 内容 |",
         true,
       ),
-    layout: () =>
-      snippet("::: left\n左侧内容\n:::\n::: right\n右侧内容\n:::", true),
+    /** 将选中的 Markdown 按实际换行分栏，复用块插入的换行与撤销行为。 */
+    layout: () => {
+      const { start, end } = selection();
+      const [left, right] = start === end ? ["左侧内容", "右侧内容"] : splitMarkdownColumns(markdown.slice(start, end));
+      snippet(`::: left\n${left}\n:::\n::: right\n${right}\n:::`, true);
+    },
   };
   /** 根据 CodeMirror 光标行解析 Markdown 格式，源码命令仍由 CodeMirror 执行。 */
   const line = markdown.slice(0, cursor).split("\n").at(-1) ?? "";
@@ -329,9 +336,18 @@ export function MarkdownToolbar({
     <>
       {variant === "simple" ? <SimpleToolbar
         label="Markdown 格式工具栏" end={end}
-        history={<><TemplateButton aria-label="撤销" tooltip="撤销" disabled={!canUndo} onClick={undo}><Undo2Icon className="tiptap-button-icon" /></TemplateButton><TemplateButton aria-label="重做" tooltip="重做" disabled={!canRedo} onClick={redo}><Redo2Icon className="tiptap-button-icon" /></TemplateButton></>}
+        history={<><TemplateButton variant="ghost" aria-label="撤销" tooltip="撤销" disabled={!canUndo} onClick={undo}><Undo2Icon className="tiptap-button-icon" /></TemplateButton><TemplateButton variant="ghost" aria-label="重做" tooltip="重做" disabled={!canRedo} onClick={redo}><Redo2Icon className="tiptap-button-icon" /></TemplateButton></>}
         blocks={<><ToolbarChoiceMenu label="标题" icon={<HeadingIcon className="tiptap-button-icon" />} choices={blockChoices} /><ToolbarChoiceMenu label="列表" icon={<ListTypeIcon className="tiptap-button-icon" />} choices={listChoices} /><TextAlignmentMenu selected={isMarkdownAlignment(currentAlignment) ? currentAlignment : undefined} disabled={!editable || !selectedAlignments.size} onAlign={align} /></>}
-        marks={<><TemplateButton aria-label="粗体" tooltip="粗体" data-active-state={formatStatus.bold ? "on" : "off"} onClick={actions.bold}><BoldIcon className="tiptap-button-icon" /></TemplateButton><TemplateButton aria-label="斜体" tooltip="斜体" data-active-state={formatStatus.italic ? "on" : "off"} onClick={actions.italic}><ItalicIcon className="tiptap-button-icon" /></TemplateButton><TemplateButton aria-label="下划线" tooltip="下划线" data-active-state={formatStatus.underline ? "on" : "off"} onClick={actions.underline}><UnderlineIcon className="tiptap-button-icon" /></TemplateButton><TemplateButton aria-label="高亮" tooltip="高亮" data-active-state={formatStatus.highlight ? "on" : "off"} onClick={actions.highlight}><HighlighterIcon className="tiptap-button-icon" /></TemplateButton><TemplateButton aria-label="链接" tooltip="链接" onClick={actions.link}><LinkIcon className="tiptap-button-icon" /></TemplateButton></>}
+        marks={(
+          <>
+            {/* 与可视化工具栏一致，默认无底色，格式生效时仍显示选中态。 */}
+            <TemplateButton variant="ghost" aria-label="粗体" tooltip="粗体" data-active-state={formatStatus.bold ? "on" : "off"} onClick={actions.bold}><BoldIcon className="tiptap-button-icon" /></TemplateButton>
+            <TemplateButton variant="ghost" aria-label="斜体" tooltip="斜体" data-active-state={formatStatus.italic ? "on" : "off"} onClick={actions.italic}><ItalicIcon className="tiptap-button-icon" /></TemplateButton>
+            <TemplateButton variant="ghost" aria-label="下划线" tooltip="下划线" data-active-state={formatStatus.underline ? "on" : "off"} onClick={actions.underline}><UnderlineIcon className="tiptap-button-icon" /></TemplateButton>
+            <TemplateButton variant="ghost" aria-label="高亮" tooltip="高亮" data-active-state={formatStatus.highlight ? "on" : "off"} onClick={actions.highlight}><HighlighterIcon className="tiptap-button-icon" /></TemplateButton>
+            <TemplateButton variant="ghost" aria-label="链接" tooltip="链接" onClick={actions.link}><LinkIcon className="tiptap-button-icon" /></TemplateButton>
+          </>
+        )}
         menus={<><MoreFormattingMenu choices={markChoices} /><InsertMenu actions={{ layout: actions.layout, rule: actions.rule, break: actions.break }} onImage={actions.image} onInsertIcon={onInsertIcon} onInsertTable={(rows, cols) => snippet(`| ${Array.from({ length: cols }, (_, i) => `标题 ${i + 1}`).join(" | ")} |\n| ${Array.from({ length: cols }, () => "---").join(" | ")} |\n${Array.from({ length: rows - 1 }, () => `| ${Array.from({ length: cols }, () => "内容").join(" | ")} |`).join("\n")}`, true)} disabled={!editable} /></>}
       /> : <EditorToolbar
         mode="source"

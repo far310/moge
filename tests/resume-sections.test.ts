@@ -4,6 +4,7 @@ import {
   moveResumeSection,
   addResumeSection,
   getSectionTagTitle,
+  placeResumeSubsection,
 } from "../features/resume/model/resume-sections";
 
 describe("章节标签", () => {
@@ -14,9 +15,34 @@ describe("章节标签", () => {
     expect(getSectionTagTitle("école")).toBe("écol");
     expect(getSectionTagTitle("🎨 # / ★")).toBe("章节");
   });
+
+  /** 高亮与嵌套样式不进入章节名，章节定位仍使用原始 Markdown 偏移。 */
+  it("仅从成对的行内样式中提取章节文字", () => {
+    const heading = '## <mark data-resume-background="#fef9c3"><span data-resume-color="#90600e"><span data-resume-font="serif">**阿斯顿** #</span></span></mark> ##';
+    const markdown = `${heading}\n\n正文\n\n## \`<mark data-resume-background="#fef9c3">文字</mark>\``;
+    const [styled, literal] = getResumeSections(markdown);
+    expect(styled.title).toBe("阿斯顿 #");
+    expect(getSectionTagTitle(styled.title)).toBe("阿斯顿");
+    expect(markdown.slice(styled.start, styled.headingEnd)).toBe(heading);
+    expect(literal.title).toBe('<mark data-resume-background="#fef9c3">文字</mark>');
+  });
 });
 
 describe("章节识别与排序", () => {
+  /** 跨章节移动整个三级条目，保留代码、对齐围栏和下一份简历的边界。 */
+  it("按原稿偏移移动相同页的三级标题及正文", () => {
+    const intro = "# 林墨\n\n## 项目经验\n\n";
+    const project = "::: align=center\n\n### 视觉系统\n\n::: endalign\n\n```md\n### 代码内容\n```\n\n";
+    const work = "## 工作经历\n\n";
+    const job = "### 开发工程师\n\n- 完成交付\n\n";
+    const otherPage = "# 另一份简历\n\n## 项目经验\n\n### 网站";
+    const markdown = intro + project + work + job + otherPage;
+    const destination = markdown.indexOf("### 开发工程师");
+    expect(placeResumeSubsection(markdown, intro.length, destination, true)).toBe(intro + work + job + project + otherPage);
+    expect(placeResumeSubsection(markdown, markdown.indexOf("### 代码内容"), destination)).toBeNull();
+    expect(placeResumeSubsection(markdown, intro.length, markdown.indexOf("### 网站"))).toBeNull();
+  });
+
   it("整章移动保留子标题、列表、图片、表格与左右布局", () => {
     const header = "# 林墨\n产品设计师\n\n";
     const work =

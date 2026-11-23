@@ -1,6 +1,81 @@
 import { expect, test } from "@playwright/test";
 import { localLibrary } from "./helpers/local-library";
+import { selectSource, sourceValue } from "./helpers/markdown-source";
 import { createResume } from "@/features/resume/model/model";
+
+/** Markdown 硬换行、连续 Shift+Enter 和预览共用同一种可往返的语法。 */
+test("V2 硬换行连续保留在预览和源码中", async ({ page }) => {
+  const resume = createResume("换行验收", "第一行<br/><br/>第二行\n\n`<br/>`");
+  await page.addInitScript((value) => {
+    localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [value] }));
+  }, resume);
+  await page.goto("/editor-v2/" + resume.id);
+  const paper = page.getByTestId("resume-paper");
+  const paragraph = paper.locator("p").first();
+  await expect(paragraph.locator("br")).toHaveCount(2);
+  await expect(paper.locator("code")).toHaveText("<br/>");
+  const height = (await paragraph.boundingBox())!.height;
+
+  await page.getByRole("radio", { name: "可视化", exact: true }).click();
+  const rich = page.getByRole("textbox", { name: "可视化简历编辑区" });
+  const content = rich.locator("p").first();
+  await expect(content.locator("br")).toHaveCount(2);
+  // 直接把光标放在段尾，避免点击多行段落时落在中间的空白行。
+  await rich.focus();
+  await content.evaluate((element) => getSelection()?.collapse(element, element.childNodes.length));
+  await page.keyboard.press("Shift+Enter");
+  await page.keyboard.press("Shift+Enter");
+  await expect(paragraph.locator("br")).toHaveCount(4);
+  await expect.poll(async () => (await paragraph.boundingBox())!.height).toBeGreaterThan(height);
+
+  await page.getByRole("radio", { name: "Markdown", exact: true }).click();
+  await expect.poll(() => sourceValue(page.getByTestId("markdown-source")))
+    .toContain("第一行<br/><br/>第二行<br/><br/>");
+});
+
+/** 双栏按实际换行分配原文，覆盖桌面可视化的两行和窄屏 Markdown 的奇数行。 */
+test("V2 从选区创建双栏并保留原文", async ({ page }) => {
+  const original = "前文**第一行**<br/>第二行后文\n\n下一段";
+  const resume = createResume("双栏验收", original);
+  await page.addInitScript((value) => {
+    localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [value] }));
+  }, resume);
+  await page.goto("/editor-v2/" + resume.id);
+  await page.getByRole("radio", { name: "可视化", exact: true }).click();
+  const rich = page.getByRole("textbox", { name: "可视化简历编辑区" });
+  const firstParagraph = rich.locator("p").first();
+  await expect(firstParagraph.locator("br")).toHaveCount(1);
+  await rich.focus();
+  await firstParagraph.evaluate((element) => {
+    const firstLine = element.querySelector("strong")!.firstChild!;
+    getSelection()?.setBaseAndExtent(firstLine, 0, element.lastChild!, "第二行".length);
+  });
+  await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toMatch(/第一行\s*第二行/);
+  const richToolbar = page.getByRole("toolbar", { name: "可视化格式工具栏" });
+  await richToolbar.getByRole("button", { name: "插入", exact: true }).click();
+  await page.getByRole("menuitem", { name: "双栏", exact: true }).click();
+
+  const left = rich.locator(':scope > [data-layout="left"]');
+  await expect(left.locator("strong")).toHaveText("第一行");
+  await expect(rich.locator(':scope > [data-layout="right"]')).toHaveText("第二行");
+  await expect(rich.locator(":scope > p").filter({ hasText: /前文|后文|下一段/ })).toHaveText(["前文", "后文", "下一段"]);
+  await expect(page.getByTestId("resume-paper").locator(".resume-row > div")).toHaveText(["第一行", "第二行"]);
+
+  // 撤销恢复原段落，窄屏源码的三行则按左二右一分配。
+  await richToolbar.getByRole("button", { name: "撤销", exact: true }).click();
+  await expect(left).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("radio", { name: "Markdown", exact: true }).click();
+  const source = page.getByTestId("markdown-source");
+  await expect.poll(() => sourceValue(source)).toBe(original);
+  await source.fill("前文\n\n**第一行**\n第二行\n第三行\n\n后文");
+  await selectSource(source, "**第一行**\n第二行\n第三行");
+  await page.getByRole("toolbar", { name: "Markdown 格式工具栏" }).getByRole("button", { name: "插入", exact: true }).click();
+  await page.getByRole("menuitem", { name: "双栏", exact: true }).click();
+  await expect.poll(() => sourceValue(source)).toMatch(
+    /^前文\n\n::: left\n\*\*第一行\*\*\n第二行\n:::\n::: right\n第三行\n:::\n+后文$/,
+  );
+});
 
 /** 验证实际右键保留选区，格式和大小写转换只作用于选中文字，窄屏也可转换。 */
 test("V2 选中文字后右击保留选区并打开菜单", async ({ page }) => {
@@ -270,6 +345,7 @@ test("V2 选区 AI 支持续改、重试和应用", async ({ page }) => {
   await expect(rich.locator("strong")).toHaveText("代表作品");
 });
 
+/** 验证双模式切换、工具栏反馈，以及刷新后仍保留编辑结果。 */
 test("V2 切换到可视化后可直接输入，切回源码并刷新仍保留修改", async ({
   page,
 }) => {
@@ -285,6 +361,13 @@ test("V2 切换到可视化后可直接输入，切回源码并刷新仍保留�
   }, resume);
   await page.goto("/editor-v2/" + resume.id);
 
+  const sourceToolbar = page.getByRole("toolbar", { name: "Markdown 格式工具栏" });
+  const sourceItalic = sourceToolbar.getByRole("button", { name: "斜体", exact: true });
+  // 同一按钮在悬停前后应有区别，避免把默认灰底误认成悬停。
+  const transparent = /^rgba\(\d+, \d+, \d+, 0\)$/;
+  await expect(sourceItalic).toHaveCSS("background-color", transparent);
+  await sourceItalic.hover();
+  await expect(sourceItalic).toHaveCSS("background-color", "rgb(240, 241, 243)");
   await page.getByRole("radio", { name: "可视化", exact: true }).click();
   await expect(
     // 两种模式各有一条工具栏，这里验证当前可视化模式。
@@ -323,6 +406,11 @@ test("V2 切换到可视化后可直接输入，切回源码并刷新仍保留�
   await expect(page.getByTestId("markdown-source")).toContainText(
     "**V2 保留原有编辑能力。**",
   );
+  // 源码工具栏用光标之前的标记判断状态，因此选区包含闭合的星号。
+  await selectSource(page.getByTestId("markdown-source"), "**V2 保留原有编辑能力。**");
+  const sourceBold = sourceToolbar.getByRole("button", { name: "粗体", exact: true });
+  await expect(sourceBold).toHaveCSS("background-color", "rgb(240, 241, 243)");
+  await expect(sourceItalic).toHaveCSS("background-color", transparent);
   await expect
     .poll(
       async () =>
@@ -373,11 +461,12 @@ test("V2 查找面板只在打开时渲染", async ({ page }) => {
   await expect(panel).toHaveCount(0);
 });
 
-/** 验证右侧入口有可见短线，悬停后可跳转到正文里的章节。 */
+/** 验证右侧目录定位，以及两种模式的顶部章节标签都不显示高亮标记。 */
 test("V2 右侧目录显示章节短线并支持跳转", async ({ page }) => {
   const resume = createResume(
     "目录样式验收",
-    "## 工作经历\n\n" + "负责体验设计。\n\n".repeat(35) + "## 教育背景\n\n学校经历。",
+    "## 工作经历\n\n" + "负责体验设计。\n\n".repeat(35) +
+      '## <mark data-resume-background="#fef9c3">阿斯顿</mark>\n\n学校经历。',
   );
   await page.addInitScript((value) => {
     localStorage.setItem(
@@ -386,6 +475,9 @@ test("V2 右侧目录显示章节短线并支持跳转", async ({ page }) => {
     );
   }, resume);
   await page.goto("/editor-v2/" + resume.id);
+  const section = page.getByRole("navigation", { name: "简历章节导航" })
+    .getByRole("button", { name: "阿斯顿", exact: true });
+  await expect(section).toHaveText("阿斯顿");
   await page.getByRole("radio", { name: "可视化", exact: true }).click();
 
   const toc = page.getByRole("navigation", { name: "文档目录" });
@@ -393,11 +485,14 @@ test("V2 右侧目录显示章节短线并支持跳转", async ({ page }) => {
   // 短线是空元素，目录仍在 DOM 里时也可能因缺失样式而看不见。
   await expect(toc.locator(".simple-toc-mark").first()).toHaveCSS("height", "2px");
   await trigger.hover();
-  await toc.getByRole("button", { name: "教育背景" }).click();
-  await expect(
-    page.getByRole("textbox", { name: "可视化简历编辑区" })
-      .getByRole("heading", { name: "教育背景" }),
-  ).toBeInViewport();
+  await toc.getByRole("button", { name: "阿斯顿", exact: true }).click();
+  const heading = page.getByRole("textbox", { name: "可视化简历编辑区" })
+    .getByRole("heading", { name: "阿斯顿", exact: true });
+  await expect(heading).toBeInViewport();
+  await heading.click();
+  await expect(section).toHaveText("阿斯顿");
+  await expect(section).toHaveAttribute("aria-current", "location");
+  await expect(heading.locator("mark")).toHaveText("阿斯顿");
 });
 
 for (const touch of [false, true]) {
@@ -570,4 +665,35 @@ test("表格输入选框与行列悬停独立，选图时可就地对齐", async
   await img.click();
   await tools.getByRole("button", { name: "删除图片" }).click();
   await expect(img).toHaveCount(0);
+});
+
+/** 用真实 V2 编辑器续写已分栏的文档，验证主栏继续流动并分页。 */
+test("V2 继承模板分栏并自动分页", async ({ page }) => {
+  test.setTimeout(90_000);
+  const resume = createResume("模板分栏验收", "# 姓名\n\n## 工作经历\n\n第一段经历\n\n## 专业技能<!--resume:sidebar-->\n\n技能清单", { sidebarWidth: 37 });
+  await page.addInitScript((value) => {
+    localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [value] }));
+  }, resume);
+  await page.goto("/editor-v2/" + resume.id);
+  const paper = page.getByTestId("resume-paper");
+  const sidebar = paper.locator('[data-resume-column="sidebar"]');
+  const main = paper.locator('[data-resume-column="main"]');
+  await expect(sidebar.getByRole("heading", { name: "专业技能" })).toBeVisible();
+  const pageCount = page.locator(".page-size-label:visible");
+  await expect(pageCount).toContainText("· 1 页");
+  await page.getByRole("radio", { name: "可视化", exact: true }).click();
+  const rich = page.getByLabel("可视化简历编辑区");
+  await rich.focus();
+  // 定位到原经历段尾，避免点击时的滚动跟随让选区跳到页首。
+  await rich.getByText("第一段经历", { exact: true }).evaluate((paragraph) =>
+    getSelection()?.collapse(paragraph, paragraph.childNodes.length),
+  );
+  // 追加几段足够长的经历，触发真实纸面的换行与分页测量。
+  for (let index = 1; index <= 4; index++) {
+    await page.keyboard.press("Enter");
+    await page.keyboard.insertText(`补充经历 ${index} · ` + "与团队完成设计和交付，持续跟进多个阶段的验收。".repeat(24));
+  }
+  await expect(main).toContainText("补充经历 4");
+  await expect(sidebar).toHaveText(/专业技能\s*技能清单/);
+  await expect(pageCount).toContainText(/· [2-9] 页/);
 });

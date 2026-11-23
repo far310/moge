@@ -1,0 +1,35 @@
+/* 模板页直接加载 V2 工作区，后台顶部导航保留在工作区外。 */
+@use "../../editor/styles/editor";
+@use "../../editor/v2/template/simple-toc";
+
+.adm-main:has(> .editor-page-embedded) {
+  max-width: none;
+  padding: 0;
+  gap: 0;
+}
+
+/* 工作区独立滚动，贴合容器，不增加一层全屏滚动。 */
+.editor-page.editor-page-embedded {
+  height: calc(100dvh - var(--adm-top-height) - 14px);
+  min-height: 360px;
+  border-radius: 19px;
+}
+
+.editor-page-embedded .preview-tools > :first-child {
+  margin-inline-end: 4px;
+}
+
+/* 降低轨道和滑块的视觉高度，保留 HeroUI 的滑块状态与键盘行为。 */
+.template-ratio-slider.slider .slider__track {
+  height: 12px;
+  border-inline-width: 9px;
+}
+
+.template-ratio-slider.slider .slider__thumb {
+  width: 22px;
+
+  &::after {
+    width: 17px;
+    height: 8px;
+  }
+}

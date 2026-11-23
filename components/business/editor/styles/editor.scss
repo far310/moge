@@ -22,7 +22,6 @@
 :where(body:has(template[data-moge-style="editor"])) {
   @include meta.load-css("./service-panels");
   @include meta.load-css("../../account/styles/wallet");
-  @include meta.load-css("../../../ui/table/editor-grid");
   @include meta.load-css("./access");
   @include meta.load-css("../../../common/layout/styles/product-surface");
   @include meta.load-css("../../../ui/overlay/styles/product-dialog");
@@ -46,6 +45,8 @@
 @include meta.load-css("../../resume/styles/icons");
 
 @include meta.load-css("./preview");
+
+@include meta.load-css("./paper-drag");
 
 @include meta.load-css("./writing");
 

@@ -242,3 +242,7 @@
     padding: 7px 10px;
   }
 }
+
+/* 为 V1 的块手柄保留独立边距，并以当前编辑画布为拖影的定位基准。 */
+.rich-editor-surface { position: relative; }
+.rich-editor-surface[data-block-tools] .rich-content { padding-inline-start: 36px; }

@@ -184,7 +184,7 @@ function SimpleSurface({ editor, actions, end, active }: VisualSurfaceProps) {
   );
 }
 
-/** 将 V2 的本地或云端文档接入官方模板。 */
+/** 将本地、云端和模板草稿接入 V2 正文，使用与 V1 一致的跨栏拖放。 */
 export function SimpleEditor({
   onInsertIcon,
   ...props

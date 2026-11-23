@@ -1,174 +1,144 @@
 "use client";
-import { useContext, useEffect, useId, useState } from "react";
-import { useRouter } from "next/navigation";
-import { Button, InputGroup, Modal, TextField } from "@heroui/react";
-import { ArrowUpRight, Command, Search, SearchX } from "lucide-react";
+
+import { useContext, useEffect, useState } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import {
+  Autocomplete,
+  Button,
+  Description,
+  Kbd,
+  Label,
+  ListBox,
+  Modal,
+  SearchField,
+} from "@heroui/react";
+import { ArrowUpRight, Search, SearchX } from "lucide-react";
 import { adminGroups } from "@/features/admin/config/navigation";
 import { DirtyContext } from "./shared";
 
+/** 从侧栏导航生成搜索项，确保快捷跳转和导航栏包含同一组页面。 */
 const destinations = adminGroups.flatMap((group) =>
   group.items.map(([key, label, Icon]) => ({
-    href: "/admin" + (key ? "/" + key : ""),
+    id: "/admin" + (key ? "/" + key : ""),
     label,
     Icon,
     group: group.label,
   })),
 );
 
+/** 在 HeroUI 弹窗中搜索后台页面，过滤和列表键盘交互交给组件库。 */
 export function QuickNavigation() {
-  const [open, setOpen] = useState(false),
-    [query, setQuery] = useState(""),
-    [active, setActive] = useState(0);
-  const { dirty } = useContext(DirtyContext),
-    router = useRouter(),
-    id = useId();
-  const results = destinations.filter((item) =>
-    (item.label + item.group).includes(query.trim()),
-  );
-  function changeOpen(value: boolean) {
-    setOpen(value);
-    if (value) {
-      setQuery("");
-      setActive(0);
-    }
-  }
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const { dirty } = useContext(DirtyContext);
+  const router = useRouter();
+  const pathname = usePathname();
+
   useEffect(() => {
     const handle = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
         setOpen((value) => !value);
         setQuery("");
-        setActive(0);
       }
     };
     window.addEventListener("keydown", handle);
     return () => window.removeEventListener("keydown", handle);
   }, []);
-  function navigate(index: number) {
-    const item = results[index];
-    if (!item || (dirty && !window.confirm("有尚未保存的更改，确定离开吗？")))
-      return;
-    setOpen(false);
-    router.push(item.href);
-  }
+
   return (
     <>
       <Button
         variant="outline"
         className="adm-quick-trigger"
-        onPress={() => changeOpen(true)}
+        onPress={() => {
+          setQuery("");
+          setOpen(true);
+        }}
         aria-label="快速跳转"
+        aria-keyshortcuts="Meta+K Control+K"
       >
-        <Search size={15} />
+        <Search size={16} />
         <span>快速跳转</span>
-        <kbd>
-          <Command size={11} /> K
-        </kbd>
+        <Kbd className="ml-auto" aria-hidden="true">
+          ⌘ K
+        </Kbd>
       </Button>
       <Modal.Backdrop
         isOpen={open}
-        onOpenChange={changeOpen}
-        className="adm-theme adm-command-backdrop"
+        onOpenChange={setOpen}
+        className="adm-theme"
+        isDismissable
       >
-        <Modal.Container placement="top" size="md">
-          <Modal.Dialog className="adm-command">
+        <Modal.Container placement="top" size="md" scroll="inside">
+          <Modal.Dialog className="adm-dialog adm-command">
             <Modal.Header>
               <Modal.Heading>快速跳转</Modal.Heading>
               <Modal.CloseTrigger aria-label="关闭快速跳转" />
             </Modal.Header>
-            <Modal.Body>
-              <TextField
-                aria-label="搜索管理页面"
-                className="adm-command-search"
-                value={query}
-                onChange={(value) => {
-                  setQuery(value);
-                  setActive(0);
-                }}
+            <Modal.Body className="gap-3!">
+              <Autocomplete.Filter
+                inputValue={query}
+                onInputChange={setQuery}
+                filter={(value) =>
+                  value.toLowerCase().includes(query.trim().toLowerCase())
+                }
               >
-                <InputGroup>
-                  <InputGroup.Prefix>
-                    <Search size={19} />
-                  </InputGroup.Prefix>
-                  <InputGroup.Input
-                    autoFocus
-                    placeholder="要前往哪个页面？"
-                    role="combobox"
-                    aria-controls={id}
-                    aria-expanded="true"
-                    aria-activedescendant={
-                      results[active] ? `${id}-${active}` : undefined
-                    }
-                    onKeyDown={(event) => {
-                      if (
-                        event.key === "ArrowDown" ||
-                        event.key === "ArrowUp"
-                      ) {
-                        event.preventDefault();
-                        setActive((index) =>
-                          Math.max(
-                            0,
-                            Math.min(
-                              results.length - 1,
-                              index + (event.key === "ArrowDown" ? 1 : -1),
-                            ),
-                          ),
-                        );
-                      }
-                      if (event.key === "Enter") {
-                        event.preventDefault();
-                        navigate(active);
-                      }
-                    }}
-                  />
-                </InputGroup>
-              </TextField>
-              <div
-                className="adm-command-results"
-                role="listbox"
-                aria-label="管理页面"
-                id={id}
-              >
-                {results.map(({ href, label, Icon, group }, index) => (
-                  <div
-                    key={href}
-                    id={`${id}-${index}`}
-                    role="option"
-                    aria-selected={active === index}
-                  >
-                    <Button
-                      variant="ghost"
-                      className={active === index ? "is-active" : ""}
-                      onPress={() => navigate(index)}
+                <SearchField aria-label="搜索管理页面" autoFocus fullWidth>
+                  <SearchField.Group>
+                    <SearchField.SearchIcon />
+                    <SearchField.Input placeholder="搜索页面" />
+                    <SearchField.ClearButton aria-label="清除搜索" />
+                  </SearchField.Group>
+                </SearchField>
+                <ListBox
+                  aria-label="管理页面"
+                  className="max-h-[min(420px,55dvh)] min-w-0 overflow-y-auto px-0!"
+                  items={destinations}
+                  selectionMode="none"
+                  renderEmptyState={() => (
+                    <span className="flex items-center justify-center gap-2 py-6 text-sm text-muted">
+                      <SearchX size={17} />
+                      未找到匹配页面
+                    </span>
+                  )}
+                  onAction={(key) => {
+                    const href = String(key);
+                    if (
+                      href !== pathname &&
+                      dirty &&
+                      !window.confirm("有尚未保存的更改，确定离开吗？")
+                    )
+                      return;
+                    setOpen(false);
+                    if (href !== pathname) router.push(href);
+                  }}
+                >
+                  {({ id, label, Icon, group }) => (
+                    <ListBox.Item
+                      id={id}
+                      textValue={`${label} ${group}`}
+                      className="min-h-11 gap-3 rounded-md!"
                     >
-                      <span className="adm-command-icon">
-                        <Icon size={18} />
-                      </span>
-                      <span>
-                        <b>{label}</b>
-                        <small>{group}</small>
-                      </span>
-                      <ArrowUpRight size={15} />
-                    </Button>
-                  </div>
-                ))}
-                {!results.length && (
-                  <div className="adm-command-empty">
-                    <SearchX size={24} />
-                    <p>没有找到页面，试试“模板”或“设置”。</p>
-                  </div>
-                )}
-              </div>
+                      <Icon
+                        size={17}
+                        className="shrink-0 text-muted"
+                        aria-hidden="true"
+                      />
+                      <div className="grid min-w-0 flex-1 gap-0.5">
+                        <Label>{label}</Label>
+                        <Description>{group}</Description>
+                      </div>
+                      <ArrowUpRight
+                        size={14}
+                        className="shrink-0 text-muted"
+                        aria-hidden="true"
+                      />
+                    </ListBox.Item>
+                  )}
+                </ListBox>
+              </Autocomplete.Filter>
             </Modal.Body>
-            <Modal.Footer>
-              <span>
-                <kbd>↑</kbd>
-                <kbd>↓</kbd> 选择 <kbd>↵</kbd> 前往
-              </span>
-              <span>
-                <kbd>esc</kbd> 关闭
-              </span>
-            </Modal.Footer>
           </Modal.Dialog>
         </Modal.Container>
       </Modal.Backdrop>

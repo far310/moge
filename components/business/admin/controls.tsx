@@ -1,5 +1,6 @@
 "use client";
 import { forwardRef, type ComponentProps, type ReactNode } from "react";
+import { cn } from "cn";
 import {
   Checkbox,
   Description,
@@ -12,6 +13,7 @@ import {
 
 export { SelectField as AdminSelect } from "@/components/ui/selection/select-field";
 
+/** 后台文本、数值和地址字段使用统一边框，并保留 HeroUI 的校验提示。 */
 export const AdminField = forwardRef<
   HTMLInputElement,
   ComponentProps<typeof Input> & {
@@ -31,12 +33,20 @@ export const AdminField = forwardRef<
       isRequired={props.required}
     >
       <Label>{label}</Label>
-      <Input {...props} ref={ref} className={className} />
+      <Input
+        {...props}
+        ref={ref}
+        className={cn(
+          "min-h-10 rounded-md border border-(--adm-line) bg-(--adm-canvas) shadow-none focus:border-accent",
+          className,
+        )}
+      />
       {note && <Description>{note}</Description>}
       {error && <FieldError>{error}</FieldError>}
     </TextField>
   );
 });
+/** 多行输入与单行字段统一视觉，行数由调用方按内容长度决定。 */
 export const AdminTextArea = forwardRef<
   HTMLTextAreaElement,
   ComponentProps<typeof TextArea> & {
@@ -58,7 +68,14 @@ export const AdminTextArea = forwardRef<
       isRequired={props.required}
     >
       <Label>{label}</Label>
-      <TextArea {...props} ref={ref} className={className} />
+      <TextArea
+        {...props}
+        ref={ref}
+        className={cn(
+          "rounded-md border border-(--adm-line) bg-(--adm-canvas) shadow-none focus:border-accent",
+          className,
+        )}
+      />
       {note && <Description>{note}</Description>}
       {error && <FieldError>{error}</FieldError>}
     </TextField>

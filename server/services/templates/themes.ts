@@ -53,13 +53,14 @@ export async function saveTheme(
     });
   await log(wallet, "theme.draft", t.id);
 }
+/** 更新版式模板的发布状态，保留历史审计动作标识。 */
 export async function publishTheme(
   id: string,
   active: boolean,
   wallet: string,
 ) {
   const [t] = await db().select().from(themeRows).where(eq(themeRows.id, id));
-  requireThat(t, 404, "主题不存在");
+  requireThat(t, 404, "版式模板不存在");
   await db()
     .update(themeRows)
     .set({

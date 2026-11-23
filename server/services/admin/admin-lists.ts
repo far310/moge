@@ -4,6 +4,7 @@ import { users, orders, audit, templateRows, themeRows } from "@/server/db/schem
 import { publicOrder } from "../account/payments";
 import { requireThat } from "@/server/http/problem";
 
+/** 按资源查询后台列表，旧接口默认保留原有的数据范围。 */
 export async function adminList(kind: string, params: URLSearchParams) {
   const page = Math.max(
     1,
@@ -103,7 +104,11 @@ export async function adminList(kind: string, params: URLSearchParams) {
             ilike(audit.action, `%${q}%`),
           )
         : undefined,
-      filter === "all" ? undefined : ilike(audit.action, filter + ".%"),
+      filter === "all"
+        ? undefined
+        : filter === "template"
+          ? or(ilike(audit.action, "template.%"), ilike(audit.action, "theme.%"))
+          : ilike(audit.action, filter + ".%"),
     );
     const [count] = await db()
       .select({ total: sql<number>`count(*)::int` })
@@ -130,14 +135,16 @@ export async function adminList(kind: string, params: URLSearchParams) {
     return { rows, total: count.total, page, size };
   }
   requireThat(kind === "templates" || kind === "themes", 404, "列表不存在");
+  // 模板列表只查询包含简历内容和外观设置的模板记录。
   const table = kind === "templates" ? templateRows : themeRows;
+  const byTier = kind === "templates" && ["premium", "free"].includes(filter);
   where = and(
     q ? sql`${table.draft}->>'name' ilike ${`%${q}%`}` : undefined,
     filter === "active"
       ? eq(table.active, true)
       : filter === "inactive"
         ? eq(table.active, false)
-        : kind === "templates" && ["premium", "free"].includes(filter)
+        : byTier
           ? sql`coalesce((${table.draft}->>'premium')::boolean,false) = ${filter === "premium"}`
           : kind === "themes" && filter !== "all"
             ? sql`${table.draft}->>'style' = ${filter}`

@@ -167,34 +167,27 @@ test("独立后台：路由、服务端筛选、统一草稿、冲突保护与�
     await page.reload();
     await expect(page.getByLabel("搜索列表")).toHaveValue("全栈");
     await page.getByRole("link", { name: "全栈工程师", exact: true }).click();
-    await expect(
-      page.getByRole("heading", { name: "编辑模板", exact: true }),
-    ).toBeVisible();
-    await page
-      .getByLabel("模板名称", { exact: true })
-      .fill("全栈工程师 · 后台验收");
-    await expect(
-      page.getByRole("button", { name: "发布已保存草稿" }),
-    ).toBeDisabled();
-    await page.getByRole("button", { name: "保存草稿", exact: true }).click();
-    await expect(
-      page.getByRole("button", { name: "发布已保存草稿" }),
-    ).toBeEnabled();
-    await page.getByRole("button", { name: "发布已保存草稿" }).click();
-    await page.getByRole("button", { name: "确认操作", exact: true }).click();
+    await expect(page.getByLabel("可视化简历编辑区")).toBeVisible();
+    const openSettings = page.getByRole("button", { name: "发布设置", exact: true });
+    const settings = page.getByRole("dialog", { name: "发布设置" });
+    await openSettings.click();
+    await settings.getByLabel("模板名称", { exact: true }).fill("全栈工程师 · 后台验收");
+    await settings.getByRole("button", { name: "保存草稿", exact: true }).click();
+    await expect(settings).toHaveCount(0);
+    await page.getByRole("button", { name: "发布模板", exact: true }).click();
+    await page.getByRole("dialog", { name: "发布模板" }).getByRole("button", { name: "发布模板", exact: true }).click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     const published = await (
       await context.request.get("/api/templates")
     ).json();
     expect(JSON.stringify(published)).toContain("全栈工程师 · 后台验收");
-    await page.goto("/admin/themes/moge");
-    await expect(page.getByRole("heading", { name: "编辑主题" })).toBeVisible();
-    await expect(page.getByText("当前内容预览", { exact: true })).toBeVisible();
-    await page.getByLabel("主题名称", { exact: true }).fill("未保存测试");
+    // 编辑模板时，离开页面前仍提示未保存的更改。
+    await openSettings.click();
+    await settings.getByLabel("模板名称", { exact: true }).fill("未保存测试");
+    await page.keyboard.press("Escape");
     page.once("dialog", (d) => d.dismiss());
     await page.getByRole("link", { name: "用户与会员", exact: true }).click();
-    await expect(page).toHaveURL(/\/themes\/moge$/);
-    await page.getByLabel("主题名称", { exact: true }).fill("墨格");
+    await expect(page).toHaveURL(/\/templates\/fullstack$/);
     page.once("dialog", (d) => d.accept());
     await page.getByRole("link", { name: "用户与会员", exact: true }).click();
     await expect(
@@ -331,10 +324,14 @@ test("Data Grid：服务端排序分页、列显示、密度、键盘与错误�
     await page.getByRole("button", { name: "显示列", exact: true }).click();
     await page.getByRole("checkbox", { name: "管理员", exact: true }).focus();
     await page.keyboard.press("Space");
+    // 显示列即时生效，关闭设置后验证表头。
+    await page
+      .getByRole("dialog", { name: "显示列" })
+      .getByRole("button", { name: "取消", exact: true })
+      .click();
     await expect(
       grid.getByRole("columnheader", { name: /^管理员/ }),
     ).toHaveCount(0);
-    await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "切换为紧凑密度" }).click();
     await expect(page.locator(".adm-grid")).toHaveClass(/is-compact/);
     await grid.getByRole("columnheader", { name: /^操作对象/ }).click();

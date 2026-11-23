@@ -283,10 +283,9 @@ body:has(.editor-page .editor-body[data-resize-phase="dragging"]) {
     .editor-page [data-collapsed] > .editor-pane-rail {
       display: grid;
       position: absolute;
-      inset-block-start: 0;
-      inset-inline: 0;
-      /* 固定按钮所在行，装饰只向下延伸，不改变恢复入口的落点。 */
-      grid-template-rows: var(--editor-rail-width) auto;
+      inset: 0;
+      /* 顶部两行保持原位，底部至少预留图标高度和下方留白。 */
+      grid-template-rows: var(--editor-rail-width) auto minmax(60px, 1fr);
       place-items: center;
     }
   }
@@ -319,7 +318,7 @@ body:has(.editor-page .editor-body[data-resize-phase="dragging"]) {
   user-select: none;
 }
 
-/* 角色以墨格折页 M 作身体，墨色脚和浅纸色表情沿用品牌规范。 */
+/* 原顶部角色仍以墨格折页 M 作身体，保留垂脚、表情和落座投影。 */
 .editor-page .editor-pane-rail-seat {
   --editor-mascot-ink: #0f172a;
   --editor-mascot-paper: #f8fafc;
@@ -399,7 +398,17 @@ body:has(.editor-page .editor-body[data-resize-phase="dragging"]) {
   }
 }
 
-/* 窄栏从 display: none 切换为可见时启动动画，下次收起会自然重播。 */
+/* 底部机器人不占用顶部提示的空间，也不遮挡分隔条的拖拽热区。 */
+.editor-page .editor-pane-rail-bot {
+  display: block;
+  align-self: end;
+  margin-block-end: 20px;
+  border-radius: 8px;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+/* 保留顶部角色的入场动画；底部只柔化眼睛的跟随与复位。 */
 @media screen and (prefers-reduced-motion: no-preference) {
   .editor-page .editor-pane-rail-mascot {
     animation: moge-rail-sit 290ms cubic-bezier(0.23, 1, 0.32, 1) both;
@@ -408,9 +417,13 @@ body:has(.editor-page .editor-body[data-resize-phase="dragging"]) {
   .editor-page .editor-pane-rail-feet {
     animation: moge-rail-swing 250ms cubic-bezier(0.23, 1, 0.32, 1) 85ms both;
   }
+
+  .editor-page .editor-pane-rail-eyes {
+    transition: transform 140ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
 }
 
-/* 落下、轻压后回稳；变形仅作用于角色，不推移展开按钮或文案。 */
+/* 落下、轻压后回稳；只变换原角色，不改变展开按钮或文案的位置。 */
 @keyframes moge-rail-sit {
   from {
     opacity: 0;
@@ -460,6 +473,15 @@ body:has(.editor-page .editor-body[data-resize-phase="dragging"]) {
   .editor-resize-handle:focus-visible {
   outline: 2px solid #7384d455;
   outline-offset: -2px;
+  }
+
+  /* 折叠时用加粗的分隔线标记键盘焦点，避免拖拽热区的描边覆盖图标。 */
+  .editor-body[data-collapsed-side] .editor-resize-handle:focus-visible {
+    outline: none;
+
+    &::before {
+      width: 2px;
+    }
   }
 
   .editor-pane-heading {
@@ -751,7 +773,8 @@ body:has(.editor-page .editor-body[data-resize-phase="dragging"]) {
   color: #738198;
   }
 
-  .editor-header-actions .button {
+  /* 次要操作沿用编辑器色调，主按钮文字交给 HeroUI 主题。 */
+  .editor-header-actions .button:not(.button--primary) {
   color: #677a96;
   }
 

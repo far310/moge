@@ -3,7 +3,6 @@ import {
   Users,
   ReceiptText,
   LayoutTemplate,
-  Palette,
   Bot,
   CreditCard,
   GitPullRequest,
@@ -11,6 +10,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
+/** 后台侧栏和快捷导航共用的分组，模板入口用于编辑内容及其版式。 */
 export const adminGroups: {
   label: string;
   items: [string, string, LucideIcon][];
@@ -26,9 +26,8 @@ export const adminGroups: {
   {
     label: "内容管理",
     items: [
-      ["templates", "平台精选模板", LayoutTemplate],
+      ["templates", "模板管理", LayoutTemplate],
       ["community", "社区模板与审核", LayoutTemplate],
-      ["themes", "主题管理", Palette],
     ],
   },
   {
@@ -38,6 +37,7 @@ export const adminGroups: {
       ["billing", "支付与权益", CreditCard],
       ["releases", "配置发布", GitPullRequest],
       ["audit", "审计日志", ScrollText],
+      ["dictionary", "字典管理", ScrollText],
     ],
   },
 ];

@@ -8,10 +8,37 @@ test.setTimeout(180000);
 const config = configSchema.parse({});
 const wallet = "0x1234567890123456789012345678901234567890";
 const timestamp = "2026-11-14T08:00:00.000Z";
+/** 单份模板载入完整的简历内容和版式。 */
+const template = {
+  id: "moge",
+  position: 1,
+  active: true,
+  draft: {
+    id: "moge",
+    name: "墨格 · 专业简历",
+    category: "通用",
+    style: "经典",
+    theme: "moge",
+    layout: "classic",
+    color: "#4f6ee5",
+    // 两个三级标题模拟项目经验中的独立条目，移动时详情应跟随标题。
+    markdown: "# 墨格\n\n## 工作经历\n\n带领团队完成项目交付。\n\n## 技能\n\nReact 和 TypeScript\n\n::: left\n项目说明\n:::\n\n::: right\n- 交付记录\n:::\n\n## 项目经验\n\n### 项目甲\n\n- 项目甲的详情\n\n### 项目乙\n\n- 项目乙的详情",
+    css: "",
+    premium: false,
+  },
+};
+/** 模拟平台接口，允许拖放用例载入独立的模板原稿。 */
 async function fixture(
   page: Page,
   role: "admin" | "anonymous" | "peer" = "admin",
+  sample = template,
 ) {
+  // 保留本次浏览器会话添加的字典项，模拟服务端重新查询。
+  const dictionary = [
+    { kind: "category", label: "通用", active: true },
+    { kind: "category", label: "设计创意", active: true },
+    { kind: "role", label: "产品设计师", active: true },
+  ];
   await page.route("**/api/platform/**", async (route) => {
     const url = new URL(route.request().url());
     const path = url.pathname.replace("/api/platform/", "");
@@ -33,6 +60,7 @@ async function fixture(
       };
     else if (path === "admin/stats")
       data = {
+        today: "2026-11-20",
         account: { users: 1284, vip: 86 },
         traffic: { views: 6542, downloads: 328, visitors: 2100 },
         templates: { total: 12, active: 8 },
@@ -40,7 +68,18 @@ async function fixture(
           { status: "confirmed", count: 86 },
           { status: "pending", count: 12 },
         ],
-        ai: [{ day: "2026-11-14", calls: 32, tokens: 42680, cost: "0.084" }],
+        // 使用有峰值和缺日的统计响应，覆盖图表选中状态及日期补零。
+        trafficDays: [184, 321, 205, 389, 461, 326, 259].map(
+          (views, index) => ({
+            day: `2026-11-${14 + index}`,
+            views,
+            downloads: Math.round(views / 30),
+          }),
+        ),
+        ai: [
+          { day: "2026-11-18", calls: 45, tokens: 64300, cost: "0.118" },
+          { day: "2026-11-14", calls: 32, tokens: 42680, cost: "0.084" },
+        ],
       };
     else if (path === "admin/workspace")
       data = {
@@ -76,56 +115,34 @@ async function fixture(
         page: 1,
         size: 15,
       };
-    else if (path === "admin/themes" && !url.search)
-      data = [
-        {
-          id: "moge",
-          position: 1,
-          active: true,
-          draft: {
-            id: "moge",
-            name: "墨格",
-            style: "classic",
-            color: "#4f6ee5",
-            css: "",
-          },
-        },
-      ];
-    else if (path === "admin/themes/moge")
-      data = {
-        id: "moge",
-        position: 1,
-        active: true,
-        draft: {
-          id: "moge",
-          name: "墨格",
-          subtitle: "经典简历主题",
-          style: "classic",
-          color: "#4f6ee5",
-          css: "",
-        },
-      };
-    else if (path === "admin/templates" || path === "admin/themes")
-      data = {
-        rows: [
-          {
-            id: "moge",
-            position: 1,
-            active: true,
-            draft: {
-              name: "墨格 · 专业简历",
-              category: "通用",
-              style: "classic",
-              color: "#4f6ee5",
-              premium: false,
-            },
-            published: { name: "墨格 · 专业简历" },
-          },
-        ],
-        total: 1,
-        page: 1,
-        size: 15,
-      };
+    else if (path === "admin/template-dictionary" || path === "admin/dictionary") {
+      if (route.request().method() === "POST") {
+        const payload = route.request().postDataJSON();
+        const kind = payload.kind ?? (payload.namespace === "template.role" ? "role" : "category");
+        const { label, active } = payload;
+        const previous = dictionary.find((entry) => entry.kind === kind && entry.label === label);
+        if (previous) previous.active = active;
+        else dictionary.push({ kind, label, active: true });
+        data = { ok: true };
+      } else if (path === "admin/dictionary") {
+        data = [
+          ...dictionary.map((entry) => ({
+            namespace: entry.kind === "role" ? "template.role" : "template.category",
+            code: entry.label.normalize("NFKC").trim().replace(/\s+/gu, " ").toLowerCase(),
+            label: entry.label,
+            active: entry.active,
+            metadata: {},
+          })),
+          { namespace: "order.status", code: "pending", label: "待支付", active: true, metadata: {} },
+          { namespace: "user.status", code: "active", label: "正常", active: true, metadata: {} },
+          { namespace: "review.status", code: "pending", label: "待审核", active: true, metadata: {} },
+        ];
+      } else data = dictionary;
+    } else if (path === "admin/templates" && route.request().method() === "POST")
+      data = { ok: true };
+    else if (path === "admin/templates")
+      data = { rows: [sample], total: 1, page: 1, size: 15 };
+    else if (path === "admin/templates/moge") data = sample;
     else if (path === "auth/logout") data = {};
     else
       return route.fulfill({
@@ -143,7 +160,9 @@ async function fits(page: Page) {
   ).toBe(true);
 }
 
-test("Data Grid：示例布局、排序菜单、列显示与分页适配", async ({ page }) => {
+test("Data Grid：示例布局、排序菜单、列显示与分页适配", async ({
+  page,
+}, testInfo) => {
   test.setTimeout(60000);
   await fixture(page);
   await page.route("**/api/platform/admin/users?**", async (route) => {
@@ -159,38 +178,249 @@ test("Data Grid：示例布局、排序菜单、列显示与分页适配", async
       createdAt: new Date(Date.UTC(2026, 10, index + 1)).toISOString(),
     }));
     if (params.get("direction") === "desc") rows = rows.reverse();
-    await route.fulfill({ json: { rows: rows.slice((current - 1) * size, current * size), total: 35, page: current, size } });
+    await route.fulfill({
+      json: {
+        rows: rows.slice((current - 1) * size, current * size),
+        total: 35,
+        page: current,
+        size,
+      },
+    });
   });
-  await page.goto("/admin/users");
+  // 模拟记账和权限保存，验证实际写入的字段以及弹窗内的刷新。
+  let balance = 100;
+  await page.route("**/api/platform/admin/users/*/credits**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (!path.endsWith("/user-0/credits")) {
+      await route.fulfill({
+        json: { balance: 132, rows: [], total: 0, page: 1, size: 15 },
+      });
+      return;
+    }
+    if (route.request().method() === "POST") {
+      const { amount, reason } = route.request().postDataJSON();
+      expect({ amount, reason }).toEqual({
+        amount: 5,
+        reason: "补发测试积分",
+      });
+      balance += amount;
+      await route.fulfill({ json: { id: "user-0" } });
+      return;
+    }
+    await route.fulfill({
+      json: {
+        balance,
+        rows:
+          balance === 100
+            ? []
+            : [
+                {
+                  id: "adjustment-1",
+                  amount: 5,
+                  balance,
+                  reason: "补发测试积分",
+                  kind: "adjustment",
+                  createdAt: timestamp,
+                },
+              ],
+        total: balance === 100 ? 0 : 1,
+        page: 1,
+        size: 15,
+      },
+    });
+  });
+  // 暂扣模拟响应，验证保存中的反馈和保存完成后的状态分别显示。
+  let finishPermissionsSave!: () => void;
+  const permissionsResponse = new Promise<void>((resolve) => {
+    finishPermissionsSave = resolve;
+  });
+  await page.route(
+    "**/api/platform/admin/users/user-0/restrictions",
+    async (route) => {
+      expect(route.request().method()).toBe("PATCH");
+      expect(route.request().postDataJSON()).toEqual({
+        acquisitionPaused: true,
+        submissionPaused: false,
+        reason: "暂停获取测试",
+      });
+      await permissionsResponse;
+      await route.fulfill({ json: { ok: true } });
+    },
+  );
+  await page.goto("/admin/users", { waitUntil: "domcontentloaded" });
   const grid = page.getByRole("grid", { name: "用户与会员", exact: true });
   await expect(grid.locator("tbody tr")).toHaveCount(15);
-  const toolbar = page.locator(".data-grid__toolbar");
-  const surface = page.locator(".data-grid__surface");
+  // 通过可访问名称和组件插槽检查布局，避免依赖表格的样式类。
+  const toolbar = page.getByRole("group", {
+    name: "用户与会员工具",
+    exact: true,
+  });
+  const surface = page.locator('[data-slot="table"]').filter({ has: grid });
   const toolsBox = (await toolbar.boundingBox())!;
   const surfaceBox = (await surface.boundingBox())!;
   expect(toolsBox.y + toolsBox.height).toBeLessThan(surfaceBox.y);
-  const pagination = page.locator('.data-grid__footer .pagination');
-  expect((await pagination.boundingBox())!.x).toBeLessThan((await page.locator(".data-grid__footer-tools").boundingBox())!.x);
-  await page.getByRole("button", { name: "排序列表", exact: true }).click();
-  await page.getByRole("menuitemradio", { name: "注册时间 · 升序", exact: true }).click();
+  const pagination = page.getByRole("navigation", {
+    name: "用户与会员分页",
+    exact: true,
+  });
+  const pageSize = page.getByRole("button", { name: /每页条数/ });
+  expect((await pagination.boundingBox())!.x).toBeLessThan(
+    (await pageSize.boundingBox())!.x,
+  );
+  const sort = page.getByRole("button", { name: "排序列表" });
+  await sort.click();
+  // 菜单只选列并立即生效，表头箭头切换方向。
+  const sortColumns = page.getByRole("menu", { name: "排序列" });
+  await expect(
+    sortColumns.getByRole("menuitemradio", { name: "注册时间" }),
+  ).toBeChecked();
+  await sortColumns.getByRole("menuitemradio", { name: "用户 / 钱包" }).click();
+  await expect(page).toHaveURL(/sort=wallet/);
+  await expect(page).toHaveURL(/direction=desc/);
+  const walletHeader = grid.getByRole("columnheader", { name: "用户 / 钱包" });
+  await walletHeader
+    .locator('[data-slot="table-sortable-column-indicator"]')
+    .click();
   await expect(page).toHaveURL(/direction=asc/);
   await expect(grid.locator("tbody tr").first()).toContainText("2026/11/1");
-  await page.getByRole("button", { name: "显示列", exact: true }).click();
-  await page.getByRole("checkbox", { name: "注册时间", exact: true }).focus();
+  const columnTrigger = page.getByRole("button", {
+    name: "显示列",
+    exact: true,
+  });
+  const columnSettings = page.getByRole("dialog", { name: "显示列" });
+  const dateCheckbox = columnSettings.getByRole("checkbox", {
+    name: "注册时间",
+    exact: true,
+  });
+  const dateHeader = grid.getByRole("columnheader", { name: /^注册时间/ });
+  // 勾选立即更新列，取消关闭设置。
+  await columnTrigger.click();
+  await dateCheckbox.focus();
   await page.keyboard.press("Space");
-  await expect(grid.getByRole("columnheader", { name: /^注册时间/ })).toHaveCount(0);
-  await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: /每页条数/ }).click();
+  await expect(
+    grid.getByRole("columnheader", { name: /^注册时间/, includeHidden: true }),
+  ).toHaveCount(0);
+  await columnSettings.getByRole("button", { name: "取消" }).click();
+  await expect(dateHeader).toHaveCount(0);
+
+  const accountRow = grid.locator("tbody tr").first();
+  await accountRow.getByRole("button", { name: "流水与社区权限" }).click();
+  const creditDialog = page.getByRole("dialog", { name: "流水与社区权限" });
+  // 弹窗占据足够操作宽度，同时不会超出桌面视口。
+  const desktopDialogBox = await creditDialog.boundingBox();
+  expect(desktopDialogBox?.width).toBeGreaterThan(800);
+  expect(desktopDialogBox!.x + desktopDialogBox!.width).toBeLessThanOrEqual(
+    1440,
+  );
+  await expect(
+    creditDialog.getByRole("tab", { name: "积分流水" }),
+  ).toHaveAttribute("aria-selected", "true");
+  await creditDialog.getByRole("tab", { name: "积分流水" }).press("ArrowRight");
+  const amountField = creditDialog.getByRole("textbox", { name: /变动积分/ });
+  await creditDialog.getByLabel("积分调整原因").fill("补发测试积分");
+  await amountField.fill("-101");
+  await amountField.press("Tab");
+  await expect(
+    creditDialog.getByText("余额不足", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    creditDialog.getByRole("button", { name: "扣减并记入流水" }),
+  ).toBeDisabled();
+  await amountField.fill("5");
+  await amountField.press("Tab");
+  await expect(creditDialog.getByText("增加 5", { exact: true })).toBeVisible();
+  await creditDialog.getByRole("button", { name: "调整并记入流水" }).click();
+  await expect(
+    creditDialog
+      .getByRole("grid", { name: "用户积分流水" })
+      .getByText("+5", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    creditDialog.getByText("105 积分", { exact: true }),
+  ).toBeVisible();
+  await creditDialog.getByRole("tab", { name: "社区权限" }).click();
+  await creditDialog.getByRole("button", { name: /模板获取权限/ }).click();
+  await page.getByRole("option", { name: "暂停获取模板" }).click();
+  await expect(creditDialog.getByText("有未保存的变更")).toBeVisible();
+  await expect(
+    creditDialog.getByText("社区权限正常", { exact: true }),
+  ).toBeVisible();
+  await creditDialog.getByLabel("权限变更原因").fill("暂停获取测试");
+  const savePermissions = creditDialog.getByRole("button", {
+    name: "保存社区权限",
+  });
+  try {
+    await savePermissions.click();
+    await expect(
+      creditDialog.getByRole("button", { name: "正在保存" }),
+    ).toBeVisible();
+    await expect(
+      creditDialog.getByRole("button", { name: "关闭" }),
+    ).toBeDisabled();
+  } finally {
+    finishPermissionsSave();
+  }
+  await expect(savePermissions).toBeDisabled();
+  await expect(
+    creditDialog.getByText("社区权限受限", { exact: true }),
+  ).toBeVisible();
+  await expect(creditDialog.getByText("有未保存的变更")).toHaveCount(0);
+  await page.screenshot({
+    path: testInfo.outputPath("user-credits-desktop.png"),
+  });
+  await creditDialog.getByRole("button", { name: "关闭" }).click();
+  await pageSize.click();
   await page.getByRole("option", { name: "30 条 / 页", exact: true }).click();
   await expect(grid.locator("tbody tr")).toHaveCount(30);
   await page.getByRole("button", { name: "下一页", exact: true }).click();
   await expect(page).toHaveURL(/page=2/);
   await expect(grid.locator("tbody tr")).toHaveCount(5);
-  await page.screenshot({ path: "outputs/ui-review/data-grid-desktop.png", fullPage: true });
+  await page.screenshot({
+    path: "outputs/ui-review/data-grid-desktop.png",
+    fullPage: true,
+  });
   await page.setViewportSize({ width: 390, height: 844 });
   await fits(page);
-  await expect(grid).toBeVisible();
-  await page.screenshot({ path: "outputs/ui-review/data-grid-mobile.png", fullPage: true });
+  // 窄屏记录模式仍保留当前分页的五条数据。
+  const records = page.getByRole("list", { name: "用户与会员", exact: true });
+  await expect(grid).toBeHidden();
+  await expect(records.getByRole("listitem")).toHaveCount(5);
+  await page.screenshot({
+    path: "outputs/ui-review/data-grid-mobile.png",
+    fullPage: true,
+  });
+  // 手机端也可打开并取消列设置。
+  await columnTrigger.click();
+  await expect(dateCheckbox).not.toBeChecked();
+  await expect(
+    columnSettings.getByRole("button", { name: "取消" }),
+  ).toBeInViewport();
+  await columnSettings.getByRole("button", { name: "取消" }).click();
+  // 记录视图没有表头，方向按钮提供等效操作。
+  await page.getByRole("button", { name: /切换排序方向/ }).click();
+  await expect(page).toHaveURL(/direction=desc/);
+  // 小屏通过记录卡的同一操作入口打开弹窗，验证宽度、标签和关闭入口。
+  await records
+    .getByRole("listitem")
+    .first()
+    .getByRole("button", { name: "流水与社区权限" })
+    .click();
+  const mobileCreditDialog = page.getByRole("dialog", {
+    name: "流水与社区权限",
+  });
+  await expect(mobileCreditDialog).toBeVisible();
+  await mobileCreditDialog.getByRole("tab", { name: "社区权限" }).click();
+  await expect(
+    mobileCreditDialog.getByRole("button", { name: "保存社区权限" }),
+  ).toBeInViewport();
+  const mobileDialogBox = await mobileCreditDialog.boundingBox();
+  expect(mobileDialogBox!.x).toBeGreaterThanOrEqual(0);
+  expect(mobileDialogBox!.x + mobileDialogBox!.width).toBeLessThanOrEqual(390);
+  await fits(page);
+  await page.screenshot({
+    path: testInfo.outputPath("user-credits-mobile.png"),
+  });
+  await mobileCreditDialog.getByRole("button", { name: "关闭" }).click();
 });
 
 test("后台登录：清晰布局与权限提示，适配手机", async ({ page }) => {
@@ -232,9 +462,38 @@ test("后台管理：HeroUI 表单、表格、弹窗与导航", async ({ page })
     path: "outputs/ui-review/admin-overview-desktop.png",
     fullPage: true,
   });
+  // 切换标签后在对应的面板中验证方向键可移动日期焦点和读数。
+  await page.getByRole("tab", { name: "AI 调用", exact: true }).click();
+  const chart = page
+    .getByRole("tabpanel", { name: "AI 调用", exact: true })
+    .getByRole("group", { name: "AI 调用日趋势" });
+  const peak = chart.getByRole("button", { name: "2026-11-18：45 次AI 调用" });
+  await expect(peak).toHaveAttribute("aria-pressed", "true");
+  await peak.focus();
+  await page.keyboard.press("ArrowRight");
+  const following = chart.getByRole("button", {
+    name: "2026-11-19：0 次AI 调用",
+  });
+  await expect(following).toBeFocused();
+  await expect(following).toHaveAttribute("aria-pressed", "true");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await fits(page);
+  await page.getByRole("tab", { name: "访问", exact: true }).click();
+  await expect(
+    page
+      .getByRole("tabpanel", { name: "访问", exact: true })
+      .getByRole("group", { name: "访问日趋势" }),
+  ).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.screenshot({
+    path: "outputs/ui-review/admin-overview-mobile.png",
+    fullPage: true,
+  });
+  await page.setViewportSize({ width: 1440, height: 1000 });
   await page.getByRole("button", { name: "快速跳转", exact: true }).click();
-  await page.getByRole("combobox", { name: "搜索管理页面" }).fill("用户");
-  await page.getByRole("button", { name: /用户与会员/ }).click();
+  // 快捷跳转的搜索框与结果列表使用 HeroUI 的语义角色。
+  await page.getByRole("searchbox", { name: "搜索管理页面" }).fill("用户");
+  await page.getByRole("option").filter({ hasText: "用户与会员" }).click();
   await expect(page.getByRole("grid", { name: "用户与会员" })).toBeVisible({
     timeout: 30000,
   });
@@ -243,7 +502,7 @@ test("后台管理：HeroUI 表单、表格、弹窗与导航", async ({ page })
   await expect(page.getByLabel("处理原因", { exact: true })).toBeVisible();
   await page.screenshot({ path: "outputs/ui-review/admin-dialog-desktop.png" });
   await page.getByRole("button", { name: "关闭", exact: true }).click();
-  await page.getByRole("link", { name: "平台精选模板", exact: true }).click();
+  await page.getByRole("link", { name: "模板管理", exact: true }).click();
   await expect(page.getByRole("grid")).toContainText("墨格 · 专业简历");
   await page.getByRole("button", { name: /筛选列表/ }).click();
   await page.getByRole("option", { name: "免费模板", exact: true }).click();
@@ -279,7 +538,11 @@ test("后台管理：HeroUI 表单、表格、弹窗与导航", async ({ page })
     page.getByLabel("免费用户简历份数", { exact: true }),
   ).toHaveValue("3");
   await page.getByRole("link", { name: "订单管理", exact: true }).click();
-  await expect(page.getByText("暂无记录", { exact: true })).toBeVisible();
+  await expect(
+    page
+      .getByRole("grid", { name: "订单管理" })
+      .getByText("暂无记录", { exact: true }),
+  ).toBeVisible();
   await page
     .getByRole("link", { name: "配置发布", exact: true })
     .first()
@@ -305,7 +568,7 @@ test("后台管理：HeroUI 表单、表格、弹窗与导航", async ({ page })
     .filter({ visible: true })
     .click();
   await expect(page).toHaveURL(/\/admin\/audit$/, { timeout: 30000 });
-  await expect(page.getByRole("grid", { name: "审计日志" })).toContainText(
+  await expect(page.getByRole("list", { name: "审计日志" })).toContainText(
     "保存配置草稿",
   );
   await fits(page);
@@ -316,26 +579,469 @@ test("后台管理：HeroUI 表单、表格、弹窗与导航", async ({ page })
   expect(errors).toEqual([]);
 });
 
-test("主题编辑：表单与预览在桌面及手机均可用", async ({ page }) => {
+/** 确认模板直接使用 V2 工作区，且分栏、排版和发布资料均可保存。 */
+test("模板管理：V2 设计工作区直接分栏并保存", async ({ page }) => {
+  test.setTimeout(60_000);
   await fixture(page);
-  await page.goto("/admin/themes/moge", { waitUntil: "domcontentloaded" });
-  await expect(
-    page.getByRole("heading", { name: "编辑主题", exact: true }),
-  ).toBeVisible({ timeout: 30000 });
-  await expect(page.getByLabel("主题名称", { exact: true })).toHaveValue(
-    "墨格",
+  await page.goto("/admin/templates");
+  await page.locator("#admin-content").getByRole("link", { name: "字典管理", exact: true }).click();
+  await page.getByRole("tab", { name: "分类", exact: true }).click();
+  await page.getByRole("button", { name: "新增分类", exact: true }).click();
+  const addCategory = page.getByRole("dialog", { name: "新增分类" });
+  await addCategory.getByLabel("分类名称", { exact: true }).fill("招聘验收分类");
+  await addCategory.getByRole("button", { name: "添加分类" }).click();
+  await expect(page.getByRole("button", { name: "停用招聘验收分类" })).toBeVisible();
+  await page.getByRole("link", { name: "返回平台管理", exact: true }).click();
+  await page.getByRole("link", { name: "模板管理", exact: true }).click();
+  await page.getByRole("link", { name: "新增模板", exact: true }).click();
+  await expect(page.getByLabel("可视化简历编辑区")).toBeVisible();
+  await page.getByRole("button", { name: "发布设置" }).click();
+  const settings = page.getByRole("dialog", { name: "发布设置" });
+  await expect(settings.getByRole("textbox", { name: "模板名称" })).toBeVisible();
+  await expect(settings.getByLabel("风格名称", { exact: true })).toHaveCount(0);
+  await expect(settings.getByLabel("目录排序", { exact: true })).toHaveCount(0);
+  const category = settings.getByRole("combobox", { name: /^分类/ });
+  await category.fill("招聘");
+  await page.getByRole("option", { name: "招聘验收分类", exact: true }).click();
+  await expect(category).toHaveValue("招聘验收分类");
+  await settings.getByRole("button", { name: "关闭", exact: true }).last().click();
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("link", { name: "返回模板列表" }).click();
+  await page.getByRole("link", { name: "墨格 · 专业简历" }).click();
+  await expect(page.locator(".adm-heading")).toHaveCount(0);
+  await expect(page.getByRole("separator", { name: "调整编辑区和预览区宽度" })).toBeVisible();
+
+  // 实际点按跟随开关，关闭后可重新开启，模板草稿不会因此变脏。
+  const sync = page.getByRole("switch", { name: "滚动跟随", exact: true });
+  const syncControl = page.locator(".preview-sync .switch__control");
+  await expect(sync).toBeChecked();
+  await syncControl.click();
+  await expect(sync).not.toBeChecked();
+  await syncControl.click();
+  await expect(sync).toBeChecked();
+  const save = page.getByRole("button", { name: "保存草稿", exact: true });
+  await expect(save).toBeDisabled();
+
+  // 智能一页是纸张设置，开启后标记为待保存，恢复原值后草稿回到干净状态。
+  const fit = page.getByRole("switch", { name: "智能一页", exact: true });
+  await expect(fit).not.toBeChecked();
+  await fit.press("Space");
+  await expect(fit).toBeChecked();
+  await expect(save).toBeEnabled();
+  await fit.press("Space");
+  await expect(fit).not.toBeChecked();
+  await expect(save).toBeDisabled();
+
+  const paper = page.getByTestId("resume-paper");
+  const sidebar = paper.locator('[data-resume-column="sidebar"]');
+  const main = paper.locator('[data-resume-column="main"]');
+  /** 真实指针移动驱动捕获，过程中检查拖影和落点。 */
+  async function drag(from: { x: number; y: number }, to: { x: number; y: number }, check?: () => Promise<void>) {
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(to.x, to.y, { steps: 8 });
+    await check?.();
+    await page.mouse.up();
+  }
+  const handle = paper.getByRole("button", { name: "拖动技能", exact: true });
+  await expect(handle).toBeVisible();
+  const handleBox = await handle.boundingBox();
+  const sourceBox = await main.boundingBox();
+  if (!handleBox || !sourceBox) throw new Error("纸面内容把手未显示");
+  await drag(
+    { x: handleBox.x + handleBox.width / 2, y: handleBox.y + handleBox.height / 2 },
+    { x: sourceBox.x + sourceBox.width * 0.84, y: handleBox.y + 7 },
+    async () => {
+      await expect(page.locator(".resume-design-ghost")).toHaveText("技能");
+      await expect(paper.locator("[data-drop-highlight=column]")).toBeVisible();
+    },
   );
-  await expect(page.getByText("当前内容预览", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: /基础版式/ }).click();
-  await page.getByRole("option", { name: "极简", exact: true }).click();
-  await page.screenshot({
-    path: "outputs/ui-review/admin-theme-desktop.png",
-    fullPage: true,
-  });
-  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator(".resume-design-ghost")).toHaveCount(0);
+  await expect(sidebar.getByRole("heading", { name: "技能" })).toBeVisible();
+  await expect(main.getByRole("heading", { name: "工作经历" })).toBeVisible();
+
+  // 在纸面用鼠标拖动项目乙，确认标题与详情一起移动且父章节仍在原位。
+  const projectHandle = main.getByRole("button", { name: "拖动项目乙", exact: true });
+  const projectBlocks = main.locator('[data-paper-drop="subsection"]');
+  const firstProject = projectBlocks.filter({ has: page.getByRole("heading", { name: "项目甲", exact: true }) });
+  await projectHandle.scrollIntoViewIfNeeded();
+  const projectStart = await projectHandle.boundingBox();
+  const projectTarget = await firstProject.boundingBox();
+  if (!projectStart || !projectTarget) throw new Error("项目条目或拖动把手未显示");
+  await drag(
+    { x: projectStart.x + projectStart.width / 2, y: projectStart.y + projectStart.height / 2 },
+    { x: projectTarget.x + projectTarget.width / 2, y: projectTarget.y + projectTarget.height / 4 },
+    async () => {
+      await expect(page.locator(".resume-design-ghost")).toHaveText("项目乙");
+      await expect(firstProject).toHaveAttribute("data-drop-highlight", "before");
+    },
+  );
+  await expect(main.locator("h3")).toHaveText(["项目乙", "项目甲"]);
+  await expect(projectBlocks.first()).toContainText("项目乙的详情");
+  await expect(main.getByRole("heading", { name: "项目经验", exact: true })).toBeVisible();
+  // 键盘移动同一个条目后，焦点应跟随把手，便于连续调整。
+  await projectHandle.press("ArrowDown");
+  await expect(main.locator("h3")).toHaveText(["项目甲", "项目乙"]);
+  await expect(projectHandle).toBeFocused();
+  await projectHandle.press("ArrowUp");
+  await expect(main.locator("h3")).toHaveText(["项目乙", "项目甲"]);
+  const separator = page.getByRole("separator", { name: "左右栏比例" });
+  const initialWidth = await sidebar.evaluate((column) => column.clientWidth);
+  const initialRatio = Number(await separator.getAttribute("aria-valuenow"));
+  const separatorBox = await separator.boundingBox();
+  if (!separatorBox) throw new Error("纸面栏宽分隔条未显示");
+  const separatorPoint = { x: separatorBox.x + separatorBox.width / 2, y: separatorBox.y + separatorBox.height / 2 };
+  await drag(separatorPoint, { ...separatorPoint, x: separatorPoint.x - 24 });
+  await expect.poll(async () => Number(await separator.getAttribute("aria-valuenow"))).toBeLessThan(initialRatio);
+  await expect.poll(() => sidebar.evaluate((column) => column.clientWidth)).toBeGreaterThan(initialWidth);
+
+  // 桌面工具栏只显示图标，弹出后仍能用键盘调节两栏比例。
+  const layoutTrigger = page.getByRole("button", { name: "内容布局", exact: true });
+  await expect(layoutTrigger).toHaveText("");
+  await layoutTrigger.hover();
+  await expect(page.getByRole("tooltip")).toHaveText("内容布局");
+  await layoutTrigger.click();
+  const width = page.getByRole("slider", { name: "左右栏比例", exact: true });
+  await width.focus();
+  await width.press("Home");
+  await width.press("ArrowRight");
+  await page.keyboard.press("Escape");
+  await expect(separator).toHaveAttribute("aria-valuetext", "左 21% · 右 79%");
+  await expect.poll(() => sidebar.evaluate((column) => column.clientWidth)).toBeGreaterThan(await main.evaluate((column) => column.clientWidth));
+
+  // 局部双栏也支持直接换位，触控拖动时显示同一套反馈。
+  const rowLeft = paper.locator('[data-paper-drop="row"][data-drop-side="left"]');
+  const rowRight = paper.locator('[data-paper-drop="row"][data-drop-side="right"]');
+  const rowHandle = rowLeft.getByRole("button", { name: "拖动局部左栏内容" });
+  await expect(rowHandle).toBeVisible();
+  const rowStart = await rowHandle.boundingBox();
+  const rowEnd = await rowRight.boundingBox();
+  if (!rowStart || !rowEnd) throw new Error("局部双栏内容未显示");
+  await drag(
+    { x: rowStart.x + rowStart.width / 2, y: rowStart.y + rowStart.height / 2 },
+    { x: rowEnd.x + rowEnd.width / 2, y: rowEnd.y + rowEnd.height / 2 },
+  );
+  await expect(rowLeft).toContainText("交付记录");
+
+  // 验证 CSS 语法高亮及跨页签的撤销历史，再应用并保存覆盖规则。
+  const css = "h2 {\n  letter-spacing: 3px;\n}";
+  const cssTrigger = page.getByRole("button", { name: "模板 CSS", exact: true });
+  await cssTrigger.click();
+  const cssDialog = page.getByRole("dialog", { name: "模板 CSS", exact: true });
+  const cssSource = cssDialog.getByRole("textbox", { name: "自定义 CSS" });
+  await cssSource.fill(css);
+  await expect(cssSource.locator(".cm-line span").getByText("h2", { exact: true })).toBeVisible();
+  await expect(cssDialog.locator(".cm-lineNumbers")).toBeVisible();
+  await cssDialog.getByRole("tab", { name: "基础样式" }).click();
+  await expect(cssSource).toBeHidden();
+  // 检查中文注释是否紧贴对应的纸张变量和基础规则。
+  const baseCss = cssDialog.getByLabel("当前纸张基础 CSS");
+  await expect(baseCss).toContainText(/\/\* 左栏占[^\n]+\n\s*--resume-left-ratio:/);
+  await expect(baseCss).toContainText(/\/\* 章节标题[^\n]+\n\.resume-paper h2/);
+  await cssDialog.getByRole("tab", { name: "自定义 CSS" }).click();
+  await cssSource.press("ControlOrMeta+z");
+  await expect(cssSource).not.toContainText("letter-spacing: 3px;");
+  await cssSource.press("ControlOrMeta+Shift+z");
+  await expect(cssSource).toContainText("letter-spacing: 3px;");
+  await cssDialog.getByRole("button", { name: "应用 CSS" }).click();
+  await expect(sidebar.getByRole("heading", { name: "技能" })).toHaveCSS("letter-spacing", "3px");
+
+  // 通过 V2 自带排版工具改字号，并确认纸张实时使用新字号。
+  await page.getByRole("button", { name: "展开排版设置" }).click();
+  const fontSize = page.getByRole("slider", { name: "正文大小", exact: true });
+  await fontSize.focus();
+  await fontSize.press("ArrowRight");
+  await fontSize.press("ArrowRight");
+  await expect(paper).toHaveCSS("font-size", "13px");
+  await page.getByRole("button", { name: "关闭模板排版" }).click();
+
+  const body = page.getByLabel("可视化简历编辑区");
+  await body.focus();
+  await body.getByRole("heading", { name: "技能", exact: true }).evaluate((heading) =>
+    getSelection()?.collapse(heading, 0),
+  );
+  await page.keyboard.insertText("专业");
+  await expect(sidebar.getByRole("heading", { name: "专业技能" })).toBeVisible();
+  const draftRequest = page.waitForRequest((request) =>
+    request.method() === "POST" && request.url().endsWith("/admin/templates"),
+  );
+  await page.getByRole("button", { name: "保存草稿", exact: true }).click();
+  const { template: saved, position } = (await draftRequest).postDataJSON();
+  expect(position).toBeUndefined();
+  expect(saved.style).toBeUndefined();
+  expect(saved).toMatchObject({ id: "moge", sidebarWidth: 79, css, appearance: { sidebarWidth: 79, fontSize: 13, css } });
+  expect(saved.markdown).toContain("## 专业技能<!--resume:sidebar-->");
+  expect(saved.markdown).toMatch(/## 项目经验\s+### 项目乙\s+[-*] 项目乙的详情\s+### 项目甲/);
+  await expect(page.getByRole("button", { name: "发布模板", exact: true })).toBeEnabled();
   await fits(page);
-  await page.screenshot({
-    path: "outputs/ui-review/admin-theme-mobile.png",
-    fullPage: true,
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("radio", { name: "预览", exact: true }).click();
+  await expect(sidebar.getByRole("heading", { name: "专业技能" })).toBeInViewport();
+  // 窄屏预览仍可通过图标打开布局设置。
+  await layoutTrigger.click();
+  await expect(width).toBeVisible();
+  await page.keyboard.press("Escape");
+  await fits(page);
+
+  // 用窄屏触控拖动三级条目后取消，验证清理反馈并保持项目顺序。
+  const touch = await page.context().newCDPSession(page);
+  await projectHandle.scrollIntoViewIfNeeded();
+  const mobileHandle = await projectHandle.boundingBox();
+  const mobileTarget = await firstProject.boundingBox();
+  if (!mobileHandle || !mobileTarget) throw new Error("窄屏项目条目或把手未显示");
+  await touch.send("Input.dispatchTouchEvent", {
+    type: "touchStart", touchPoints: [{ x: mobileHandle.x + mobileHandle.width / 2, y: mobileHandle.y + mobileHandle.height / 2 }],
   });
+  await touch.send("Input.dispatchTouchEvent", {
+    type: "touchMove", touchPoints: [{ x: mobileTarget.x + mobileTarget.width / 2, y: mobileTarget.y + mobileTarget.height * 0.75 }],
+  });
+  await expect(page.locator(".resume-design-ghost")).toHaveText("项目乙");
+  await expect(firstProject).toHaveAttribute("data-drop-highlight", "after");
+  await touch.send("Input.dispatchTouchEvent", { type: "touchCancel", touchPoints: [] });
+  await touch.detach();
+  await expect(page.locator(".resume-design-ghost")).toHaveCount(0);
+  await expect(main.locator("h3")).toHaveText(["项目乙", "项目甲"]);
+  await expect(page.getByRole("button", { name: "保存草稿" })).toBeDisabled();
+
+  // 窄屏打开时恢复已应用的 CSS，取消编写不会修改草稿。
+  await cssTrigger.click();
+  await expect(cssSource).toBeEditable();
+  await expect(cssSource).toContainText("letter-spacing: 3px;");
+  await cssSource.fill("h2 { letter-spacing: 8px; }");
+  await cssDialog.getByRole("button", { name: "取消", exact: true }).click();
+  await expect(sidebar.getByRole("heading", { name: "专业技能" })).toHaveCSS("letter-spacing", "3px");
+  await expect(page.getByRole("button", { name: "保存草稿" })).toBeDisabled();
+  await fits(page);
+
+  // 窄屏下可以通过名称定位并停用刚新增的词条。
+  await page.goto("/admin/dictionary");
+  await page.getByRole("tab", { name: "分类", exact: true }).click();
+  await page.getByRole("searchbox", { name: "搜索分类", exact: true }).fill("招聘");
+  await expect(page.getByRole("row", { name: /设计创意/ })).toHaveCount(0);
+  await page.getByRole("button", { name: "停用招聘验收分类" }).click();
+  await expect(page.getByRole("button", { name: "启用招聘验收分类" })).toBeVisible();
+  await fits(page);
+});
+
+/** 复现只有一个项目条目和页眉双栏中按单项拖放的场景。 */
+/** 左侧正文的六点手柄与右侧纸面的左右落点都能修改同一份草稿。 */
+test("正文块可拖入布局且纸面顶部可放到左右空白", async ({ page }) => {
+  await fixture(page, "admin", {
+    ...template,
+    draft: {
+      ...template.draft,
+      markdown: "# 墨格\n\n**全栈工程师**\n\n::: left\nicon:email moge@example.com\n:::\n\n::: right\nicon:github github.com/moge\n:::\n\n## 工作经历\n负责工程交付。",
+    },
+  });
+  await page.goto("/admin/templates");
+  await page.getByRole("link", { name: "墨格 · 专业简历" }).click();
+  const editor = page.getByLabel("可视化简历编辑区");
+  const paper = page.getByTestId("resume-paper");
+  const handle = page.getByRole("button", { name: "块操作", exact: true });
+  const job = editor.getByText("全栈工程师", { exact: true });
+  const left = editor.locator('[data-layout="left"]');
+  const right = editor.locator('[data-layout="right"]');
+
+  // 拖入右栏边框的留白，再从右栏把整段移到左栏。
+  await job.hover();
+  await expect(handle).toBeVisible();
+  await drag(handle, right, 0.5, 0.12, page.locator('[data-editor-layout-drop="right"]'));
+  await expect(right.locator("strong")).toHaveText("全栈工程师");
+  await job.hover();
+  await drag(handle, left, 0.5, 0.12, page.locator('[data-editor-layout-drop="left"]'));
+  await expect(left.locator("strong")).toHaveText("全栈工程师");
+  const paperLeft = paper.locator('[data-paper-drop="row"][data-drop-side="left"]');
+  const paperRight = paper.locator('[data-paper-drop="row"][data-drop-side="right"]');
+  await expect(paperLeft.locator("strong")).toHaveText("全栈工程师");
+
+  // 左侧编辑器也可以把姓名拖进栏里，右侧继续显示一级标题。
+  await editor.getByRole("heading", { name: "墨格", level: 1 }).hover();
+  await drag(handle, right, 0.5, 0.12, page.locator('[data-editor-layout-drop="right"]'));
+  await expect(paperRight.getByRole("heading", { name: "墨格", level: 1 })).toBeVisible();
+  await paper.getByRole("button", { name: "拖动墨格", exact: true }).press("ArrowUp");
+  const name = paper.getByRole("heading", { name: "墨格", level: 1 });
+  await expect(paper.locator('[data-drop-top="true"] h1')).toHaveText("墨格");
+
+  // 直接抓住姓名，落在纸张页边距的任意一侧也能完成换栏。
+  await drag(name, paper, 0.025, 0.14, paperLeft.locator('xpath=self::*[@data-drop-highlight="column"]'));
+  await expect(paperLeft.getByRole("heading", { name: "墨格", level: 1 })).toBeVisible();
+  await paper.getByRole("button", { name: "拖动墨格", exact: true }).press("ArrowUp");
+  await drag(name, paper, 0.975, 0.14, paperRight.locator('xpath=self::*[@data-drop-highlight="column"]'));
+  await expect(right.getByRole("heading", { name: "墨格", level: 1 })).toBeVisible();
+  await expect(name).toHaveCount(1);
+
+  /** 使用 DOM 实际位置拖动，松手前等待布局落点高亮。 */
+  async function drag(source: ReturnType<Page["locator"]>, target: ReturnType<Page["locator"]>, x: number, y: number, feedback: ReturnType<Page["locator"]>) {
+    await expect(source).toBeVisible();
+    const from = await source.boundingBox();
+    const to = await target.boundingBox();
+    if (!from || !to) throw new Error("内容块或拖放区域未显示");
+    await page.mouse.move(from.x + Math.min(12, from.width / 2), from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(to.x + to.width * x, to.y + to.height * y, { steps: 12 });
+    await expect(feedback).toBeVisible({ timeout: 4000 });
+    await page.mouse.up();
+  }
+});
+
+/** 从旧模板的通栏直接生成左右栏，保存时保留一级标题和编辑后的正文。 */
+test("纸面页眉可将姓名与职位拖进左右栏并返回顶部", async ({ page }) => {
+  await fixture(page, "admin", {
+    ...template,
+    draft: { ...template.draft, markdown: "# 墨格\n全栈工程师\n\n## 工作经历\n负责工程交付。" },
+  });
+  await page.goto("/admin/templates");
+  await page.getByRole("link", { name: "墨格 · 专业简历" }).click();
+  const paper = page.getByTestId("resume-paper");
+  const heading = paper.getByRole("heading", { name: "墨格", level: 1 });
+  const title = paper.getByRole("button", { name: "拖动墨格", exact: true });
+  const job = paper.getByRole("button", { name: "拖动全栈工程师", exact: true });
+  const top = paper.locator('[data-paper-drop="header-lane"][data-drop-top]');
+  const left = paper.locator('[data-paper-drop="row"][data-drop-side="left"]');
+  const right = paper.locator('[data-paper-drop="row"][data-drop-side="right"]');
+
+  // 拾取时临时左右落点才显示，松手后用实际双栏替换。
+  const virtualRight = paper.locator('[data-header-lane-virtual][data-drop-side="right"]');
+  await expect(page.getByLabel("可视化简历编辑区")).toBeVisible();
+  await expect(title).toBeVisible();
+  await expect(virtualRight).toBeHidden();
+  const origin = await title.boundingBox();
+  if (!origin) throw new Error("姓名把手未显示");
+  const x = origin.x + origin.width / 2;
+  const y = origin.y + origin.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 8, y + 4);
+  await expect(virtualRight).toBeVisible();
+  await moveTo(virtualRight);
+  await expect(right.getByRole("heading", { name: "墨格", level: 1 })).toBeVisible();
+
+  // 职位移进左栏后，顶部空白仍可接收姓名。
+  await drop(job, left);
+  await expect(left).toContainText("全栈工程师");
+  await drop(title, top);
+  await expect(top.getByRole("heading", { name: "墨格", level: 1 })).toBeVisible();
+  await expect(heading).toHaveCount(1);
+
+  // 键盘也能选择另一栏，再通过草稿请求确认保存的是实际布局。
+  await title.press("ArrowRight");
+  await expect(right.getByRole("button", { name: "拖动墨格", exact: true })).toBeFocused();
+  const draftRequest = page.waitForRequest((request) => request.method() === "POST" && request.url().endsWith("/admin/templates"));
+  await page.getByRole("button", { name: "保存草稿", exact: true }).click();
+  const { template: saved } = (await draftRequest).postDataJSON();
+  expect(saved.markdown).toMatch(/::: left\n全栈工程师\n:::\n+::: right\n# 墨格\n:::/);
+  expect(saved.markdown).toContain("## 工作经历");
+  await expect(paper).not.toContainText("<!--resume:header-->");
+  await expect(page.getByLabel("可视化简历编辑区")).not.toContainText("<!--resume:header-->", { useInnerText: true });
+
+  /** 松手前确认目标栏高亮，拖动坐标取落点内部。 */
+  async function moveTo(destination: ReturnType<Page["locator"]>) {
+    const rect = await destination.boundingBox();
+    if (!rect) throw new Error("页眉落点未显示");
+    await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2, { steps: 8 });
+    await expect(destination).toHaveAttribute("data-drop-highlight", "column");
+    await page.mouse.up();
+  }
+
+  /** 从可见的把手发起真实指针拖动，复用落点检查。 */
+  async function drop(handle: ReturnType<Page["locator"]>, destination: ReturnType<Page["locator"]>) {
+    const rect = await handle.boundingBox();
+    if (!rect) throw new Error("页眉把手未显示");
+    const x = rect.x + rect.width / 2;
+    const y = rect.y + rect.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 8, y + 4);
+    await moveTo(destination);
+  }
+});
+
+/** 验收项目跨章节、联系方式换栏和清空后可恢复的纸面操作。 */
+test("纸面可将单个项目放入空章节，并逐项移动联系方式", async ({ page }) => {
+  await fixture(page, "admin", {
+    ...template,
+    draft: {
+      ...template.draft,
+      markdown: "# 墨格\n\n全栈工程师\n\n::: left\nicon:email moge@example.com\n\nicon:phone 138 0000 0000\n:::\n\n::: right\nicon:location 上海 · 5 年工作经验\n\nicon:github github.com/moge\n:::\n\n## 项目经验\n\n### 视觉系统\n\n- 项目详情\n\n## 工作经历\n\n负责工程交付。",
+    },
+  });
+  await page.goto("/admin/templates");
+  await page.getByRole("link", { name: "墨格 · 专业简历" }).click();
+  const paper = page.getByTestId("resume-paper");
+  /** 通过真实指针拖放，并确认松手前显示可提交的落点。 */
+  async function drop(name: string, target: ReturnType<Page["locator"]>, highlight = target) {
+    const handle = paper.getByRole("button", { name: `拖动${name}`, exact: true });
+    await handle.scrollIntoViewIfNeeded({ timeout: 4000 });
+    const source = (await handle.boundingBox())!;
+    const dest = (await target.boundingBox())!;
+    await page.mouse.move(source.x + source.width / 2, source.y + source.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(dest.x + dest.width / 2, dest.y + dest.height * 0.75, { steps: 8 });
+    await expect(highlight).toHaveAttribute("data-drop-highlight", /^(after|column)$/, { timeout: 4000 });
+    await page.mouse.up();
+  }
+  const work = paper.locator('[data-paper-drop="section"][data-drop-start]').filter({ has: page.getByRole("heading", { name: "工作经历", exact: true }) });
+  await drop("视觉系统", work);
+  await expect(work.locator("h3")).toHaveText("视觉系统");
+  await expect(work).toContainText("项目详情");
+  await expect(paper.getByRole("heading", { name: "视觉系统", exact: true })).toHaveCount(1);
+
+  const left = paper.locator('[data-paper-drop="row"][data-drop-side="left"]');
+  const right = paper.locator('[data-paper-drop="row"][data-drop-side="right"]');
+  const github = right.locator('[data-paper-drop="row-item"]').filter({ hasText: "github.com/moge" });
+  // 旧模板已有联系方式双栏，姓名可直接插入其中，再返回顶部通栏。
+  await drop("墨格", github);
+  await expect(right.locator('[data-paper-drop="row-item"]').last().locator("h1")).toHaveText("墨格");
+  await paper.getByRole("button", { name: "拖动墨格", exact: true }).press("ArrowUp");
+  await expect(paper.locator('[data-paper-drop="header-lane"][data-drop-top] h1')).toHaveText("墨格");
+  await drop("邮箱", github);
+  await expect(right.getByRole("link", { name: "moge@example.com" })).toHaveAttribute("href", "mailto:moge@example.com");
+  await expect(left).toContainText("138 0000 0000");
+  await drop("电话", github);
+  const items = '[data-paper-drop="row-item"]';
+  await expect(left).toBeVisible();
+  await expect(left.locator(items)).toHaveCount(0);
+  await expect(right).toContainText("138 0000 0000");
+  const email = right.locator(items).filter({ hasText: "moge@example.com" });
+  await drop("电话", email);
+  await expect(right.locator(items).last()).toContainText("138 0000 0000");
+  await drop("地点", left);
+  await expect(left).toContainText("上海 · 5 年工作经验");
+  await expect(right).toContainText("github.com/moge");
+
+  // 键盘换栏后把手保持焦点，可继续反向换栏。
+  const githubHandle = paper.getByRole("button", { name: "拖动GitHub", exact: true });
+  await githubHandle.press("Enter");
+  await expect(left.getByRole("button", { name: "拖动GitHub", exact: true })).toBeFocused();
+  await githubHandle.press("Enter");
+  await expect(right.locator(items).last()).toContainText("github.com/moge");
+
+  // 窄屏切到预览后，从右向左触控拖动邮箱并提交草稿。
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("radio", { name: "预览", exact: true }).click();
+  const emailHandle = right.getByRole("button", { name: "拖动邮箱", exact: true });
+  await emailHandle.scrollIntoViewIfNeeded();
+  const emailPoint = await emailHandle.boundingBox();
+  const location = left.locator(items).filter({ hasText: "上海 · 5 年工作经验" });
+  const locationPoint = await location.boundingBox();
+  if (!emailPoint || !locationPoint) throw new Error("窄屏联系方式未显示");
+  const touch = await page.context().newCDPSession(page);
+  await touch.send("Input.dispatchTouchEvent", {
+    type: "touchStart", touchPoints: [{ x: emailPoint.x + emailPoint.width / 2, y: emailPoint.y + emailPoint.height / 2 }],
+  });
+  await touch.send("Input.dispatchTouchEvent", {
+    type: "touchMove", touchPoints: [{ x: locationPoint.x + locationPoint.width / 2, y: locationPoint.y + locationPoint.height * 0.75 }],
+  });
+  await expect(location).toHaveAttribute("data-drop-highlight", "after");
+  await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await touch.detach();
+  await expect(left.getByRole("link", { name: "moge@example.com" })).toHaveAttribute("href", "mailto:moge@example.com");
+  const draftRequest = page.waitForRequest((request) =>
+    request.method() === "POST" && request.url().endsWith("/admin/templates"),
+  );
+  await page.getByRole("button", { name: "保存草稿", exact: true }).click();
+  const { template: saved } = (await draftRequest).postDataJSON();
+  expect(saved.markdown).toMatch(/::: left\n[^]*?上海 · 5 年工作经验[^]*?mailto:moge@example\.com[^]*?\n:::/);
+  expect(saved.markdown).toMatch(/## 工作经历[^]*?### 视觉系统[^]*?项目详情/);
 });

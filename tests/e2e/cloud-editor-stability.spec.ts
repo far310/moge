@@ -13,6 +13,8 @@ test("协作令牌轮换保留编辑器、光标和抽屉，断线重连使用�
     "# 林墨\n\n## 工作经历\n连续编辑测试。",
   );
   resume.id = "editor-stability";
+  // 启用 CSS 编写入口以检查与 Yjs 外观状态的双向同步。
+  resume.plugins.push("css");
   let joins = 0;
   let epoch = 1;
   const authenticated: string[] = [];
@@ -97,6 +99,14 @@ test("协作令牌轮换保留编辑器、光标和抽屉，断线重连使用�
       .click();
     const drawer = page.getByRole("dialog");
     await expect(drawer).toBeVisible();
+    const css = drawer.getByRole("textbox", { name: "自定义 CSS", exact: true });
+    const cloudAppearance = server.hocuspocus.documents.get(resume.id + ":" + epoch)!.getMap("appearance");
+    await css.fill("h2 { letter-spacing: 3px; }");
+    await expect.poll(() => cloudAppearance.get("css")).toBe("h2 { letter-spacing: 3px; }");
+    // 远端更新同步回已打开的编写区和纸面。
+    cloudAppearance.set("css", "h2 { letter-spacing: 4px; }");
+    await expect(css).toContainText("letter-spacing: 4px;");
+    await expect(page.getByTestId("resume-paper").locator("h2")).toHaveCSS("letter-spacing", "4px");
     const beforeDrawerPoll = joins;
     await expect
       .poll(() => joins, { timeout: 12000 })

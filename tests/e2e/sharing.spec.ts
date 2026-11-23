@@ -1,10 +1,13 @@
 import { test, expect, type Page } from "@playwright/test";
+import { getPaperSize } from "@/features/resume/rendering/paper";
 import { createResume } from "@/features/resume/model/model";
 
+/** 准备可发布的双栏简历和分享接口，供编辑器与公开预览验收使用。 */
 async function setup(page: Page, loggedIn = true, available = true) {
   const resume = createResume(
     "分享验收",
     "# 林墨\n\n## 工作经历\n发布前的内容",
+    { layout: "columns", paperSize: "a5", fontSize: 12, pagePadding: 36 },
   );
   resume.id = "share-local";
   const token = "a".repeat(48);
@@ -135,6 +138,55 @@ test("本地编辑器发布、复制、更新、撤销和重新开启分享", as
     "更新后的本地内容",
   );
   await expect(page.getByRole("button", { name: "下载 PDF" })).toBeVisible();
+  // 阅读页面直接展示简历自己的标题，文件名只用于下载。
+  await expect(
+    page.getByRole("heading", { name: "分享验收", exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("heading", { name: "林墨", exact: true }),
+  ).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator("header a.brand")).toHaveCount(0);
+  await expect(page.getByText("公开预览", { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "墨格首页" })).toBeVisible();
+  expect(
+    await page
+      .locator("a.brand img")
+      .evaluate((image) => image.getBoundingClientRect().width <= 24),
+  ).toBe(true);
+  await expect(page.getByTestId("resume-paper")).toBeVisible();
+  // 手机仅缩小整张 A5 纸；模板的栏数、字号和边距仍按发布值计算。
+  const native = getPaperSize("a5");
+  const viewportWidth = await page
+    .locator("main header")
+    .evaluate((el) => el.clientWidth);
+  await expect
+    .poll(() =>
+      page.getByTestId("resume-paper").evaluate((el) => {
+        const style = getComputedStyle(el);
+        return {
+          width: style.width,
+          columns: style.columnCount,
+          font: style.fontSize,
+          padding: style.paddingLeft,
+          visualWidth: Math.round(el.getBoundingClientRect().width),
+          visualHeight: Math.round(el.getBoundingClientRect().height),
+        };
+      }),
+    )
+    .toEqual({
+      width: `${native.width}px`,
+      columns: "2",
+      font: "12px",
+      padding: "36px",
+      visualWidth: viewportWidth,
+      visualHeight: Math.round((native.height * viewportWidth) / native.width),
+    });
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
 });
 
 test("手机分享入口和弹窗可用，未登录时不上传内容", async ({ page }) => {
@@ -164,4 +216,21 @@ test("云端不可用时给出可操作提示", async ({ page }) => {
     "云端分享暂不可用",
   );
   expect(fixture.writes).toBe(0);
+});
+
+/** 验证分享页先显示轻量加载骨架，数据到达后切换为简历正文。 */
+test("公开预览显示轻量加载骨架后进入可读状态", async ({ page }) => {
+  const resume = createResume("预览加载验收", "# 林墨\n\n## 经历\n分享内容");
+  await page.route("**/api/platform/share/Ab3kP", async (route) => {
+    await page.waitForTimeout(400);
+    await route.fulfill({ json: { resume, pdf: false } });
+  });
+  await page.route("**/api/platform/share/Ab3kP/view", (route) =>
+    route.fulfill({ json: { ok: true } }),
+  );
+
+  await page.goto("/s/Ab3kP");
+  await expect(page.getByRole("status")).toHaveText("正在读取分享预览");
+  await expect(page.getByTestId("public-preview-skeleton")).toBeVisible();
+  await expect(page.getByTestId("resume-paper")).toContainText("分享内容");
 });

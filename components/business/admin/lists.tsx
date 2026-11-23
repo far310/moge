@@ -1,5 +1,5 @@
 "use client";
-import { UserCredits } from "./community";
+import { UserCredits } from "./user-credits";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
@@ -7,7 +7,7 @@ import { Button, buttonVariants } from "@heroui/react";
 import { DataGrid, type GridColumn } from "@/components/ui/table/data-grid";
 import { AdminField, AdminTextArea } from "./controls";
 import { useQuery } from "@tanstack/react-query";
-import { Plus, ArrowUpRight, Copy, Check } from "lucide-react";
+import { Plus, ArrowUpRight, BookOpen, Copy, Check, UsersRound } from "lucide-react";
 import { api } from "@/lib/http/platform-client";
 import { AdminDialog as Dialog } from "./shared";
 import {
@@ -22,6 +22,7 @@ import {
 } from "./shared";
 import type { ListKind } from "@/types/business/admin/lists";
 import type { Paginated } from "@/types/common/pagination";
+import { useNotice } from "@/components/common/feedback/notice-provider";
 
 type Row = Record<string, unknown> & { id: string };
 type PageData = Paginated<Row>;
@@ -36,7 +37,7 @@ const definitions: Record<
 > = {
   users: {
     title: "用户与会员",
-    description: "管理用户会员权益，人工调整需填写处理原因。",
+    description: "查询钱包账户、会员状态与积分记录。",
     search: "搜索钱包地址…",
     filters: [
       ["all", "全部用户"],
@@ -48,7 +49,7 @@ const definitions: Record<
     title: "订单管理",
     description:
       "核验链上付款，处理异常订单；历史订单始终保留创建时的收款参数。",
-    search: "搜索订单号或付款钱包…",
+    search: "订单号或付款钱包",
     filters: [
       ["all", "全部状态"],
       ["pending", "待支付"],
@@ -59,7 +60,7 @@ const definitions: Record<
   },
   templates: {
     title: "模板管理",
-    description: "维护模板内容与上架状态，模板变更不会改动用户已有简历。",
+    description: "编辑简历模板的内容和版式，管理草稿与发布状态。",
     search: "搜索模板名称…",
     filters: [
       ["all", "全部模板"],
@@ -67,22 +68,6 @@ const definitions: Record<
       ["inactive", "未上架"],
       ["premium", "高级模板"],
       ["free", "免费模板"],
-    ],
-  },
-  themes: {
-    title: "主题管理",
-    description: "管理简历版式、颜色与样式，发布后供新建简历使用。",
-    search: "搜索主题名称…",
-    filters: [
-      ["all", "全部主题"],
-      ["active", "已发布"],
-      ["inactive", "未上架"],
-      ["classic", "经典"],
-      ["minimal", "极简"],
-      ["line", "线条"],
-      ["serif", "衬线"],
-      ["bold", "重点"],
-      ["columns", "双栏"],
     ],
   },
   audit: {
@@ -95,7 +80,6 @@ const definitions: Record<
       ["vip", "会员调整"],
       ["order", "订单处理"],
       ["template", "模板管理"],
-      ["theme", "主题管理"],
     ],
   },
 };
@@ -110,12 +94,32 @@ const actions: Record<string, string> = {
   "template.draft": "保存模板草稿",
   "template.publish": "发布模板",
   "template.unpublish": "下架模板",
-  "theme.draft": "保存主题草稿",
-  "theme.publish": "发布主题",
-  "theme.unpublish": "下架主题",
+  "template.dictionary": "维护模板字典",
+  "theme.draft": "保存模板版式草稿",
+  "theme.publish": "发布模板版式",
+  "theme.unpublish": "下架模板版式",
 };
+/** 模板列表的名称和操作共用同一个编辑地址。 */
+function templateHref(row: Row) {
+  return `/admin/templates/${encodeURIComponent(row.id)}`;
+}
+/** 比较可编辑字段，发布时生成的外观快照不视为草稿改动。 */
+function hasTemplateDraft(row: Row) {
+  if (!row.published) return true;
+  const draft = row.draft as Record<string, unknown>;
+  const published = row.published as Record<string, unknown>;
+  return Object.keys(draft).some(
+    (key) => key !== "publishedAppearance" && (
+      key === "appearance"
+        ? JSON.stringify(draft[key]) !== JSON.stringify(published[key])
+        : draft[key] !== published[key]
+    ),
+  );
+}
+/** 只截短可见地址，复制时保留完整值并反馈浏览器权限错误。 */
 function Wallet({ value }: { value: string }) {
   const [copied, setCopied] = useState(false);
+  const notice = useNotice();
   return (
     <span className="adm-wallet">
       <code title={value}>{short(value)}</code>
@@ -123,11 +127,15 @@ function Wallet({ value }: { value: string }) {
         variant="ghost"
         size="sm"
         isIconOnly
-        aria-label="复制完整地址"
+        aria-label={copied ? "地址已复制" : "复制完整地址"}
         onPress={async () => {
-          await navigator.clipboard.writeText(value);
-          setCopied(true);
-          setTimeout(() => setCopied(false), 1500);
+          try {
+            await navigator.clipboard.writeText(value);
+            setCopied(true);
+            setTimeout(() => setCopied(false), 1500);
+          } catch {
+            notice("无法复制钱包地址，请检查浏览器剪贴板权限");
+          }
         }}
       >
         {copied ? <Check size={13} /> : <Copy size={13} />}
@@ -135,6 +143,7 @@ function Wallet({ value }: { value: string }) {
     </span>
   );
 }
+/** 管理列表将搜索、排序与分页写入 URL，详情与录入不改变当前筛选。 */
 export function AdminList({ kind }: { kind: ListKind }) {
   const params = useSearchParams(),
     router = useRouter(),
@@ -142,7 +151,8 @@ export function AdminList({ kind }: { kind: ListKind }) {
     def = definitions[kind],
     action = useAdminAction();
   const q = params.get("q") || "",
-    filter = params.get("filter") || "all",
+    // 旧的类型筛选链接打开时回到全部模板。
+    filter = def.filters.find(([key]) => key === params.get("filter"))?.[0] || "all",
     page = Math.max(
       1,
       Math.min(1000000, Math.floor(Number(params.get("page"))) || 1),
@@ -152,13 +162,13 @@ export function AdminList({ kind }: { kind: ListKind }) {
     : 15;
   const sort =
     params.get("sort") ||
-    (kind === "templates" || kind === "themes" ? "position" : "createdAt");
+    (kind === "templates" ? "position" : "createdAt");
   const direction =
     params.get("direction") === "asc"
       ? "asc"
       : params.get("direction") === "desc"
         ? "desc"
-        : kind === "templates" || kind === "themes"
+        : kind === "templates"
           ? "asc"
           : "desc";
   const query = new URLSearchParams({
@@ -175,7 +185,7 @@ export function AdminList({ kind }: { kind: ListKind }) {
     retry: false,
     staleTime: 0,
   });
-  const [creditUser,setCreditUser]=useState<Row|null>(null);
+  const [creditUser, setCreditUser] = useState<Row | null>(null);
   const [detail, setDetail] = useState<Row | null>(null),
     [target, setTarget] = useState<Row | null>(null),
     [reason, setReason] = useState(""),
@@ -183,6 +193,7 @@ export function AdminList({ kind }: { kind: ListKind }) {
   const [confirm, setConfirm] = useState<{
     title: string;
     message: string;
+    destructive?: boolean;
     fn: () => Promise<unknown>;
   } | null>(null);
   function update(v: Record<string, string>) {
@@ -194,14 +205,18 @@ export function AdminList({ kind }: { kind: ListKind }) {
     router.push(path + "?" + next, { scroll: false });
   }
   const rows = list.data?.rows || [];
+  /** 发布同一模板中已保存的内容和版式。 */
   function changePublish(r: Row) {
     const t = r.draft as Row;
     setConfirm({
-      title: r.active ? "下架内容" : "发布已保存草稿",
+      title: r.active ? "下架模板" : "发布已保存草稿",
       message: r.active
         ? `确定下架“${t.name}”吗？已有简历不受影响。`
         : `确定发布“${t.name}”的已保存草稿吗？`,
-      fn: () => api(`admin/${kind}/${r.id}`, "POST", { active: !r.active }),
+      fn: () =>
+        api(`admin/templates/${encodeURIComponent(r.id)}`, "POST", {
+          active: !r.active,
+        }),
     });
   }
   const columns: GridColumn<Row>[] =
@@ -209,17 +224,18 @@ export function AdminList({ kind }: { kind: ListKind }) {
       ? [
           {
             id: "wallet",
-            title: "用户钱包",
+            title: "用户 / 钱包",
             sortable: true,
             rowHeader: true,
-            render: (r: Row) => {
-              return (
-                <>
-
-                  <Wallet value={String(r.wallet)} />
-                </>
-              );
-            },
+            // 昵称方便浏览，钱包地址仍是可复制的账户标识。
+            render: (r: Row) => (
+              <div className="grid justify-items-start">
+                {typeof r.nickname === "string" && r.nickname.trim() && (
+                  <strong className="wrap-anywhere">{r.nickname}</strong>
+                )}
+                <Wallet value={String(r.wallet)} />
+              </div>
+            ),
           },
           {
             id: "createdAt",
@@ -245,7 +261,19 @@ export function AdminList({ kind }: { kind: ListKind }) {
             },
           },
           {
-            id: "credits", title: "积分 / 社区权限", render:(r:Row)=><><strong>{String(r.credits||0)} 积分</strong><small>{r.acquisitionPaused || r.submissionPaused?'有限制':'正常'}</small><Button variant="ghost" size="sm" onPress={()=>setCreditUser(r)}>流水与权限</Button></>,
+            id: "credits",
+            title: "积分",
+            // 此列展示余额与限制，详情入口集中在操作列。
+            render: (r: Row) => (
+              <div className="flex flex-wrap items-center gap-2">
+                <strong className="tabular-nums">
+                  {String(r.credits ?? 0)} 积分
+                </strong>
+                {Boolean(r.acquisitionPaused || r.submissionPaused) && (
+                  <Badge value="review" label="权限受限" />
+                )}
+              </div>
+            ),
           },
           {
             id: "actions",
@@ -254,7 +282,7 @@ export function AdminList({ kind }: { kind: ListKind }) {
             hideable: false,
             render: (r: Row) => {
               return (
-                <>
+                <div className="flex flex-wrap items-center gap-2">
                   <Button
                     variant="outline"
                     size="sm"
@@ -265,7 +293,14 @@ export function AdminList({ kind }: { kind: ListKind }) {
                   >
                     调整权益
                   </Button>
-                </>
+                  <Button
+                    variant="tertiary"
+                    size="sm"
+                    onPress={() => setCreditUser(r)}
+                  >
+                    流水与社区权限
+                  </Button>
+                </div>
               );
             },
           },
@@ -427,53 +462,34 @@ export function AdminList({ kind }: { kind: ListKind }) {
           : [
               {
                 id: "name",
-                title: kind === "templates" ? "模板名称" : "主题名称",
+                title: "模板名称",
                 sortable: true,
                 rowHeader: true,
                 render: (r: Row) => {
                   const t = r.draft as Row;
                   return (
-                    <>
-                      <div className="adm-content-name">
-                        <span
-                          className="adm-content-icon"
-                          style={{
-                            color: String(t.color || "#4f6ee5"),
-                          }}
-                        >
-                          {kind === "templates" ? "Aa" : "Tt"}
-                        </span>
-                        <div>
-                          <Link href={`${path}/${r.id}`}>{String(t.name)}</Link>
-                          <small>{String(r.id)}</small>
-                        </div>
-                      </div>
-                    </>
+                    <div className="grid justify-items-start gap-0.5">
+                      <Link href={templateHref(r)} className="font-medium">
+                        {String(t.name)}
+                      </Link>
+                      <small className="text-xs text-muted">{r.id}</small>
+                    </div>
                   );
                 },
               },
               {
                 id: "category",
-                title: kind === "templates" ? "分类 / 权益" : "版式 / 颜色",
+                title: "分类 / 权益",
                 sortable: false,
                 render: (r: Row) => {
                   const t = r.draft as Row;
                   return (
-                    <>
-                      {kind === "templates" ? (
-                        <>
-                          <span>{String(t.category)}</span>
-                          <small>
-                            {t.premium ? "高级 · 永久 VIP" : "免费模板"}
-                          </small>
-                        </>
-                      ) : (
-                        <>
-                          <span>{String(t.style)}</span>
-                          <small>{String(t.color)}</small>
-                        </>
-                      )}
-                    </>
+                    <div className="grid gap-0.5">
+                      <span>{String(t.category)}</span>
+                      <small className="text-xs text-muted">
+                        {t.premium ? "永久 VIP" : "免费"}
+                      </small>
+                    </div>
                   );
                 },
               },
@@ -483,22 +499,13 @@ export function AdminList({ kind }: { kind: ListKind }) {
                 sortable: true,
                 render: (r: Row) => {
                   return (
-                    <>
+                    <div className="grid justify-items-start gap-0.5">
                       <Badge value={r.active ? "active" : "inactive"} />
-                      {JSON.stringify(r.draft) !==
-                        JSON.stringify(r.published) && (
-                        <small>存在未发布草稿</small>
+                      {hasTemplateDraft(r) && (
+                        <small className="text-xs text-muted">存在未发布草稿</small>
                       )}
-                    </>
+                    </div>
                   );
-                },
-              },
-              {
-                id: "position",
-                title: "排序",
-                sortable: true,
-                render: (r: Row) => {
-                  return <>{String(r.position)}</>;
                 },
               },
               {
@@ -510,7 +517,7 @@ export function AdminList({ kind }: { kind: ListKind }) {
                   return (
                     <>
                       <div className="adm-row-actions">
-                        <Link href={`${path}/${r.id}`}>
+                        <Link href={templateHref(r)} className="inline-flex items-center gap-1">
                           编辑 <ArrowUpRight size={13} />
                         </Link>
                         <Button
@@ -529,20 +536,38 @@ export function AdminList({ kind }: { kind: ListKind }) {
             ];
   return (
     <>
-      <UserCredits key={creditUser?.id||"closed"} user={creditUser} onClose={()=>{setCreditUser(null);void list.refetch();}}/>
-      {kind==="templates"&&<div className="adm-inline-actions"><Link className="adm-text-link" href="/admin/templates">平台精选</Link><Link className="adm-text-link" href="/admin/community">社区投稿与审核</Link></div>}
+      {creditUser && (
+        <UserCredits
+          key={creditUser.id}
+          user={creditUser}
+          onClose={() => setCreditUser(null)}
+        />
+      )}
       <Heading
         title={def.title}
         description={def.description}
         action={
-          kind === "templates" || kind === "themes" ? (
-            <Link
-              className={buttonVariants({ variant: "primary" })}
-              href={path + "/new"}
-            >
-              <Plus size={16} />
-              新增{kind === "templates" ? "模板" : "主题"}
-            </Link>
+          kind === "templates" ? (
+            <div className="adm-heading-actions">
+              <Link href="/admin/dictionary" className={buttonVariants({ variant: "outline" })}>
+                <BookOpen size={16} />
+                字典管理
+              </Link>
+              <Link
+                href="/admin/community"
+                className={buttonVariants({ variant: "outline" })}
+              >
+                <UsersRound size={16} />
+                社区模板与审核
+              </Link>
+              <Link
+                href="/admin/templates/new"
+                className={buttonVariants({ variant: "primary" })}
+              >
+                <Plus size={16} />
+                新增模板
+              </Link>
+            </div>
           ) : undefined
         }
       />
@@ -551,6 +576,8 @@ export function AdminList({ kind }: { kind: ListKind }) {
         <DataGrid
           key={kind}
           label={def.title}
+          responsiveRecords
+          compactPagination
           columns={columns}
           rows={rows}
           total={list.data?.total}
@@ -620,115 +647,157 @@ export function AdminList({ kind }: { kind: ListKind }) {
             onChange={(e) => setReason(e.target.value)}
           />
           {action.error && <AdminAlert>{action.error}</AdminAlert>}
-          <Button type="submit" isPending={action.busy}>
-            确认调整并记录审计
-          </Button>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              isDisabled={action.busy}
+              onPress={() => setTarget(null)}
+            >
+              取消
+            </Button>
+            <Button type="submit" variant="primary" isPending={action.busy}>
+              确认调整并记录审计
+            </Button>
+          </div>
         </form>
       </Dialog>
       <Dialog
         open={!!detail}
         onClose={() => {
-          if (!action.busy) setDetail(null);
+          if (!action.busy) {
+            action.clearError();
+            setDetail(null);
+          }
         }}
+        dismissible={!action.busy}
         title={kind === "orders" ? "订单详情与处理" : "审计记录详情"}
         wide
       >
         <div className="adm-detail">
-          {detail &&
-            Object.entries(detail)
-              .filter(([k]) => k !== "payment")
-              .map(([k, v]) => (
-                <div key={k}>
-                  <span>
-                    {{
-                      id: "记录编号",
-                      wallet: "付款钱包",
-                      status: "当前状态",
-                      reason: "处理说明",
-                      createdAt: "创建时间",
-                      actor: "操作管理员",
-                      action: "操作类型",
-                      target: "操作对象",
-                      detail: "变更详情",
-                      txHash: "交易哈希",
-                      submittedHash: "已提交交易",
-                    }[k] || k}
-                  </span>
-                  <code>
-                    {v === null
-                      ? "—"
-                      : typeof v === "object"
-                        ? JSON.stringify(v, null, 2)
-                        : String(v)}
-                  </code>
-                </div>
-              ))}
-          {kind === "orders" && detail && (
+          {/* 订单字段与审计记录采用描述列表，长编号和 JSON 可以换行。 */}
+          <dl>
+            {detail &&
+              Object.entries(detail)
+                .filter(([k]) => k !== "payment")
+                .map(([k, v]) => (
+                  <div key={k}>
+                    <dt>
+                      {{
+                        id: "记录编号",
+                        wallet: "付款钱包",
+                        status: "当前状态",
+                        reason: "处理说明",
+                        createdAt: "创建时间",
+                        actor: "操作管理员",
+                        action: "操作类型",
+                        target: "操作对象",
+                        detail: "变更详情",
+                        txHash: "交易哈希",
+                        submittedHash: "已提交交易",
+                        userId: "用户编号",
+                        updatedAt: "更新时间",
+                        confirmedAt: "确认时间",
+                      }[k] || k}
+                    </dt>
+                    <dd>
+                      <code
+                        data-structured={
+                          v !== null && typeof v === "object" ? "" : undefined
+                        }
+                      >
+                        {v == null ? (
+                          "—"
+                        ) : k.endsWith("At") && typeof v === "string" ? (
+                          date(v)
+                        ) : k === "status" ? (
+                          <Badge value={String(v)} />
+                        ) : typeof v === "object" ? (
+                          JSON.stringify(v, null, 2)
+                        ) : (
+                          String(v)
+                        )}
+                      </code>
+                    </dd>
+                  </div>
+                ))}
+          </dl>
+          {kind === "orders" && detail?.payment != null && (
             <>
               <h3>创建订单时锁定的收款参数</h3>
-              {Object.entries(detail.payment as Row).map(([k, v]) => (
-                <div key={k}>
-                  <span>
-                    {{
-                      chainId: "网络 ID",
-                      name: "网络",
-                      token: "代币合约",
-                      symbol: "币种",
-                      amount: "金额",
-                      decimals: "代币精度",
-                      recipient: "收款钱包",
-                      confirmations: "确认数",
-                    }[k] || k}
-                  </span>
-                  <code>{String(v)}</code>
-                </div>
-              ))}
-              <form
-                className="adm-form"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  setConfirm({
-                    title: "补验此笔交易",
-                    message: "仅对当前订单核验此交易，精确匹配后才会开通会员。",
-                    fn: async () => {
-                      await api("admin/orders/" + detail.id, "POST", {
-                        hash: txHash,
-                      });
-                      setDetail(null);
-                    },
-                  });
-                }}
-              >
-                <AdminField
-                  label="补验交易哈希"
-                  required
-                  pattern="0x[a-fA-F0-9]{64}"
-                  placeholder="0x…"
-                  value={txHash}
-                  onChange={(e) => setTxHash(e.target.value)}
-                />
-                <Button
-                  type="submit"
-                  variant="outline"
-                  isDisabled={action.busy}
+              <dl>
+                {Object.entries(detail.payment as Row).map(([k, v]) => (
+                  <div key={k}>
+                    <dt>
+                      {{
+                        chainId: "网络 ID",
+                        name: "网络",
+                        token: "代币合约",
+                        symbol: "币种",
+                        amount: "金额",
+                        decimals: "代币精度",
+                        recipient: "收款钱包",
+                        confirmations: "确认数",
+                      }[k] || k}
+                    </dt>
+                    <dd>
+                      <code>{String(v)}</code>
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+              {detail.status !== "confirmed" && (
+                <form
+                  className="adm-form"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    action.clearError();
+                    setConfirm({
+                      title: "补验此笔交易",
+                      message:
+                        "仅对当前订单核验此交易，精确匹配后才会开通会员。",
+                      fn: async () => {
+                        await api("admin/orders/" + detail.id, "POST", {
+                          hash: txHash,
+                        });
+                        setDetail(null);
+                      },
+                    });
+                  }}
                 >
-                  核验交易
-                </Button>
-              </form>
+                  <AdminField
+                    label="补验交易哈希"
+                    required
+                    pattern="0x[a-fA-F0-9]{64}"
+                    placeholder="0x…"
+                    value={txHash}
+                    onChange={(e) => setTxHash(e.target.value)}
+                  />
+                  <Button
+                    type="submit"
+                    variant="outline"
+                    isDisabled={action.busy}
+                  >
+                    核验交易
+                  </Button>
+                </form>
+              )}
               {detail.status === "pending" && (
                 <Button
                   variant="danger-soft"
-                  onPress={() =>
+                  onPress={() => {
+                    action.clearError();
                     setConfirm({
                       title: "取消待支付订单",
+                      destructive: true,
                       message:
                         "取消后此订单不再自动开通会员；之后到账需人工处理。",
                       fn: async () => {
                         await api("admin/orders/" + detail.id, "DELETE");
                         setDetail(null);
                       },
-                    })
-                  }
+                    });
+                  }}
                 >
                   取消此订单
                 </Button>

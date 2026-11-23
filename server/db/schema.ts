@@ -155,6 +155,37 @@ export const templateRows = moge.table("templates", {
   position: integer().default(0).notNull(),
   updatedAt: created(),
 });
+/** 系统字典的新增词条及启停状态，以命名空间和 code 保证程序标识唯一。 */
+export const systemDictionaryRows = moge.table(
+  "system_dictionary",
+  {
+    namespace: text()
+      .$type<
+        import("@/features/templates/config/template-dictionary").SystemDictionaryNamespace
+      >()
+      .notNull(),
+    code: text().notNull(),
+    label: text().notNull(),
+    active: boolean().notNull().default(true),
+    metadata: jsonb().$type<Record<string, unknown>>().notNull().default({}),
+  },
+  (t) => [primaryKey({ columns: [t.namespace, t.code] })],
+);
+/** 兼容已部署的 0008 迁移表；新业务统一读写 system_dictionary。 */
+export const templateDictionaryRows = moge.table(
+  "template_dictionary",
+  {
+    kind: text()
+      .$type<
+        import("@/features/templates/config/template-dictionary").TemplateDictionaryKind
+      >()
+      .notNull(),
+    key: text().notNull(),
+    label: text().notNull(),
+    active: boolean().notNull().default(true),
+  },
+  (t) => [primaryKey({ columns: [t.kind, t.key] })],
+);
 export const templateVersions = moge.table("template_versions", {
   id: uuid().defaultRandom().primaryKey(),
   templateId: text().notNull(),

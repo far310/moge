@@ -6,7 +6,10 @@ import { Button, Dropdown, Label } from "@heroui/react";
 import { Wallet, ChevronDown } from "lucide-react";
 import { useNotice } from "@/components/common/feedback/notice-provider";
 import styles from "./wallet-account.module.scss";
-import { useSession, usePlatformRefresh } from "@/features/account/session/queries";
+import {
+  useSession,
+  usePlatformRefresh,
+} from "@/features/account/session/queries";
 import { useStatus } from "@/features/platform/availability/queries";
 import { api } from "@/lib/http/platform-client";
 const Runtime = dynamic(() => import("./wallet-runtime"), {
@@ -21,24 +24,57 @@ const WalletIdentity = dynamic(() => import("./wallet-identity"), {
 });
 import type { PayOrder } from "@/types/business/account/order";
 
+/** 展示共享钱包入口，后台可指定独立外观。紧凑模式按需加载钱包运行时。 */
 export function WalletControl({
   order,
   onPaid,
   compact = false,
+  appearance,
 }: {
   order?: PayOrder;
   onPaid?: (hash: string) => void;
   compact?: boolean;
+  appearance?: "admin-login";
 }) {
   const session = useSession(),
     status = useStatus(),
     refresh = usePlatformRefresh();
   const notice = useNotice();
+  const adminLogin = appearance === "admin-login";
   const user = session.data?.user;
   const [runtimeRequested, setRuntimeRequested] = useState(
     !compact || Boolean(order),
   );
   const [autoLogin, setAutoLogin] = useState(false);
+  const [loggingOut, setLoggingOut] = useState(false);
+  /** 已登录的后台访客即使在钱包服务关闭时也能退出。 */
+  async function logout() {
+    setLoggingOut(true);
+    try {
+      await api("auth/logout", "POST");
+      await refresh();
+    } catch {
+      notice("退出未完成，请重试");
+    } finally {
+      setLoggingOut(false);
+    }
+  }
+  if (adminLogin && user)
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-separator p-3">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <WalletIdentity wallet={user.wallet} />
+        </div>
+        <Button
+          variant="outline"
+          size="sm"
+          isPending={loggingOut}
+          onPress={() => void logout()}
+        >
+          退出账号
+        </Button>
+      </div>
+    );
   if (compact && user)
     return (
       <div
@@ -74,7 +110,11 @@ export function WalletControl({
                     .catch(() => notice("钱包加载失败，请重试"));
               }}
             >
-              <Dropdown.Item id="account" textValue="账号与会员" href="/account">
+              <Dropdown.Item
+                id="account"
+                textValue="账号与会员"
+                href="/account"
+              >
                 <Label>账号与会员{user.vip ? " · 永久 VIP" : ""}</Label>
               </Dropdown.Item>
               <Dropdown.Item id="wallet" textValue="管理钱包">
@@ -148,13 +188,15 @@ export function WalletControl({
       </div>
     );
   return (
-    <div className="wallet-controls">
+    // 后台用纵向布局隔开身份、签名与退出操作。
+    <div className={adminLogin ? "grid gap-2" : "wallet-controls"}>
       {runtimeRequested ? (
         <Runtime
           order={order}
           onPaid={onPaid}
           compact={compact}
           autoLogin={autoLogin}
+          appearance={appearance}
         />
       ) : (
         <Button
@@ -173,6 +215,9 @@ export function WalletControl({
       {session.data?.user && !compact && (
         <Button
           variant="ghost"
+          className={
+            adminLogin ? "min-h-11 justify-self-start rounded-lg" : undefined
+          }
           onPress={async () => {
             await api("auth/logout", "POST");
             await refresh();

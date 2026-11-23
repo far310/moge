@@ -9,7 +9,7 @@ import {
   type UseFormReturn,
 } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Accordion, Button, Card, Tabs, buttonVariants } from "@heroui/react";
+import { Accordion, Button, Tabs, buttonVariants } from "@heroui/react";
 import { AdminCheckbox, AdminField, AdminTextArea } from "./controls";
 import { DataGrid } from "@/components/ui/table/data-grid";
 import {
@@ -27,8 +27,10 @@ import { configSchema } from "@/features/admin/settings/schema";
 import type { PlatformConfig } from "@/types/business/admin/settings";
 import {
   AdminAlert,
+  AdminDialog,
   Heading,
   Panel,
+  SectionLinks,
   QueryState,
   useAdminAction,
   useUnsaved,
@@ -112,6 +114,7 @@ function Field({
     />
   );
 }
+/** 管理 AI 或支付配置，保存草稿与线上发布分开。 */
 export function ConfigEditor({ section }: { section: "ai" | "billing" }) {
   const workspace = useWorkspace(),
     action = useAdminAction(),
@@ -167,8 +170,13 @@ export function ConfigEditor({ section }: { section: "ai" | "billing" }) {
       !window.confirm("重新载入会放弃本页未保存的输入，确定继续吗？")
     )
       return;
-    setBaseline(null);
-    void workspace.refetch();
+    // 网络失败时保留当前输入，只有成功取得配置后才替换表单。
+    void workspace.refetch().then(({ data, isSuccess }) => {
+      if (!isSuccess || !data) return;
+      const value = data.draft?.value || data.current;
+      setBaseline({ head: data.headId, value });
+      form.reset(value);
+    });
   }
   return (
     <>
@@ -195,6 +203,22 @@ export function ConfigEditor({ section }: { section: "ai" | "billing" }) {
       />
       {baseline && (
         <form className="adm-settings" onSubmit={form.handleSubmit(save)}>
+          <SectionLinks
+            items={
+              section === "ai"
+                ? [
+                    ["ai-tasks", "任务配置"],
+                    ["ai-quota", "用户次数"],
+                    ["ai-budget", "平台预算"],
+                  ]
+                : [
+                    ["billing-payment", "稳定币收款"],
+                    ["billing-quota", "空间与额度"],
+                    ["billing-credits", "社区积分"],
+                    ["billing-sharing", "分享设置"],
+                  ]
+            }
+          />
           <div className="adm-draft-strip">
             <span>
               <Circle size={8} fill="currentColor" />
@@ -207,7 +231,13 @@ export function ConfigEditor({ section }: { section: "ai" | "billing" }) {
             <code>
               {baseline.head ? baseline.head.slice(0, 8) : "初始配置"}
             </code>
-            <Button variant="ghost" size="sm" onPress={reload}>
+            <Button
+              variant="ghost"
+              size="sm"
+              onPress={reload}
+              isPending={workspace.isFetching}
+              isDisabled={action.busy}
+            >
               重新载入
             </Button>
           </div>
@@ -220,6 +250,7 @@ export function ConfigEditor({ section }: { section: "ai" | "billing" }) {
           {section === "ai" ? (
             <>
               <Panel
+                id="ai-tasks"
                 title="任务配置"
                 description="三个任务分别设置服务商和提示词，共享每日用户次数。"
               >
@@ -307,6 +338,7 @@ export function ConfigEditor({ section }: { section: "ai" | "billing" }) {
                 </Tabs>
               </Panel>
               <Panel
+                id="ai-quota"
                 title="每日用户次数"
                 description="上海时间每日零点重置，诊断、润色和翻译共用；调用失败释放用户次数。"
               >
@@ -316,6 +348,7 @@ export function ConfigEditor({ section }: { section: "ai" | "billing" }) {
                 </div>
               </Panel>
               <Panel
+                id="ai-budget"
                 title="平台每日预算"
                 description="达到任一上限暂停新任务。供应商已产生的成本仍计入预算；金额为按配置费率估算。"
               >
@@ -329,6 +362,7 @@ export function ConfigEditor({ section }: { section: "ai" | "billing" }) {
           ) : (
             <>
               <Panel
+                id="billing-payment"
                 title="稳定币收款"
                 description="支持 Ethereum、Base、Arbitrum、Optimism 和 Polygon 的已配置稳定币。"
               >
@@ -364,6 +398,7 @@ export function ConfigEditor({ section }: { section: "ai" | "billing" }) {
                 </div>
               </Panel>
               <Panel
+                id="billing-quota"
                 title="云端空间与简历额度"
                 description="永久 VIP 解锁全部高级模板；调整额度不自动删除用户现有内容。"
               >
@@ -374,10 +409,22 @@ export function ConfigEditor({ section }: { section: "ai" | "billing" }) {
                   {f("quotas.vipMB", "VIP 空间（MB）", "number")}
                 </div>
               </Panel>
-              <Panel title="社区模板积分" description="初次签名登录赠送一次；模板一次解锁，VIP 由平台按标价补贴作者，首版不设补贴日额度。">
-                <div className="adm-form adm-form-grid">{f("credits.initialGrant","首次登录赠送积分","number")}{f("credits.maxTemplatePrice","模板最高标价（积分）","number")}</div>
+              <Panel
+                id="billing-credits"
+                title="社区模板积分"
+                description="初次签名登录赠送一次；模板一次解锁，VIP 由平台按标价补贴作者，首版不设补贴日额度。"
+              >
+                <div className="adm-form adm-form-grid">
+                  {f("credits.initialGrant", "首次登录赠送积分", "number")}
+                  {f(
+                    "credits.maxTemplatePrice",
+                    "模板最高标价（积分）",
+                    "number",
+                  )}
+                </div>
               </Panel>
               <Panel
+                id="billing-sharing"
                 title="分享默认设置"
                 description="仅影响新建分享链接；每份简历仍由所有者独立控制下载权限。"
               >
@@ -396,7 +443,7 @@ export function ConfigEditor({ section }: { section: "ai" | "billing" }) {
               部分字段填写不完整或格式无效，请检查标红字段。
             </AdminAlert>
           )}
-          <div className="adm-save-bar">
+          <div className="adm-save-bar" data-sticky={form.formState.isDirty}>
             <div>
               <strong>
                 {form.formState.isDirty
@@ -481,6 +528,7 @@ const show = (v: unknown) =>
     : v === ""
       ? "未配置"
       : String(v);
+/** 按线上版本、待发布草稿和历史版本组织发布工作。 */
 export function Releases() {
   const workspace = useWorkspace(),
     action = useAdminAction(),
@@ -494,7 +542,9 @@ export function Releases() {
       ok: boolean;
       message: string;
     } | null>(null),
-    [showHistory, setShowHistory] = useState(false);
+    [selectedVersion, setSelectedVersion] = useState<ConfigVersion | null>(
+      null,
+    );
   const d = workspace.data,
     draft = d?.draft;
   const current = flatten(d?.current || {}),
@@ -532,7 +582,7 @@ export function Releases() {
       />
       {d && (
         <>
-          <Card className="adm-release-summary">
+          <section className="adm-release-summary" aria-label="配置版本状态">
             <div>
               <span>当前线上版本</span>
               <strong>
@@ -554,7 +604,7 @@ export function Releases() {
                 draft ? (draft.tested ? "测试已通过" : "待测试") : "与线上一致"
               }
             />
-          </Card>
+          </section>
           {action.error && <AdminAlert>{action.error}</AdminAlert>}
           <Panel
             title="本次发布变更"
@@ -564,7 +614,6 @@ export function Releases() {
               <>
                 <DataGrid
                   label="本次发布变更"
-                  className="adm-grid-diff"
                   rows={changed.map(([key, value]) => ({
                     id: key,
                     key,
@@ -575,6 +624,7 @@ export function Releases() {
                       id: "key",
                       title: "配置项",
                       rowHeader: true,
+                      minWidth: 109,
                       render: ({ key, value }) => (
                         <>
                           {key
@@ -587,6 +637,7 @@ export function Releases() {
                     {
                       id: "current",
                       title: "当前线上",
+                      minWidth: 86,
                       render: ({ key, value }) => (
                         <>
                           {key.endsWith(".apiKey")
@@ -600,6 +651,7 @@ export function Releases() {
                     {
                       id: "draft",
                       title: "待发布草稿",
+                      minWidth: 86,
                       render: ({ key, value }) => (
                         <>
                           {key.endsWith(".apiKey")
@@ -674,18 +726,10 @@ export function Releases() {
           <Panel
             title="版本历史"
             description="保留最近 30 个配置版本供查看和回滚；回滚会生成新草稿，需重新测试发布。"
-            action={
-              <Button
-                size="sm"
-                variant="ghost"
-                onPress={() => setShowHistory((v) => !v)}
-              >
-                {showHistory ? "收起详情" : "展开详情"}
-              </Button>
-            }
           >
             <DataGrid
               label="配置版本历史"
+              responsiveRecords
               rows={d.versions}
               columns={[
                 {
@@ -693,26 +737,14 @@ export function Releases() {
                   title: "版本",
                   rowHeader: true,
                   render: (v) => (
-                    <>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      aria-label={`查看配置 ${v.id.slice(0, 8)}`}
+                      onPress={() => setSelectedVersion(v)}
+                    >
                       <code>{v.id.slice(0, 8)}</code>
-                      {showHistory && (
-                        <Accordion className="adm-version-detail">
-                          <Accordion.Item>
-                            <Accordion.Heading>
-                              <Accordion.Trigger>
-                                查看配置（密钥已遮罩）
-                                <Accordion.Indicator />
-                              </Accordion.Trigger>
-                            </Accordion.Heading>
-                            <Accordion.Panel>
-                              <Accordion.Body>
-                                <pre>{JSON.stringify(v.value, null, 2)}</pre>
-                              </Accordion.Body>
-                            </Accordion.Panel>
-                          </Accordion.Item>
-                        </Accordion>
-                      )}
-                    </>
+                    </Button>
                   ),
                 },
                 {
@@ -727,18 +759,20 @@ export function Releases() {
                     <>
                       <Badge
                         value={
-                          v.published
+                          v.id === d.publishedId
                             ? "active"
                             : v.tested
                               ? "success"
                               : "draft"
                         }
                         label={
-                          v.published
+                          v.id === d.publishedId
                             ? "当前线上"
-                            : v.tested
-                              ? "已测试"
-                              : "草稿"
+                            : v.id === d.headId
+                              ? v.tested
+                                ? "待发布 · 已测试"
+                                : "待测试草稿"
+                              : "历史版本"
                         }
                       />
                     </>
@@ -752,8 +786,9 @@ export function Releases() {
                       <Button
                         size="sm"
                         variant="ghost"
-                        isDisabled={action.busy}
-                        onPress={() =>
+                        isDisabled={action.busy || v.id === draft?.id}
+                        onPress={() => {
+                          action.clearError();
                           setConfirm({
                             title: "回滚为新草稿",
                             message:
@@ -762,8 +797,8 @@ export function Releases() {
                               api(`admin/config/${v.id}/rollback`, "POST", {
                                 expectedHead: d.headId,
                               }),
-                          })
-                        }
+                          });
+                        }}
                       >
                         <RotateCcw size={14} />
                         回滚为草稿
@@ -776,6 +811,22 @@ export function Releases() {
           </Panel>
         </>
       )}
+      {/* 密钥继续使用服务端遮罩；长配置不在版本表格内展开。 */}
+      <AdminDialog
+        open={!!selectedVersion}
+        onClose={() => setSelectedVersion(null)}
+        title="配置版本详情"
+        description={
+          selectedVersion
+            ? `${selectedVersion.id} · ${date(selectedVersion.createdAt)} · 密钥已遮罩`
+            : undefined
+        }
+        wide
+      >
+        {selectedVersion && (
+          <pre>{JSON.stringify(selectedVersion.value, null, 2)}</pre>
+        )}
+      </AdminDialog>
       <Confirmation
         value={confirm}
         busy={action.busy}

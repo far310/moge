@@ -1,5 +1,7 @@
 "use client";
 
+import "./simple-editor.scss";
+
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import {
   Button as HeroButton,
@@ -22,6 +24,7 @@ import {
 } from "lucide-react";
 import { useNotice } from "@/components/common/feedback/notice-provider";
 import { downloadResumeImage, getDownloadSource } from "./simple-image-download";
+import { resumeHeaderMarker } from "@/features/resume/markdown/section-column";
 import { resumeMarkdownLimit } from "@/features/resume/markdown/image";
 import { normalizeResumeTextColor, resumeTextColors, type ResumeTextColorKind } from "@/features/resume/markdown/text-colors";
 import { OverlayContainerContext } from "./hooks/use-overlay-container";
@@ -32,8 +35,11 @@ import {
   DropdownMenuSubTrigger, DropdownMenuTrigger,
 } from "./tiptap-ui-primitive/dropdown-menu";
 
-/** 顶层内容块的实时位置和 DOM，用于确认菜单没有指向被替换的节点。 */
-type Block = { index: number; from: number; dom: HTMLElement; node: ProseMirrorNode };
+/** 正文块的位置和直接父节点，对应顶层正文或局部栏内的一项。 */
+type Block = { index: number; from: number; dom: HTMLElement; node: ProseMirrorNode; parent: ProseMirrorNode };
+
+/** 拖放可命中块的边缘，也可将内容追加到一栏。 */
+type BlockDrop = { dom: HTMLElement; after: boolean; into?: boolean };
 
 /** 色板条目为文字颜色或高亮颜色，空值表示清除该类行内颜色。 */
 type BlockColorChoice = { kind: ResumeTextColorKind; value: string | null; label: string };
@@ -61,28 +67,52 @@ function readBlockColorState(editor: Editor, node: ProseMirrorNode, kind: Resume
   return { enabled: colors.size > 0, active: colors.size === 1 && !defaultHighlight ? colors.values().next().value : undefined };
 }
 
-/** 从块的 DOM 反查实时位置；表格单元格、嵌套列表等只匹配其顶层容器。 */
-function findBlock(editor: Editor, dom: HTMLElement | null): Block | null {
+/** 从文档位置读取顶层块或一栏的直接子项，列表和表格仍整体移动。 */
+function blockAt(editor: Editor, from: number): Block | null {
   const { view, state: { doc } } = editor;
-  if (!dom || dom.parentElement !== view.dom) return null;
+  const position = doc.resolve(from);
+  const { parent, nodeAfter } = position;
+  const element = view.nodeDOM(from);
+  if (!nodeAfter || !(element instanceof HTMLElement) || element.hidden) return null;
+  return { from, index: position.index(), dom: element, node: nodeAfter, parent };
+}
+
+/** 用当前 DOM 找回块的位置，栏内最多检查一层，列表和表格始终视为整块。 */
+function findBlock(editor: Editor, element: HTMLElement | null): Block | null {
+  const { view, state: { doc } } = editor;
+  if (!element || element.hidden) return null;
+  const lane = element.parentElement?.matches("[data-layout]") ? element.parentElement : null;
+  const root = lane ?? element;
+  if (root.parentElement !== view.dom) return null;
   for (let index = 0, from = 0; index < doc.childCount; index++) {
     const node = doc.child(index);
-    if (view.nodeDOM(from) === dom) return { index, from, dom, node };
+    if (view.nodeDOM(from) === root) {
+      if (!lane) return { index, from, dom: element, node, parent: doc };
+      for (let childIndex = 0, position = from + 1; childIndex < node.childCount; childIndex++) {
+        const child = node.child(childIndex);
+        if (view.nodeDOM(position) === element) {
+          return { index: childIndex, from: position, dom: element, node: child, parent: node };
+        }
+        position += child.nodeSize;
+      }
+      return null;
+    }
     from += node.nodeSize;
   }
   return null;
 }
 
-/** 光标或单块选区作为触屏和键盘的操作目标；跨块选区不猜测目标。 */
+/** 光标或单块选区作为触屏和键盘的操作目标。 */
 function getSelectedBlock(editor: Editor): Block | null {
-  const { doc, selection } = editor.state;
-  const index = selection.$from.index(0);
-  const node = doc.maybeChild(index);
-  if (!node) return null;
-  const from = selection.$from.depth ? selection.$from.before(1) : selection.from;
-  if (selection.to > from + node.nodeSize) return null;
-  const dom = editor.view.nodeDOM(from);
-  return dom instanceof HTMLElement && dom.parentElement === editor.view.dom ? { index, from, dom, node } : null;
+  const { selection } = editor.state;
+  const { $from } = selection;
+  const depth = $from.depth >= 2 && $from.node(1).type.name === "layoutBlock" ? 2 : 1;
+  // 节点选区的起点已经在块边缘，栏内选中的列表和图片无需再退到栏框。
+  const from = selection instanceof NodeSelection && $from.parent.type.name === "layoutBlock"
+    ? $from.pos
+    : $from.depth ? $from.before(depth) : $from.pos;
+  const block = blockAt(editor, from);
+  return block && selection.to <= block.from + block.node.nodeSize ? block : null;
 }
 
 /** 转换菜单展示编辑器支持的常用块，标题级别和工具栏保持一致。 */
@@ -145,7 +175,7 @@ function convertBlock(editor: Editor, block: Block, option: (typeof blockTypes)[
     result = content.map((item) => target.createChecked({ level, textAlign: item.attrs.textAlign ?? null }, item.content));
   }
   const replacement = Fragment.fromArray(result);
-  return editor.state.doc.canReplace(index, index + 1, replacement) ? replacement : null;
+  return block.parent.canReplace(index, index + 1, replacement) ? replacement : null;
 }
 
 /** 上传占位不是已保存的正文，不能在上传途中复制或调整它所在的块。 */
@@ -160,25 +190,25 @@ function hasPendingUpload(node: ProseMirrorNode) {
 
 /** 提交一项块操作，再把光标恢复到操作后的块附近；不先聚焦以免创建失效事务。 */
 function changeBlock(editor: Editor, block: Block, action: "duplicate" | "delete" | "up" | "down", notice: (message: string) => void) {
-  const { doc, tr } = editor.state;
-  const { from, node, index } = block;
+  const { tr } = editor.state;
+  const { from, node, index, parent } = block;
   const to = from + node.nodeSize;
   let destination = from;
   if (action === "duplicate") {
-    if (!doc.canReplaceWith(index + 1, index + 1, node.type, node.marks)) return;
+    if (!parent.canReplaceWith(index + 1, index + 1, node.type, node.marks)) return;
     tr.insert(to, node);
     destination = to;
   } else if (action === "delete") {
     // 删除最后一块时仍保留一个可输入的顶层段落。
-    if (doc.childCount === 1) tr.replaceWith(from, to, editor.schema.nodes.paragraph.create());
+    if (parent.childCount === 1) tr.replaceWith(from, to, editor.schema.nodes.paragraph.create());
     else tr.delete(from, to);
   } else {
     const up = action === "up";
-    const adjacent = doc.maybeChild(index + (up ? -1 : 1));
+    const adjacent = parent.maybeChild(index + (up ? -1 : 1));
     if (!adjacent || hasPendingUpload(adjacent)) return;
     const start = up ? index - 1 : index;
     const replacement = Fragment.fromArray(up ? [node, adjacent] : [adjacent, node]);
-    if (!doc.canReplace(start, start + 2, replacement)) return;
+    if (!parent.canReplace(start, start + 2, replacement)) return;
     tr.replaceWith(up ? from - adjacent.nodeSize : from, up ? to : to + adjacent.nodeSize, replacement);
     destination = from + (up ? -adjacent.nodeSize : adjacent.nodeSize);
   }
@@ -193,24 +223,53 @@ function changeBlock(editor: Editor, block: Block, action: "duplicate" | "delete
   editor.view.focus();
 }
 
-/** 按最新文档定位落点，在一次事务内移动整块并将选区放回该块。 */
-function moveToEdge(editor: Editor, source: Block, target: HTMLElement, after: boolean) {
+/** 在一次事务内换栏或排序，保留空栏、原有格式和一级标题的页眉锚点。 */
+function moveToEdge(editor: Editor, source: Block, target: BlockDrop) {
   const live = findBlock(editor, source.dom);
-  const anchor = findBlock(editor, target);
-  if (!editor.isEditable || !live || live.node !== source.node || !anchor || live.dom === target) return;
-  const end = live.from + live.node.nodeSize;
-  const insert = anchor.from + (after ? anchor.node.nodeSize : 0);
+  const anchor = findBlock(editor, target.dom);
+  if (!editor.isEditable || !live || live.node !== source.node || !anchor || live.dom === anchor.dom) return;
   const { doc, tr } = editor.state;
-  if (insert === live.from || insert === end || !doc.canReplace(live.index, live.index + 1)) return;
-  tr.delete(live.from, end);
-  const position = tr.mapping.map(insert);
-  const index = tr.doc.resolve(position).index();
-  if (!tr.doc.canReplaceWith(index, index, live.node.type, live.node.marks)) return;
-  tr.insert(position, live.node);
-  // 保留整块选区，让底色随移动后的节点显示，直至用户改变选区。
+  const end = live.from + live.node.nodeSize;
+  const insert = target.into
+    ? anchor.from + anchor.node.nodeSize - 1
+    : anchor.from + (target.after ? anchor.node.nodeSize : 0);
+  const $target = doc.resolve(insert);
+  if (insert >= live.from && insert <= end ||
+      !$target.parent.canReplaceWith($target.index(), $target.index(), live.node.type, live.node.marks) ||
+      (live.node.type.name === "layoutBlock" && $target.depth > 0)) return;
+
+  let restoredHeader: { from: number; size: number } | undefined;
+  const isTitle = live.node.type.name === "heading" && live.node.attrs.level === 1;
+  if (isTitle && live.parent !== doc && $target.depth === 0) {
+    // 用原来所属的页眉边界恢复通栏标题，避免增加一组正文分段。
+    doc.forEach((node, from) => {
+      if (from >= live.from) return;
+      if (node.type.name === "rawHtml" && String(node.attrs.raw).trim() === resumeHeaderMarker) {
+        restoredHeader = { from, size: node.nodeSize };
+      } else if (node.type.name === "heading" && node.attrs.level <= 2) restoredHeader = undefined;
+    });
+  }
+  if (isTitle && live.parent === doc && $target.depth > 0) {
+    tr.replaceWith(live.from, end, editor.schema.nodes.rawHtml.create({ raw: resumeHeaderMarker }));
+  } else if (live.parent.childCount === 1) {
+    tr.replaceWith(live.from, end, editor.schema.nodes.paragraph.create());
+  } else {
+    tr.delete(live.from, end);
+  }
+
+  const position = tr.mapping.map(restoredHeader?.from ?? insert);
+  const $position = tr.doc.resolve(position);
+  const placeholder = $position.parent.type.name === "layoutBlock" && $position.parent.childCount === 1
+    ? $position.parent.firstChild : null;
+  let placed = position;
+  if (restoredHeader) tr.replaceWith(position, position + restoredHeader.size, live.node);
+  else if (placeholder?.type.name === "paragraph" && !placeholder.content.size) {
+    placed = $position.start();
+    tr.replaceWith(placed, placed + placeholder.nodeSize, live.node);
+  } else tr.insert(position, live.node);
   tr.setSelection(NodeSelection.isSelectable(live.node)
-    ? NodeSelection.create(tr.doc, position)
-    : Selection.near(tr.doc.resolve(position)));
+    ? NodeSelection.create(tr.doc, placed)
+    : Selection.near(tr.doc.resolve(placed)));
   editor.view.dispatch(tr.scrollIntoView());
   editor.view.focus();
 }
@@ -230,7 +289,8 @@ export function SimpleBlockMenu({ editor, surface, paused, onInsert }: {
   editor: Editor;
   surface: HTMLElement;
   paused: boolean;
-  onInsert: (position: number) => void;
+  /** V2 的插入菜单入口，V1 沿用自己的工具栏。 */
+  onInsert?: (position: number) => void;
 }) {
   const [hovered, setHovered] = useState<HTMLElement | null>(null);
   const [locked, setLocked] = useState<Block | null>(null);
@@ -277,12 +337,13 @@ export function SimpleBlockMenu({ editor, surface, paused, onInsert }: {
 
   useEffect(() => {
     if (paused) return;
-    /** 找到指针下最外层的文档块；经过左侧入口时保留当前块。 */
+    /** 找到指针下可操作的块，经过左侧入口时保留目标。 */
     function onPointerOver(event: PointerEvent) {
       if (event.pointerType !== "mouse" || !(event.target instanceof Element)) return;
       let target = event.target;
       if (!dom.contains(target) || target === dom) return;
-      while (target.parentElement && target.parentElement !== dom) target = target.parentElement;
+      while (target.parentElement && target.parentElement !== dom &&
+          !(target.parentElement.matches("[data-layout]"))) target = target.parentElement;
       if (target instanceof HTMLElement) setHovered(target);
     }
     /** 光标移出面板后恢复为当前选区所处的块。 */
@@ -293,7 +354,7 @@ export function SimpleBlockMenu({ editor, surface, paused, onInsert }: {
       dom.removeEventListener("pointerover", onPointerOver);
       surface.removeEventListener("pointerleave", clearHover);
     };
-  }, [dom, paused, surface]);
+  }, [dom, editor, paused, surface]);
 
   useEffect(() => {
     if (paused || (locked && !valid)) setLocked(null);
@@ -318,8 +379,7 @@ export function SimpleBlockMenu({ editor, surface, paused, onInsert }: {
     let y = startY;
     let dragging = false;
     let frame = 0;
-    let target: HTMLElement | null = null;
-    let after = false;
+    let target: BlockDrop | null = null;
     // 裁切面板外的拖影，避免它撑大正文并反复触发边缘滚动。
     const layer = document.createElement("div");
     layer.className = "simple-block-drag-layer";
@@ -330,7 +390,7 @@ export function SimpleBlockMenu({ editor, surface, paused, onInsert }: {
 
     const preview = document.createElement("div");
     preview.className = "simple-block-drag-preview";
-    const toolbar = surface.querySelector(".simple-editor-toolbar-row");
+    const toolbar = surface.querySelector(".editor-toolbar");
     let blocks: HTMLElement[] = [];
     let measuredDoc: ProseMirrorNode | null = null;
 
@@ -341,7 +401,7 @@ export function SimpleBlockMenu({ editor, surface, paused, onInsert }: {
       blocks = [];
       measuredDoc.forEach((_node, pos) => {
         const element = editor.view.nodeDOM(pos);
-        if (element instanceof HTMLElement) blocks.push(element);
+        if (element instanceof HTMLElement && !element.hidden) blocks.push(element);
       });
     }
 
@@ -352,9 +412,33 @@ export function SimpleBlockMenu({ editor, surface, paused, onInsert }: {
       const top = Math.max(panel.top, toolbar?.getBoundingClientRect().bottom ?? panel.top);
       preview.style.transform = `translate3d(${x - origin.left + 12}px, ${y - origin.top + 8}px, 0)`;
       target = null;
+      line.removeAttribute("data-editor-layout-drop");
+      line.style.height = "";
       if (x < panel.left || x > panel.right || y < top || y > panel.bottom) {
         line.hidden = true;
         return 0;
+      }
+      const scroll = y < top + 24 ? -8 : y > panel.bottom - 24 ? 8 : 0;
+      const element = document.elementFromPoint(x, y);
+      const lane = element?.closest<HTMLElement>("[data-layout]");
+      if (lane && editor.view.dom.contains(lane) && source.node.type.name !== "layoutBlock") {
+        let child = element;
+        while (child && child !== lane && child.parentElement !== lane) child = child.parentElement;
+        const block = child instanceof HTMLElement && child !== lane ? findBlock(editor, child) : null;
+        if (block && block.dom !== source.dom) {
+          const rect = block.dom.getBoundingClientRect();
+          showLine(block.dom, y >= (rect.top + rect.bottom) / 2, origin);
+        } else if (!block) {
+          target = { dom: lane, after: false, into: true };
+          const rect = lane.getBoundingClientRect();
+          // 用编辑器外的覆盖层高亮，避免 ProseMirror 把临时属性当作正文变化。
+          line.dataset.editorLayoutDrop = lane.dataset.layout;
+          line.style.transform = `translate3d(${rect.left - origin.left}px, ${rect.top - origin.top}px, 0)`;
+          line.style.width = `${rect.width}px`;
+          line.style.height = `${rect.height}px`;
+          line.hidden = false;
+        } else line.hidden = true;
+        return scroll;
       }
       refreshBlocks();
       let left = 0;
@@ -367,16 +451,23 @@ export function SimpleBlockMenu({ editor, surface, paused, onInsert }: {
       const candidate = blocks[left];
       if (candidate) {
         const rect = candidate.getBoundingClientRect();
-        after = y >= (rect.top + rect.bottom) / 2;
+        const after = y >= (rect.top + rect.bottom) / 2;
         // 紧邻原位置的两条边都不会移动块，因此也不显示落点阴影。
         if (candidate !== source.dom && blocks[left + (after ? 1 : -1)] !== source.dom) {
-          target = candidate;
-          line.style.transform = `translate3d(${rect.left - origin.left}px, ${(after ? rect.bottom : rect.top) - origin.top - 4}px, 0)`;
-          line.style.width = `${rect.width}px`;
+          showLine(candidate, after, origin);
         }
       }
       line.hidden = !target;
-      return y < top + 24 ? -8 : y > panel.bottom - 24 ? 8 : 0;
+      return scroll;
+    }
+
+    /** 将插入线对准当前块的上缘或下缘。 */
+    function showLine(element: HTMLElement, after: boolean, origin: DOMRect) {
+      const rect = element.getBoundingClientRect();
+      target = { dom: element, after };
+      line.style.transform = `translate3d(${rect.left - origin.left}px, ${(after ? rect.bottom : rect.top) - origin.top - 4}px, 0)`;
+      line.style.width = `${rect.width}px`;
+      line.hidden = false;
     }
 
     /** 指针或滚动事件共用下一帧，只有持续贴边且仍能滚动时才主动续帧。 */
@@ -435,7 +526,7 @@ export function SimpleBlockMenu({ editor, surface, paused, onInsert }: {
       cleanup();
       if (editor.isDestroyed || !editor.isEditable) return;
       if (dragging) {
-        if (target) moveToEdge(editor, source, target, after);
+        if (target) moveToEdge(editor, source, target);
       } else if (findBlock(editor, source.dom)?.node === source.node) setLocked(locked ? null : source);
     }
     handle.setPointerCapture(pointer);
@@ -551,12 +642,12 @@ export function SimpleBlockMenu({ editor, surface, paused, onInsert }: {
   /** 空段落直接打开插入菜单，否则先在当前块之后新建一个空段落。 */
   function insertAfter(source: Block) {
     const live = findBlock(editor, source.dom);
-    if (!editor.isEditable || !live || live.node !== source.node) return;
-    const { doc, tr } = editor.state;
+    if (!onInsert || !editor.isEditable || !live || live.node !== source.node) return;
+    const { tr } = editor.state;
     const paragraph = editor.schema.nodes.paragraph;
     let position = live.from + 1;
     if (live.node.type !== paragraph || live.node.content.size) {
-      if (!doc.canReplaceWith(live.index + 1, live.index + 1, paragraph)) return;
+      if (!live.parent.canReplaceWith(live.index + 1, live.index + 1, paragraph)) return;
       position = live.from + live.node.nodeSize + 1;
       tr.insert(position - 1, paragraph.create());
     }
@@ -589,9 +680,8 @@ export function SimpleBlockMenu({ editor, surface, paused, onInsert }: {
   }
 
   if (!block || !available) return null;
-  const doc = editor.state.doc;
-  const previous = doc.maybeChild(current.index - 1);
-  const next = doc.maybeChild(current.index + 1);
+  const previous = current.parent.maybeChild(current.index - 1);
+  const next = current.parent.maybeChild(current.index + 1);
   const colors = {
     text: readBlockColorState(editor, current.node, "text"),
     background: readBlockColorState(editor, current.node, "background"),
@@ -624,12 +714,14 @@ export function SimpleBlockMenu({ editor, surface, paused, onInsert }: {
           data-block-type={current.node.type.name}
           style={{ ...floatingStyles, visibility: isPositioned && !middlewareData.hide?.referenceHidden ? "visible" : "hidden" }}>
           {locked && <span aria-hidden="true" className="simple-block-selection" />}
-          <Button type="button" variant="ghost" aria-label="在此插入内容" title="在此插入内容"
-            onPointerDown={(event) => event.preventDefault()} onClick={() => insertAfter(current)}>
-            <Plus className="tiptap-button-icon" />
-          </Button>
+          {onInsert && (
+            <Button type="button" variant="ghost" aria-label="在此插入内容" title="在此插入内容"
+              onPointerDown={(event) => event.preventDefault()} onClick={() => insertAfter(current)}>
+              <Plus className="tiptap-button-icon" />
+            </Button>
+          )}
           <DropdownMenuTrigger asChild>
-            <Button ref={colorAnchor} type="button" variant="ghost" aria-label="块操作" title="点击打开块操作，拖动调整顺序"
+            <Button ref={colorAnchor} type="button" variant="ghost" aria-label="块操作" title="点击打开块操作，拖动可调整顺序或换栏"
               onPointerDown={(event) => startGesture(event, current)}>
               <GripVertical className="tiptap-button-icon" />
             </Button>

@@ -367,7 +367,7 @@
   }
 }
 
-.simple-editor-wrapper:focus-within .simple-block-handle,
+:is(.simple-editor-wrapper, .rich-editor-surface):focus-within .simple-block-handle,
 .simple-block-handle:is([data-hovered], [data-color-picker-open], :focus-within, :has([aria-expanded="true"])) {
   opacity: 1;
   pointer-events: auto;
@@ -455,6 +455,14 @@
     transition: transform 90ms ease-out;
   }
 }
+/* 正文编辑区的栏框也可接住整块，段落前后的落点继续使用现有插入线。 */
+.simple-block-drop-line[data-editor-layout-drop] {
+  outline: 2px solid var(--tt-cursor-color);
+  outline-offset: -2px;
+  background: var(--tt-selection-color);
+  box-shadow: none;
+}
+
 /* ProseMirror 定位原生插入线，块级落点用伪元素扩为与六点手柄一致的 8px 色带。 */
 .simple-native-drop.prosemirror-dropcursor-block::after {
   content: ""; position: absolute; inset: -3px 0;

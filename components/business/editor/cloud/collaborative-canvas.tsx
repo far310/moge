@@ -48,6 +48,7 @@ import { DocumentTools } from "./document-tools";
 import { AIDialog } from "../assistant/ai-dialog";
 import { Dialog } from "@/components/ui/overlay/dialog";
 import { SettingSlider } from "@/components/ui/forms/setting-slider";
+import { CssSource } from "../shared/css-source";
 import type { Join } from "@/types/business/editor/sync";
 type Props = {
   id: string;
@@ -705,16 +706,18 @@ function Session({
               />
               单页压缩
             </label>
-            <label>
-              自定义 CSS
-              <textarea
-                rows={3}
-                maxLength={12000}
-                disabled={readonly}
+            <div className="grid w-full min-w-0 gap-1.5">
+              <span>自定义 CSS</span>
+              {/* 协作外观仍写入同一个 Yjs 文档，连接不可写时允许查看和复制。 */}
+              <CssSource
+                className="h-28"
+                maxLength={12_000}
+                readOnly={readonly}
                 value={resume.appearance.css}
-                onChange={(e) => appearance({ css: e.target.value })}
+                onChange={(css) => appearance({ css })}
+                onLimit={() => notice("简历 CSS 最多 12,000 字符")}
               />
-            </label>
+            </div>
             {resume.appearance.photo && (
               <Button
                 variant="ghost"

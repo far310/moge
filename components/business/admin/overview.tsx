@@ -1,273 +1,401 @@
 "use client";
+
 import Link from "next/link";
-import { Button, Card, ProgressBar, buttonVariants } from "@heroui/react";
-import { DataGrid } from "@/components/ui/table/data-grid";
+import { Button, Card, Chip, ProgressBar, buttonVariants } from "@heroui/react";
 import { useQuery } from "@tanstack/react-query";
 import {
+  ArrowRight,
   ArrowUpRight,
-  Users,
-  Crown,
-  ReceiptText,
+  Activity,
+  Bot,
+  Clock3,
+  CreditCard,
   Eye,
   LayoutTemplate,
-  ArrowRight,
   RefreshCw,
-  Clock3,
+  Users,
+  type LucideIcon,
 } from "lucide-react";
-import { api } from "@/lib/http/platform-client";
+import type { ReactNode } from "react";
+import { DataGrid } from "@/components/ui/table/data-grid";
+import type { AdminStats } from "@/features/admin/overview/model";
 import { useStatus } from "@/features/platform/availability/queries";
-import { Heading, Panel, QueryState, Badge } from "./shared";
-type Stats = {
-  account: { users: number; vip: number };
-  traffic: { views: number; downloads: number; visitors: number };
-  templates: { total: number; active: number };
-  orders: { status: string; count: number }[];
-  ai: { day: string; calls: number; tokens: number; cost: string }[];
-};
+import { api } from "@/lib/http/platform-client";
+import { OverviewTrend } from "./overview-trend";
+import { QueryState } from "./shared";
+
+/** 统一使用中文数字格式展示统计读数。 */
+const format = new Intl.NumberFormat("zh-CN").format;
+
+/** 在紧凑的累计指标卡中组合标题、主读数和明细入口。 */
+function Metric({
+  Icon,
+  tone,
+  title,
+  value,
+  href,
+  linkLabel,
+  children,
+}: {
+  Icon: LucideIcon;
+  tone: string;
+  title: string;
+  value: number;
+  href?: string;
+  linkLabel?: string;
+  children: ReactNode;
+}) {
+  return (
+    <Card className="adm-metric">
+      <Card.Header className="adm-metric-header">
+        <span className="adm-metric-icon" data-tone={tone}>
+          <Icon size={16} />
+        </span>
+        <Card.Title render={(props) => <h2 {...props} />}>{title}</Card.Title>
+        {href && (
+          <Link
+            href={href}
+            className={buttonVariants({
+              variant: "ghost",
+              size: "sm",
+              isIconOnly: true,
+              className: "adm-metric-link",
+            })}
+            aria-label={linkLabel}
+            title={linkLabel}
+          >
+            <ArrowUpRight size={16} />
+          </Link>
+        )}
+      </Card.Header>
+      <Card.Content className="adm-metric-content">
+        <strong className="adm-number">{format(value)}</strong>
+        {children}
+      </Card.Content>
+    </Card>
+  );
+}
+
+/** 用图例保留准确数值；零用户时圆环只显示中性轨道。 */
+function AccountMetric({ account }: { account: AdminStats["account"] }) {
+  const share = account.users
+    ? Math.round((account.vip / account.users) * 100)
+    : 0;
+  return (
+    <Metric
+      Icon={Users}
+      tone="blue"
+      title="用户总数"
+      value={account.users}
+      href="/admin/users"
+      linkLabel="查看用户"
+    >
+      <p className="adm-caption">累计注册账号</p>
+      <ul className="adm-legend pr-22">
+        <li>
+          <i className="bg-(--adm-blue)" />
+          永久 VIP <b>{format(account.vip)}</b>
+        </li>
+        <li>
+          <i className="bg-(--adm-blue-soft)" />
+          普通用户 <b>{format(account.users - account.vip)}</b>
+        </li>
+      </ul>
+      <div
+        className="adm-donut"
+        style={{
+          background: `conic-gradient(var(--adm-blue) ${share}%, var(--adm-blue-soft) 0)`,
+        }}
+      >
+        <span>
+          <strong>{share}%</strong>
+          <small>VIP 占比</small>
+        </span>
+      </div>
+    </Metric>
+  );
+}
+
+/** 确认与其余状态共同构成全部订单，核验中等状态不会被遗漏。 */
+function OrderMetric({ orders }: { orders: AdminStats["orders"] }) {
+  const total = orders.reduce((sum, { count }) => sum + count, 0);
+  const confirmed =
+    orders.find(({ status }) => status === "confirmed")?.count ?? 0;
+  const pending = orders.find(({ status }) => status === "pending")?.count ?? 0;
+  const rest = total - confirmed - pending;
+  return (
+    <Metric
+      Icon={CreditCard}
+      tone="violet"
+      title="订单总数"
+      value={total}
+      href="/admin/orders"
+      linkLabel="查看订单"
+    >
+      <p className="adm-caption">累计支付订单</p>
+      <div aria-hidden="true" className="adm-order-strip">
+        {[
+          [confirmed, "var(--adm-violet)"],
+          [pending, "var(--adm-violet-mid)"],
+          [rest, "var(--adm-violet-soft)"],
+        ].map(
+          ([count, color]) =>
+            Number(count) > 0 && (
+              <i
+                key={color}
+                style={{
+                  flexGrow: Number(count),
+                  backgroundColor: String(color),
+                }}
+              />
+            ),
+        )}
+      </div>
+      <ul className="adm-legend adm-order-legend">
+        <li>
+          <i className="bg-(--adm-violet)" />
+          已确认 <b>{format(confirmed)}</b>
+        </li>
+        <li>
+          <i className="bg-(--adm-violet-mid)" />
+          待支付 <b>{format(pending)}</b>
+        </li>
+        <li>
+          <i className="bg-(--adm-violet-soft)" />
+          其他 <b>{format(rest)}</b>
+        </li>
+      </ul>
+    </Metric>
+  );
+}
+
+/** 将待处理订单与内容入口放在同一列，链接直达原有筛选结果。 */
+function OverviewQueue({ stats }: { stats: AdminStats }) {
+  const tasks = [
+    { id: "review", title: "待人工处理", Icon: CreditCard },
+    { id: "pending", title: "待支付", Icon: Clock3 },
+  ];
+  return (
+    <Card className="adm-overview-card adm-queue">
+      <Card.Header className="adm-overview-header">
+        <div>
+          <Card.Title render={(props) => <h2 {...props} />}>
+            <Activity size={15} aria-hidden="true" /> 运营待办
+          </Card.Title>
+          <Card.Description>订单与平台内容</Card.Description>
+        </div>
+      </Card.Header>
+      <Card.Content className="adm-queue-content">
+        {tasks.map(({ id, title, Icon }) => {
+          const count =
+            stats.orders.find(({ status }) => status === id)?.count ?? 0;
+          return (
+            <Link
+              className={buttonVariants({
+                variant: "ghost",
+                className: "adm-queue-row",
+              })}
+              key={id}
+              href={`/admin/orders?filter=${id}`}
+            >
+              <span className="adm-queue-icon">
+                <Icon size={16} />
+              </span>
+              <span>{title}</span>
+              <Chip
+                size="sm"
+                variant="soft"
+                color={count ? "warning" : "default"}
+              >
+                {format(count)}
+              </Chip>
+              <ArrowUpRight size={14} />
+            </Link>
+          );
+        })}
+        <div className="adm-template-progress">
+          <div className="flex items-center gap-2">
+            <LayoutTemplate size={15} />
+            <span>在架模板</span>
+            <b className="ml-auto tabular-nums">
+              {format(stats.templates.active)}{" "}
+              <span className="font-normal text-muted">
+                / {format(stats.templates.total)}
+              </span>
+            </b>
+          </div>
+          <ProgressBar
+            aria-label="在架模板比例"
+            size="sm"
+            value={stats.templates.active}
+            maxValue={Math.max(1, stats.templates.total)}
+          >
+            <ProgressBar.Track>
+              <ProgressBar.Fill />
+            </ProgressBar.Track>
+          </ProgressBar>
+          <Link href="/admin/templates" className="adm-text-link">
+            管理模板 <ArrowRight size={13} />
+          </Link>
+        </div>
+      </Card.Content>
+    </Card>
+  );
+}
+
+/** 以累计指标、逐日趋势和 AI 明细组织后台首页，读取受管理员权限保护的真实数据。 */
 export function AdminOverview() {
   const stats = useQuery({
-      queryKey: ["private-admin-stats"],
-      queryFn: () => api<Stats>("admin/stats"),
-      staleTime: 0,
-      retry: false,
-    }),
-    status = useStatus();
-  const d = stats.data,
-    total = d?.orders.reduce((a, b) => a + b.count, 0) || 0;
-  const reviewCount = d?.orders.find((o) => o.status === "review")?.count ?? 0;
-  const pendingCount =
-    d?.orders.find((o) => o.status === "pending")?.count ?? 0;
+    queryKey: ["private-admin-stats"],
+    queryFn: () => api<AdminStats>("admin/stats"),
+    retry: false,
+  });
+  const status = useStatus();
+  const data = stats.data;
+
   return (
-    <>
-      <Heading
-        title="平台概览"
-        description="查看平台经营数据、服务状态与待处理事项。"
-        action={
-          <div className="adm-heading-actions">
-            <Button
-              variant="outline"
-              size="sm"
-              isPending={stats.isFetching}
-              onPress={() =>
-                void Promise.all([stats.refetch(), status.refetch()])
-              }
-            >
-              <RefreshCw size={14} />
-              刷新数据
-            </Button>
-            <Link
-              href="/admin/releases"
-              className={buttonVariants({ variant: "primary", size: "sm" })}
-            >
-              配置发布 <ArrowUpRight size={14} />
-            </Link>
-          </div>
-        }
-      />
+    <div className="adm-overview">
+      {/* 刷新与发布在窄屏自然换行，保留标题层级。 */}
+      <header className="adm-overview-heading flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-[25px] leading-tight font-semibold tracking-tight sm:text-[29px]">
+            平台概览
+          </h1>
+          <p className="mt-1 text-[13px] text-muted">
+            查看用户、订单、分享表现与 AI 用量。
+          </p>
+        </div>
+        <div className="adm-heading-actions">
+          <Button
+            variant="outline"
+            size="sm"
+            isPending={stats.isFetching}
+            onPress={() =>
+              void Promise.all([stats.refetch(), status.refetch()])
+            }
+          >
+            <RefreshCw size={14} /> 刷新数据
+          </Button>
+          <Link
+            href="/admin/releases"
+            className={buttonVariants({
+              variant: "primary",
+              size: "sm",
+              className: "adm-publish-action",
+            })}
+          >
+            配置发布 <ArrowUpRight size={14} />
+          </Link>
+        </div>
+      </header>
       <QueryState
         pending={stats.isPending}
         error={stats.error}
         retry={stats.refetch}
       />
-      {d && (
+      {data && (
         <>
-          <section className="adm-overview-intro">
-            <div>
-              <span className="adm-intro-kicker">PLATFORM AT A GLANCE</span>
-              <h2>
-                每一份创作背后，
-                <br />
-                都有井然有序的支持。
-              </h2>
-              <p>从账号到内容，从支付到服务，在这里掌握全局。</p>
-            </div>
-            <div className="adm-attention-summary">
-              <span>
-                <Clock3 size={15} />
-                订单关注
-              </span>
-              <div>
-                <strong>{reviewCount}</strong>
-                <span>待人工处理</span>
-                <i />
-                <strong>{pendingCount}</strong>
-                <span>待支付确认</span>
-              </div>
-              <Link href="/admin/orders">
-                前往订单管理 <ArrowRight size={15} />
-              </Link>
-            </div>
-          </section>
-          <div className="adm-section-label">
-            <span>核心指标</span>
-            <small>
-              <i /> 当前平台 · 实际数据
-            </small>
-          </div>
-          <div className="adm-metrics">
-            {[
-              ["用户总数", d.account.users, "钱包签名注册的账号", Users],
-              ["永久 VIP", d.account.vip, "当前享有会员权益的账号", Crown],
-              ["订单总数", total, "包含全部支付状态", ReceiptText],
-              [
-                "在架模板",
-                d.templates.active,
-                `共 ${d.templates.total} 个模板`,
-                LayoutTemplate,
-              ],
-            ].map(([label, value, note, Icon]) => {
-              const I = Icon as typeof Users;
-              return (
-                <Card className="adm-metric" key={String(label)}>
-                  <div>
-                    <span>{String(label)}</span>
-                    <I size={18} />
-                  </div>
-                  <strong>{Number(value).toLocaleString()}</strong>
-                  <small>{String(note)}</small>
-                </Card>
-              );
-            })}
-          </div>
-          <div className="adm-overview-grid">
-            <Panel
-              title="订单概况"
-              description="按当前状态汇总全部订单"
-              action={
-                <Link href="/admin/orders" className="adm-text-link">
-                  管理订单 <ArrowRight size={14} />
-                </Link>
-              }
+          <section aria-label="累计指标" className="adm-metrics-grid">
+            <AccountMetric account={data.account} />
+            <OrderMetric orders={data.orders} />
+            <Metric
+              Icon={Eye}
+              tone="amber"
+              title="分享访问量"
+              value={data.traffic.views}
             >
-              {total ? (
-                <div className="adm-order-summary">
-                  {d.orders.map((o) => (
-                    <div key={o.status}>
-                      <div>
-                        <Badge value={o.status} />
-                        <strong>{o.count}</strong>
-                      </div>
-                      <ProgressBar
-                        aria-label={o.status + "订单占比"}
-                        value={o.count}
-                        maxValue={total}
-                        className="adm-progress"
-                      >
-                        <ProgressBar.Track>
-                          <ProgressBar.Fill />
-                        </ProgressBar.Track>
-                      </ProgressBar>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <div className="adm-empty">
-                  <ReceiptText size={28} />
-                  <strong>还没有支付订单</strong>
-                  <p>用户创建 VIP 订单后会在这里显示。</p>
-                </div>
-              )}
-            </Panel>
-            <Panel title="服务状态" description="当前环境的基础服务连接情况">
-              <div className="adm-services">
-                {[
-                  ["数据库", status.data?.database],
-                  ["钱包登录", status.data?.wallet],
-                  ["实时协作", status.data?.collaboration],
-                  ["私有附件存储", status.data?.storage],
-                ].map(([name, ready]) => (
-                  <div key={String(name)}>
-                    <span>{name}</span>
-                    <span
-                      className={
-                        status.isPending
-                          ? "adm-service-wait"
-                          : ready
-                            ? "adm-service-ok"
-                            : "adm-service-wait"
-                      }
-                    >
-                      <i />
-                      {status.isPending
-                        ? "检查中"
-                        : status.isError
-                          ? "暂不可用"
-                          : ready
-                            ? "已就绪"
-                            : "未配置"}
-                    </span>
-                  </div>
-                ))}
-              </div>
-              <div className="adm-panel-note">
-                AI 与收款服务在相应设置页配置，测试后统一发布。
-              </div>
-            </Panel>
+              <p className="adm-caption">公开简历累计浏览</p>
+              <ProgressBar
+                aria-label="访客量占总浏览量的比例"
+                className="adm-traffic-meter"
+                value={data.traffic.visitors}
+                maxValue={Math.max(
+                  1,
+                  data.traffic.views,
+                  data.traffic.visitors,
+                )}
+              >
+                <ProgressBar.Track>
+                  <ProgressBar.Fill />
+                </ProgressBar.Track>
+              </ProgressBar>
+              <ul className="adm-legend adm-traffic-legend">
+                <li>
+                  <i className="bg-(--adm-orange)" />
+                  访客量（按简历及每日去重）{" "}
+                  <b>{format(data.traffic.visitors)}</b>
+                </li>
+                <li>
+                  <i className="bg-(--adm-orange-soft)" />
+                  PDF 下载请求 <b>{format(data.traffic.downloads)}</b>
+                </li>
+              </ul>
+            </Metric>
+          </section>
+          <div className="adm-insights-grid">
+            <OverviewTrend stats={data} />
+            <OverviewQueue stats={data} />
           </div>
-          <div className="adm-traffic-summary" aria-label="内容触达">
-            <div className="adm-traffic-title">
-              <span>
-                <Eye size={18} />
-              </span>
-              <div>
-                <h2>每一份表达，都在被看见。</h2>
-                <p>公开简历的累计访问与下载</p>
+          <Card className="adm-overview-card">
+            <Card.Header className="adm-overview-header">
+              <div className="flex items-center gap-3">
+                <span className="adm-metric-icon" data-tone="violet">
+                  <Bot size={17} />
+                </span>
+                <div>
+                  <Card.Title render={(props) => <h2 {...props} />}>
+                    AI 用量与费用
+                  </Card.Title>
+                  <Card.Description>
+                    最近 30 个有调用的日期 · 费用按配置费率估算
+                  </Card.Description>
+                </div>
               </div>
-            </div>
-            <div>
-              <strong>{d.traffic.views.toLocaleString()}</strong>
-              <span>分享访问量</span>
-            </div>
-            <div>
-              <strong>{d.traffic.visitors.toLocaleString()}</strong>
-              <span>独立访客</span>
-            </div>
-            <div>
-              <strong>{d.traffic.downloads.toLocaleString()}</strong>
-              <span>PDF 下载请求</span>
-            </div>
-          </div>
-          <Panel
-            title="AI 用量与费用"
-            description="最近 30 个有调用记录的日期 · 上海时间 · 费用按配置费率估算"
-            action={
               <Link href="/admin/ai" className="adm-text-link">
-                AI 设置 <ArrowRight size={14} />
+                AI 设置 <ArrowRight size={13} />
               </Link>
-            }
-          >
-            <DataGrid
-              label="AI 用量与费用"
-              rows={d.ai.map((a) => ({ ...a, id: a.day }))}
-              columns={[
-                {
-                  id: "day",
-                  title: "日期",
-                  rowHeader: true,
-                  render: (a) => a.day,
-                },
-                {
-                  id: "calls",
-                  title: "调用次数",
-                  render: (a) => a.calls.toLocaleString(),
-                },
-                {
-                  id: "tokens",
-                  title: "Token 用量",
-                  render: (a) => (a.tokens || 0).toLocaleString(),
-                },
-                {
-                  id: "cost",
-                  title: "估算费用",
-                  render: (a) => Number(a.cost || 0).toFixed(4),
-                },
-              ]}
-              emptyTitle="暂无 AI 调用记录"
-              emptyDescription="启用服务并产生调用后，将显示真实用量。"
-            />
-          </Panel>
+            </Card.Header>
+            <Card.Content className="min-w-0 p-0! bg-transparent border-0! rounded-none! shadow-none!" style={{ background: 'none' }}>
+              <DataGrid
+                label="AI 用量与费用"
+                allowsColumnResize={false}
+                rows={data.ai.map((row) => ({ ...row, id: row.day }))}
+                columns={[
+                  {
+                    id: "day",
+                    title: "日期",
+                    minWidth: 96,
+                    rowHeader: true,
+                    render: (row) => row.day,
+                  },
+                  {
+                    id: "calls",
+                    title: "调用次数",
+                    minWidth: 64,
+                    align: "end",
+                    render: (row) => format(row.calls),
+                  },
+                  {
+                    id: "tokens",
+                    title: "Token 用量",
+                    minWidth: 76,
+                    align: "end",
+                    render: (row) => format(row.tokens),
+                  },
+                  {
+                    id: "cost",
+                    title: "估算费用",
+                    minWidth: 68,
+                    align: "end",
+                    render: (row) => Number(row.cost).toFixed(4),
+                  },
+                ]}
+                emptyTitle="暂无 AI 调用记录"
+              />
+            </Card.Content>
+          </Card>
         </>
       )}
-    </>
+    </div>
   );
 }

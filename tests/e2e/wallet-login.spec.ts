@@ -4,6 +4,13 @@ import { configSchema } from "@/features/admin/settings/schema";
 test.setTimeout(180000);
 const address = "0x1234567890123456789012345678901234567890";
 
+/** 浏览器夹具记录签名次数，并提供取消待确认签名的入口。 */
+type MockWalletState = {
+  signatures: number;
+  rejectSignature?: () => void;
+};
+
+/** 注入测试钱包与模拟登录接口，可挂起第一次签名以检查等待和取消状态。 */
 async function setupWallet(page: Page, rejectFirstSignature = false) {
   let authenticated = false;
   const verifications: unknown[] = [];
@@ -42,7 +49,7 @@ async function setupWallet(page: Page, rejectFirstSignature = false) {
   await page.addInitScript(
     ({ address, rejectFirstSignature }) => {
       const listeners = new Map<string, Set<(...args: unknown[]) => void>>();
-      const mockState = { signatures: 0 };
+      const mockState: MockWalletState = { signatures: 0 };
       let connected = false;
       Object.assign(window, { mockWalletState: mockState });
       const provider = {
@@ -69,8 +76,14 @@ async function setupWallet(page: Page, rejectFirstSignature = false) {
           if (method === "eth_getBalance") return "0x0";
           if (method === "personal_sign") {
             mockState.signatures++;
-            if (rejectFirstSignature && mockState.signatures === 1)
-              throw Object.assign(new Error("用户取消签名"), { code: 4001 });
+            if (rejectFirstSignature && mockState.signatures === 1) {
+              return new Promise<never>((_, reject) => {
+                mockState.rejectSignature = () =>
+                  reject(
+                    Object.assign(new Error("用户取消签名"), { code: 4001 }),
+                  );
+              });
+            }
             return "0x" + "11".repeat(65);
           }
           if (method === "wallet_switchEthereumChain") return null;
@@ -162,7 +175,7 @@ test("连接钱包后自动签名登录，桌面与手机入口清晰可见", as
   ).toBe(1);
 });
 
-test("取消登录签名后可以直接重试，无需重新连接钱包", async ({ page }) => {
+test("后台钱包可管理，取消签名后可在手机上直接重试", async ({ page }) => {
   const verifications = await setupWallet(page, true);
   await page.goto("/admin/login", { waitUntil: "domcontentloaded" });
   await page
@@ -172,9 +185,54 @@ test("取消登录签名后可以直接重试，无需重新连接钱包", async
     .getByText("MetaMask", { exact: true })
     .first()
     .click({ timeout: 30000 });
-  const retry = page.getByRole("button", { name: "登录墨格", exact: true });
+  // 等待签名时仍能核对地址，避免误打开钱包管理。
+  const manage = page.getByRole("button", { name: "管理钱包", exact: true });
+  const connectedAddress = page.getByText("0x1234…7890", { exact: true });
+  await expect(connectedAddress).toBeVisible({ timeout: 45000 });
+  await expect(connectedAddress).toHaveAttribute("title", address);
+  await expect(
+    page.getByRole("img", { name: "钱包头像", exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText("Base", { exact: true })).toBeVisible();
+  await expect(page.getByText("等待钱包签名…", { exact: true })).toBeVisible();
+  await expect(manage).toBeDisabled();
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const { mockWalletState } = window as unknown as {
+          mockWalletState: MockWalletState;
+        };
+        return Boolean(mockWalletState.rejectSignature);
+      }),
+    )
+    .toBe(true);
+  await page.evaluate(() => {
+    const { mockWalletState } = window as unknown as {
+      mockWalletState: MockWalletState;
+    };
+    mockWalletState.rejectSignature?.();
+  });
+  const retry = page.getByRole("button", { name: "签名并登录", exact: true });
   await expect(retry).toBeVisible({ timeout: 45000 });
   expect(verifications).toHaveLength(0);
+  // 验证实际的 AppKit 账户弹窗，并在两个宽度下保留已连接状态预览。
+  await manage.click();
+  const modal = page.locator("w3m-modal w3m-account-view");
+  await expect(modal).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(modal).toBeHidden();
+  await page.getByRole("heading", { name: "平台管理登录" }).click();
+  const screenshotDir = process.env.MOGE_ADMIN_SCREENSHOT_DIR;
+  if (screenshotDir)
+    await page.screenshot({ path: `${screenshotDir}/admin-wallet-desktop.png` });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(retry).toBeInViewport();
+  await expect(manage).toBeInViewport();
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(390);
+  if (screenshotDir)
+    await page.screenshot({ path: `${screenshotDir}/admin-wallet-mobile.png` });
   await retry.click();
   await expect(
     page.getByRole("button", { name: "退出账号", exact: true }),

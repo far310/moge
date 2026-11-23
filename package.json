@@ -26,6 +26,7 @@
   "dependencies": {
     "@base-ui/react": "1.9.0",
     "@codemirror/commands": "^6.11.1",
+    "@codemirror/lang-css": "^6.3.1",
     "@codemirror/lang-markdown": "^6.5.2",
     "@codemirror/language": "^6.13.1",
     "@codemirror/state": "^6.7.6",
@@ -36,6 +37,7 @@
     "@hocuspocus/provider": "^4.8.0",
     "@hocuspocus/server": "^4.8.0",
     "@hookform/resolvers": "^7.0.6",
+    "@internationalized/date": "3.12.4",
     "@lezer/highlight": "^1.2.5",
     "@lit/react": "^1.0.8",
     "@metamask/connect-evm": "^2.1.1",
@@ -55,6 +57,7 @@
     "@tiptap/extension-collaboration": "3",
     "@tiptap/extension-collaboration-caret": "3",
     "@tiptap/extension-find-and-replace": "^3.33.1",
+    "@tiptap/extension-hard-break": "^3.33.1",
     "@tiptap/extension-heading": "^3.33.1",
     "@tiptap/extension-highlight": "^3.33.1",
     "@tiptap/extension-image": "^3.33.1",

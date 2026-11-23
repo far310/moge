@@ -177,11 +177,12 @@ export function TemplateGallery({
                     <ResumePaper
                       markdown={t.markdown}
                       compact
-                      appearance={{
+                      appearance={t.publishedAppearance ?? {
                         ...defaultAppearance,
                         theme: t.theme,
                         color: t.color,
                         layout: t.publishedTheme?.style,
+                        sidebarWidth: t.sidebarWidth,
                         css: t.publishedTheme?.css || "",
                       }}
                     />

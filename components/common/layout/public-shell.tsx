@@ -4,11 +4,15 @@ import { usePathname } from "next/navigation";
 import { ArrowUpRight, Menu } from "lucide-react";
 import { useState, useEffect } from "react";
 import { Button, Modal } from "@heroui/react";
+import { cn } from "cn";
 import { siteLinks } from "@/config/navigation";
-/** 渲染指向首页的墨格品牌标识。 */
-export function Brand() {
+/** 渲染指向首页的墨格品牌标识。
+ * @param className 追加到品牌链接的样式类，供局部页面调整品牌占比。
+ * @returns 可访问的首页品牌链接。
+ */
+export function Brand({ className }: { className?: string }) {
   return (
-    <Link href="/" className="brand" aria-label="墨格首页">
+    <Link href="/" className={cn("brand", className)} aria-label="墨格首页">
       <img src="/brand/mark.svg" alt="" />
       <span>
         墨格<small>MOGE</small>

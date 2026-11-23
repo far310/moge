@@ -1,2 +1,2 @@
-/** 后台可分页查询的资源列表。 */
-export type ListKind = "users" | "orders" | "templates" | "themes" | "audit";
+/** 后台可分页查询的页面资源。 */
+export type ListKind = "users" | "orders" | "templates" | "audit";

@@ -1,12 +1,21 @@
 import { Extension, Node, mergeAttributes } from "@tiptap/core";
 import Paragraph from "@tiptap/extension-paragraph";
 import Heading from "@tiptap/extension-heading";
+import HardBreak from "@tiptap/extension-hard-break";
 import Underline from "@tiptap/extension-underline";
+import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
+import { resumeHeaderMarker, sidebarHeadingMarker } from "@/features/resume/markdown/section-column";
+import {
+  countMarkdownHardBreaks,
+  markdownHardBreak,
+  markdownHardBreakTag,
+} from "@/features/resume/markdown/hard-break";
 import {
   formatAlignedMarkdown,
   isMarkdownAlignment,
   markdownAlignmentBlock,
 } from "@/features/resume/markdown/alignment";
+/** 左右栏以 Markdown 围栏保存，空栏在文档中保留可编辑的段落。 */
 export const LayoutBlock = Node.create({
   name: "layoutBlock",
   group: "block",
@@ -33,7 +42,8 @@ export const LayoutBlock = Node.create({
     level: "block",
     start: (src) => src.indexOf(":::"),
     tokenize(src, _tokens, lexer) {
-      const m = /^:::\s*(left|right)\s*\n([\s\S]*?)\n:::[ \t]*(?:\n|$)/.exec(
+      // 起始围栏只吃一行，避免把空栏的换行吞掉并匹配到下一栏的结束围栏。
+      const m = /^:::[ \t]*(left|right)[ \t]*\r?\n([\s\S]*?)\r?\n:::[ \t]*(?:\r?\n|$)/.exec(
         src,
       );
       if (!m) return undefined;
@@ -46,10 +56,11 @@ export const LayoutBlock = Node.create({
     },
   },
   parseMarkdown(token, helpers) {
+    const children = helpers.parseChildren(token.tokens || []);
     return {
       type: "layoutBlock",
       attrs: { side: token.side },
-      content: helpers.parseChildren(token.tokens || []),
+      content: children.length ? children : [helpers.createNode("paragraph")],
     };
   },
   renderMarkdown(node, helpers) {
@@ -68,10 +79,32 @@ export const MarkdownParagraph = Paragraph.extend({
   },
 });
 
-/** 复用官方标题序列化，输出可在源码与预览中还原的对齐块。 */
+/** 让排版属性随标题节点进入正文历史、协作与 Markdown。 */
 export const MarkdownHeading = Heading.extend({
+  addAttributes() {
+    return {
+      ...this.parent?.(),
+      sidebar: {
+        default: false,
+        parseHTML: (element) => element.getAttribute("data-resume-sidebar") === "true",
+        renderHTML: (attrs) => attrs.sidebar ? { "data-resume-sidebar": "true" } : {},
+      },
+    };
+  },
+  parseMarkdown(token, helpers) {
+    const last = token.tokens?.at(-1);
+    if (token.depth === 2 && last?.type === "html" && last.raw === sidebarHeadingMarker) {
+      return helpers.createNode("heading", { level: 2, sidebar: true },
+        helpers.parseInline(token.tokens?.slice(0, -1) ?? []));
+    }
+    return this.parent?.(token, helpers) ?? [];
+  },
   renderMarkdown(node, helpers, context) {
-    const content = this.parent?.(node, helpers, context) ?? "";
+    const heading = this.parent?.(node, helpers, context) ?? "";
+    // 空标题可能处于改名过程中，也需要保留栏位。
+    const content = node.attrs?.level === 2 && node.attrs.sidebar
+      ? (heading || "## ") + sidebarHeadingMarker
+      : heading;
     const alignment = node.attrs?.textAlign;
     return isMarkdownAlignment(alignment)
       ? formatAlignedMarkdown(content, alignment)
@@ -128,6 +161,21 @@ export const MarkdownUnderline = Underline.extend({
     return `++${helpers.renderChildren(node)}++`;
   },
 });
+/** 保留 Tiptap 的节点和快捷键，直接往返无属性的 HTML 换行，不依赖浏览器 DOM。 */
+export const MarkdownHardBreak = HardBreak.extend({
+  markdownTokenizer: {
+    name: "resumeHardBreak",
+    level: "inline",
+    start: (src) => src.search(markdownHardBreakTag),
+    tokenize(src) {
+      const match = markdownHardBreakTag.exec(src);
+      return match?.index === 0 ? { type: "br", raw: match[0] } : undefined;
+    },
+  },
+  renderMarkdown: () => markdownHardBreak,
+});
+
+/** 独立的换行标签块还原为硬换行段落，其他 HTML 块仍作为不可执行的源码保留。 */
 export const RawHtml = Node.create({
   name: "rawHtml",
   group: "block",
@@ -139,6 +187,10 @@ export const RawHtml = Node.create({
     return [{ tag: "pre[data-raw-html]" }];
   },
   renderHTML({ node }) {
+    // 页眉标记是目录锚点，在设计工作区的可视化正文里隐藏。
+    if (String(node.attrs.raw).trim() === resumeHeaderMarker) {
+      return ["pre", { "data-raw-html": "", hidden: "hidden" }, resumeHeaderMarker];
+    }
     return [
       "pre",
       { "data-raw-html": "", class: "raw-html-block" },
@@ -147,9 +199,19 @@ export const RawHtml = Node.create({
   },
   markdownTokenName: "html",
   parseMarkdown(token) {
-    return { type: "rawHtml", attrs: { raw: token.raw || token.text || "" } };
+    const raw = token.raw || token.text || "";
+    const breaks = countMarkdownHardBreaks(raw);
+    return breaks
+      ? { type: "paragraph", content: Array.from({ length: breaks }, () => ({ type: "hardBreak" })) }
+      : { type: "rawHtml", attrs: { raw } };
   },
   renderMarkdown(node) {
     return String(node.attrs?.raw || "");
   },
 });
+
+/** 正文目录按顶层标题和页眉锚点计数，避免姓名换栏后后续目录错位。 */
+export function isResumeOutlineNode(node: ProseMirrorNode) {
+  return (node.type.name === "heading" && node.attrs.level <= 2) ||
+    (node.type.name === "rawHtml" && String(node.attrs.raw).trim() === resumeHeaderMarker);
+}

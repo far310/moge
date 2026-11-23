@@ -223,10 +223,11 @@ export function TemplateLibrary() {
                     <div className="template-paper-scale">
                       <ResumePaper
                         markdown={t.markdown}
-                        appearance={{
+                        appearance={t.publishedAppearance ?? {
                           ...defaultAppearance,
                           theme: t.theme,
                           layout: t.publishedTheme?.style,
+                          sidebarWidth: t.sidebarWidth,
                           css: t.publishedTheme?.css || "",
                           color: t.color,
                         }}
@@ -307,10 +308,11 @@ export function TemplateLibrary() {
               ) : (
                 <ResumePaper
                   markdown={selected.markdown}
-                  appearance={{
+                  appearance={selected.publishedAppearance ?? {
                     ...defaultAppearance,
                     theme: selected.theme,
                     layout: selected.publishedTheme?.style,
+                    sidebarWidth: selected.sidebarWidth,
                     css: selected.publishedTheme?.css || "",
                     color: selected.color,
                   }}

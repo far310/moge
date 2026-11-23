@@ -1,119 +1,124 @@
 "use client";
-import Link from "next/link";
+
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { useQuery } from "@tanstack/react-query";
-import { Button, buttonVariants } from "@heroui/react";
-import {
-  AdminCheckbox,
-  AdminField,
-  AdminSelect,
-  AdminTextArea,
-} from "./controls";
-import { ArrowLeft, Eye, Save, Send, PanelRightClose } from "lucide-react";
-import { api, ApiError } from "@/lib/http/platform-client";
+import { Button } from "@heroui/react";
+import { AdminCheckbox, AdminField, AdminTextArea } from "./controls";
+import { Save, Send, SlidersHorizontal } from "lucide-react";
+import { api } from "@/lib/http/platform-client";
 import { defaultAppearance } from "@/features/resume/model/model";
-import { sampleMarkdown } from "@/features/templates/config/templates";
-import { ResumePaper } from "../resume/resume-paper";
+import type { Appearance } from "@/types/business/resume/model";
+import {
+  TemplateEditor,
+  type TemplateEditorDocument,
+} from "../editor/shared/editor";
+import { TemplateColumns } from "./template-design";
+import { TemplateDictionaryField, TemplateDictionaryLink, useTemplateDictionary } from "./template-dictionary";
+import "./styles/template-design.scss";
 import {
   AdminAlert,
-  Heading,
-  Panel,
+  AdminDialog,
   QueryState,
-  Badge,
   useUnsaved,
   useAdminAction,
   Confirmation,
 } from "./shared";
+/** 同一份草稿表单包含简历内容、版式和发布所需的配置。 */
 type Values = {
   id: string;
   name: string;
   role: string;
   category: string;
-  style: string;
   theme: string;
   color: string;
   description: string;
   markdown: string;
   premium: boolean;
   cover: string;
-  subtitle: string;
+  layout: NonNullable<typeof defaultAppearance.layout>;
   css: string;
-  position: number;
+  sidebarWidth?: number;
+  appearance: Appearance;
 };
+/** 模板详情已补齐旧草稿缺少的版式数据。 */
 type Content = {
-  id: string;
-  draft: Partial<Values>;
-  published: unknown;
+  draft: Partial<Values> & { style?: string };
   active: boolean;
-  position: number;
 };
 const defaults: Values = {
   id: "",
   name: "",
   role: "",
-  category: "开发工程",
-  style: "classic",
+  category: "",
   theme: "moge",
   color: "#4f6ee5",
   description: "",
-  markdown: "# 你的姓名\n\n## 个人简介\n",
+  markdown:
+    "# 你的姓名\n\n求职方向 · 联系方式\n\n## 工作经历\n\n在这里补充职位、职责和成果。\n\n## 技能\n\n在这里补充与岗位相关的技能。\n",
   premium: false,
   cover: "",
-  subtitle: "",
+  layout: "classic",
   css: "",
-  position: 0,
+  appearance: defaultAppearance,
 };
-export function ContentEditor({
-  kind,
-  id,
-}: {
-  kind: "templates" | "themes";
-  id: string;
-}) {
-  const router = useRouter(),
-    isNew = id === "new",
-    template = kind === "templates",
-    noun = template ? "模板" : "主题";
+
+/** 复用 V2 的默认预览工具，模板草稿只保存面向读者的纸张外观。 */
+const defaultTemplatePlugins: TemplateEditorDocument["resume"]["plugins"] = [
+  "fit",
+  "sync",
+  "font",
+  "color",
+  "photo",
+  "spacing",
+  "size",
+];
+
+/** 编辑和预览同一份模板，发布使用已保存的草稿。 */
+export function ContentEditor({ id }: { id: string }) {
+  const router = useRouter();
+  const isNew = id === "new";
   const record = useQuery({
-    queryKey: ["private-admin-content", kind, id],
-    queryFn: () => api<Content>(`admin/${kind}/${encodeURIComponent(id)}`),
+    queryKey: ["private-admin-content", "templates", id],
+    queryFn: () => api<Content>(`admin/templates/${encodeURIComponent(id)}`),
     enabled: !isNew,
     retry: false,
     staleTime: 0,
   });
-  const themes = useQuery({
-    queryKey: ["private-admin-themes"],
-    queryFn: () => api<Content[]>("admin/themes"),
-    retry: false,
-  });
-  const form = useForm<Values>({
-      defaultValues: { ...defaults, style: template ? "经典" : "classic" },
-    }),
-    values = form.watch(),
-    action = useAdminAction();
+  const form = useForm<Values>({ defaultValues: defaults });
+  const values = form.watch();
+  const action = useAdminAction();
+  // 滚动跟随等工具状态属于当前工作台会话，不写进模板表单。
+  const [plugins, setPlugins] = useState(defaultTemplatePlugins);
   const [loaded, setLoaded] = useState(false),
-    [preview, setPreview] = useState(true),
+    [settings, setSettings] = useState(false),
     [confirm, setConfirm] = useState<{ title: string; message: string } | null>(
       null,
     );
+  const dictionary = useTemplateDictionary(settings);
   useEffect(() => {
-    if (!loaded && (isNew || record.data)) {
-      form.reset(
-        isNew
-          ? { ...defaults, style: template ? "经典" : "classic" }
-          : {
-              ...defaults,
-              ...record.data!.draft,
-              position: record.data!.position,
-            },
-      );
-      setLoaded(true);
-    }
-  }, [isNew, record.data, loaded, form, template]);
+    // 首次加载时填入现有草稿，后续刷新查询时保留正在输入的内容。
+    if (loaded || (!isNew && !record.data)) return;
+    const data = record.data;
+    const { style, ...metadata } = data?.draft ?? {};
+    const draft = { ...defaults, ...metadata };
+    // 新草稿从 V2 外观还原，旧草稿用既有字段补齐。
+    const appearance = data?.draft.appearance ?? {
+      ...defaultAppearance,
+      theme: draft.theme,
+      layout: draft.layout,
+      color: draft.color,
+      css: draft.css,
+      sidebarWidth: draft.sidebarWidth,
+      fit: style === "一页纸",
+    };
+    form.reset({ ...draft, appearance });
+    setLoaded(true);
+  }, [isNew, record.data, loaded, form]);
   useUnsaved(form.formState.isDirty);
-  const selected = themes.data?.find((t) => t.id === values.theme)?.draft;
+
+  /** 按字段类型复用后台控件，并将校验结果交给控件显示。 */
   function field(
     key: keyof Values,
     label: string,
@@ -141,11 +146,8 @@ export function ContentEditor({
           label={label}
           note={note}
           error={error}
-          rows={key === "markdown" ? 22 : 8}
-          className={
-            key === "markdown" || key === "css" ? "adm-code-input" : ""
-          }
-          {...form.register(key, { required: key === "markdown" })}
+          rows={3}
+          {...form.register(key)}
           value={String(values[key] ?? "")}
         />
       );
@@ -156,228 +158,207 @@ export function ContentEditor({
         note={note}
         error={error}
         type={type}
-        step={type === "number" ? "1" : undefined}
-        min={type === "number" ? 0 : undefined}
         readOnly={key === "id" && !isNew}
         value={String(values[key] ?? "")}
         {...form.register(key, {
           required: ["id", "name", "category"].includes(key),
-          setValueAs: type === "number" ? (v: string) => Number(v) : undefined,
           ...(key === "id" ? { pattern: /^(?!new$)[a-z0-9-]{1,60}$/ } : {}),
-          ...(key === "color" ? { pattern: /^#[a-f\d]{6}$/i } : {}),
         })}
       />
     );
   }
 
-  async function save(v: Values) {
+  /** 将正文和纸张外观更新到草稿，工具状态保留在当前工作台。 */
+  const update: TemplateEditorDocument["update"] = ({
+    markdown,
+    appearance,
+    plugins,
+  }) => {
+    if (action.busy) return;
+    if (plugins !== undefined) setPlugins(plugins);
+    if (markdown !== undefined) {
+      form.clearErrors("markdown");
+      form.setValue("markdown", markdown, { shouldDirty: true });
+    }
+    if (appearance)
+      form.setValue("appearance", appearance, { shouldDirty: true });
+  };
+
+  /** 从 V2 的完整外观同步已有目录字段，兼容旧版模板数据。 */
+  async function save(values: Values) {
+    if (action.busy || !form.formState.isDirty) return;
+    if (!values.markdown.trim()) {
+      form.setError("markdown", { message: "请先填写示例正文" });
+      return;
+    }
     await action.run(async () => {
-      const position = v.position;
-      const content = template
-        ? {
-            id: v.id,
-            name: v.name,
-            role: v.role,
-            category: v.category,
-            style: v.style,
-            theme: v.theme,
-            color: v.color,
-            description: v.description,
-            markdown: v.markdown,
-            premium: v.premium,
-            cover: v.cover,
-          }
-        : {
-            id: v.id,
-            name: v.name,
-            subtitle: v.subtitle,
-            color: v.color,
-            style: v.style,
-            css: v.css,
-          };
-      await api("admin/" + kind, "POST", {
-        [template ? "template" : "theme"]: content,
-        position,
-      });
-      form.reset(v);
-      if (isNew) router.replace(`/admin/${kind}/${v.id}`);
-    }, `${noun}草稿已保存`);
+      const { appearance, ...metadata } = values;
+      const template = {
+        ...metadata,
+        appearance,
+        theme: appearance.theme,
+        color: appearance.color,
+        layout: appearance.layout ?? "classic",
+        sidebarWidth: appearance.sidebarWidth,
+        css: appearance.css,
+      };
+      await api("admin/templates", "POST", { template });
+      form.reset(template);
+      setSettings(false);
+      if (isNew)
+        router.replace(`/admin/templates/${encodeURIComponent(template.id)}`);
+    }, "模板草稿已保存");
   }
+
+  // 发布表单可能还没打开，提前注册必填项供顶部保存按钮校验。
+  form.register("name", { required: true });
+  form.register("id", { required: true, pattern: /^(?!new$)[a-z0-9-]{1,60}$/ });
+  form.register("category", { required: true });
+  const saveDraft = form.handleSubmit(save, () => setSettings(true));
+  const dirty = form.formState.isDirty;
+  const status = action.busy
+    ? "处理中…"
+    : dirty
+      ? "有未保存的更改"
+      : record.data?.active
+        ? "已发布"
+        : isNew
+          ? "新模板"
+          : "已保存草稿";
+  const error = action.error || form.formState.errors.markdown?.message;
+  const publish = form.handleSubmit(() => {
+    setSettings(false);
+    action.clearError();
+    setConfirm({
+      title: "发布模板",
+      message: `确定发布“${values.name}”的已保存草稿吗？新建简历将使用此版本。`,
+    });
+  });
+
   return (
     <>
-      <Link href={"/admin/" + kind} className="adm-back">
-        <ArrowLeft size={15} />
-        返回{noun}列表
-      </Link>
-      <Heading
-        title={(isNew ? "新增" : "编辑") + noun}
-        description="先保存草稿并预览，确认后发布。已创建的用户简历不受影响。"
-        action={
-          <Button variant="outline" onPress={() => setPreview((v) => !v)}>
-            {preview ? <PanelRightClose size={16} /> : <Eye size={16} />}{" "}
-            {preview ? "收起预览" : "显示预览"}
-          </Button>
-        }
-      />
-      {!isNew && (
+      {!loaded && (
         <QueryState
           pending={record.isPending}
           error={record.error}
           retry={record.refetch}
         />
       )}
-      <QueryState pending={false} error={themes.error} retry={themes.refetch} />
       {loaded && (
-        <form onSubmit={form.handleSubmit(save)}>
-          <div
-            className={`adm-content-editor ${preview ? "with-preview" : ""}`}
-          >
-            <div>
-              <Panel
-                title="基本信息"
-                action={
-                  <Badge
-                    value={record.data?.active ? "active" : "draft"}
-                    label={record.data?.active ? "已发布" : "未发布"}
-                  />
-                }
-              >
-                <div className="adm-form">
-                  <div className="adm-form-grid">
-                    {field("name", noun + "名称")}
-                    {field(
-                      "id",
-                      "唯一标识",
-                      "text",
-                      "仅小写英文、数字与连字符，创建后不可修改。",
-                    )}
-                    {template && field("role", "适用岗位")}
-                    {template && field("category", "分类")}
-                    {field("color", "强调色", "text", "例如 #4f6ee5")}
-                    {field("position", "排序", "number", "数字越小越靠前。")}
-                  </div>
-                  {template ? (
-                    <>
-                      {field("description", "说明", "textarea")}
-                      {field("cover", "封面地址", "url")}
-                      {field("premium", "高级模板（永久 VIP）", "checkbox")}
-                      <div className="adm-form-grid">
-                        {field("style", "风格名称")}
-                        <AdminSelect
-                          showLabel
-                          label="关联主题"
-                          value={values.theme}
-                          options={(themes.data || []).map((t) => [
-                            t.id,
-                            String(t.draft.name) +
-                              (t.active ? "" : "（未发布）"),
-                          ])}
-                          onChange={(v) =>
-                            form.setValue("theme", v, { shouldDirty: true })
-                          }
-                        />
-                      </div>
-                    </>
-                  ) : (
-                    <>
-                      {field("subtitle", "简介")}
-                      <AdminSelect
-                        showLabel
-                        label="基础版式"
-                        value={values.style}
-                        options={[
-                          ["classic", "经典"],
-                          ["minimal", "极简"],
-                          ["line", "线条"],
-                          ["serif", "衬线"],
-                          ["bold", "重点"],
-                          ["columns", "双栏"],
-                        ]}
-                        onChange={(v) =>
-                          form.setValue("style", v, { shouldDirty: true })
-                        }
-                      />
-                    </>
-                  )}
+        <>
+          <template data-moge-style="editor" />
+          {error && <AdminAlert>{error}</AdminAlert>}
+          <TemplateEditor
+            document={{
+              resume: {
+                id,
+                title: values.name || "新模板",
+                markdown: values.markdown,
+                appearance: values.appearance,
+                plugins,
+                createdAt: "",
+                updatedAt: "",
+              },
+              update,
+              save: () => void saveDraft(),
+              status,
+              busy: action.busy,
+              actions: (
+                <div className="flex shrink-0 gap-1.5 sm:gap-2">
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    aria-label="发布设置"
+                    onPress={() => setSettings(true)}
+                  >
+                    <SlidersHorizontal size={15} />
+                    <span className="hidden sm:inline">发布设置</span>
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    aria-label="保存草稿"
+                    isDisabled={!dirty}
+                    isPending={action.busy}
+                    onPress={() => void saveDraft()}
+                  >
+                    <Save size={15} />
+                    <span className="hidden sm:inline">保存草稿</span>
+                  </Button>
+                  <Button
+                    size="sm"
+                    aria-label="发布模板"
+                    isDisabled={isNew || dirty || action.busy}
+                    onPress={() => void publish()}
+                  >
+                    <Send size={15} />
+                    <span>发布</span>
+                  </Button>
                 </div>
-              </Panel>
-              <Panel
-                title={template ? "简历内容" : "主题样式"}
-                description={
-                  template
-                    ? "Markdown 用于新简历的初始内容。"
-                    : "CSS 仅作用于简历预览区域，沿用既有安全限制。"
-                }
-              >
-                <div className="adm-form">
-                  {template
-                    ? field("markdown", "Markdown 内容", "textarea")
-                    : field("css", "自定义 CSS", "textarea")}
-                </div>
-              </Panel>
-            </div>
-            {preview && (
-              <aside className="adm-preview">
-                <header>
-                  <Eye size={16} />
-                  <b>当前内容预览</b>
-                  <span>
-                    {form.formState.isDirty ? "含未保存更改" : "已保存内容"}
-                  </span>
-                </header>
-                <div className="adm-preview-paper">
-                  <ResumePaper
-                    markdown={template ? values.markdown : sampleMarkdown}
-                    appearance={{
-                      ...defaultAppearance,
-                      theme: template ? values.theme : "moge",
-                      layout: (template
-                        ? selected?.style
-                        : values.style) as typeof defaultAppearance.layout,
-                      css: template ? selected?.css || "" : values.css,
-                      color: values.color,
-                    }}
-                  />
-                </div>
-              </aside>
-            )}
-          </div>
+              ),
+              previewTools: ({ sections, appearance, onSidebarWidthChange, onPlace }) => (
+                <TemplateColumns
+                  sections={sections}
+                  width={appearance.sidebarWidth}
+                  disabled={action.busy}
+                  onWidthChange={onSidebarWidthChange}
+                  onPlace={onPlace}
+                />
+              ),
+            }}
+          />
+        </>
+      )}
+      <AdminDialog
+        open={settings}
+        onClose={() => setSettings(false)}
+        title="发布设置"
+        wide
+        dismissible={!action.busy}
+      >
+        <form className="adm-form" inert={action.busy} onSubmit={saveDraft}>
           {action.error && <AdminAlert>{action.error}</AdminAlert>}
-          <div className="adm-save-bar">
-            <div>
-              <strong>
-                {form.formState.isDirty
-                  ? "存在未保存的更改"
-                  : "草稿与预览保持一致"}
-              </strong>
-              <span>发布前请先保存，避免发布旧内容。</span>
-            </div>
-            <div>
-              <Button
-                variant="outline"
-                type="submit"
-                isPending={action.busy}
-                isDisabled={!form.formState.isDirty}
-              >
-                <Save size={16} />
-                保存草稿
-              </Button>
-              <Button
-                isDisabled={isNew || form.formState.isDirty || action.busy}
-                onPress={() =>
-                  setConfirm({
-                    title: "发布" + noun,
-                    message: `确定发布“${values.name}”的已保存草稿吗？新建简历将使用此版本。`,
-                  })
-                }
-              >
-                <Send size={16} />
-                发布已保存草稿
-              </Button>
-            </div>
+          <div className="adm-form-grid">
+            {field("name", "模板名称")}
+            {field(
+              "id",
+              "唯一标识",
+              "text",
+              "仅小写英文、数字与连字符，创建后不可修改。",
+            )}
+            {/* 用共享字典约束岗位和分类，并保留历史模板已选的值。 */}
+            {(["role", "category"] as const).map((kind) => (
+              <TemplateDictionaryField
+                key={kind}
+                kind={kind}
+                value={values[kind]}
+                onChange={(value) => form.setValue(kind, value, { shouldDirty: true, shouldValidate: true })}
+                options={dictionary.data ?? []}
+                isLoading={dictionary.isPending}
+                error={form.formState.errors[kind] ? "请选择一个分类" : undefined}
+              />
+            ))}
+          </div>
+          {dictionary.error && (
+            <AdminAlert>
+              岗位和分类加载失败。
+              <Button size="sm" variant="ghost" onPress={() => void dictionary.refetch()}>重试</Button>
+            </AdminAlert>
+          )}
+          <TemplateDictionaryLink />
+          {field("description", "说明", "textarea")}
+          {field("cover", "封面地址", "url")}
+          {field("premium", "高级模板（永久 VIP）", "checkbox")}
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" onPress={() => setSettings(false)}>
+              关闭
+            </Button>
+            <Button type="submit" isDisabled={!dirty} isPending={action.busy}>
+              保存草稿
+            </Button>
           </div>
         </form>
-      )}
+      </AdminDialog>
       <Confirmation
         value={confirm}
         busy={action.busy}
@@ -386,8 +367,11 @@ export function ContentEditor({
         onConfirm={() =>
           void action
             .run(
-              () => api(`admin/${kind}/${id}`, "POST", { active: true }),
-              noun + "已发布",
+              () =>
+                api(`admin/templates/${encodeURIComponent(id)}`, "POST", {
+                  active: true,
+                }),
+              "模板已发布",
             )
             .then((ok) => {
               if (ok) setConfirm(null);

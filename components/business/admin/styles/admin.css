@@ -1,0 +1,1304 @@
+/* 后台专用配色。通过 HeroUI 语义变量适配全站主题，图表系列复用同一组颜色。 */
+.adm-theme {
+  --adm-shell: color-mix(in oklab, var(--surface) 94%, var(--foreground));
+  --adm-canvas: var(--surface);
+  --adm-tint: color-mix(in oklab, var(--surface) 96%, var(--foreground));
+  --adm-line: color-mix(in oklab, var(--surface) 92%, var(--foreground));
+  --adm-blue: #278be2;
+  --adm-blue-soft: color-mix(in oklab, var(--adm-blue) 19%, var(--surface));
+  --adm-violet: #7450e8;
+  --adm-violet-mid: color-mix(in oklab, var(--adm-violet) 55%, var(--surface));
+  --adm-violet-soft: color-mix(in oklab, var(--adm-violet) 20%, var(--surface));
+  --adm-orange: #e18a36;
+  --adm-orange-soft: color-mix(in oklab, var(--adm-orange) 36%, var(--surface));
+  color: var(--foreground);
+}
+
+/* 导航和顶栏共享浅灰底，正文外框收纳各级页面。 */
+.adm-layout {
+  --adm-sidebar-width: 228px;
+  --adm-top-height: 56px;
+  background: var(--adm-shell);
+}
+.adm-main-frame {
+  min-height: calc(100dvh - var(--adm-top-height) - 12px);
+  margin: 0 8px 12px;
+  border: 1px solid var(--adm-line);
+  border-radius: 20px;
+  background: var(--adm-canvas);
+}
+/* 窄屏优先保留首页入口与顶栏操作，较长的当前页名称可以截断。 */
+.adm-breadcrumbs.breadcrumbs {
+  min-width: 0;
+  min-height: 34px;
+  padding-inline: 10px;
+  border: 1px solid var(--adm-line);
+  border-radius: 999px;
+  background: var(--adm-canvas);
+  white-space: nowrap;
+}
+.adm-breadcrumbs .breadcrumbs__link {
+  min-width: 0;
+  font-size: 12px;
+}
+.adm-breadcrumbs .breadcrumbs__item:last-child {
+  min-width: 0;
+  flex-shrink: 1;
+}
+.adm-breadcrumbs .breadcrumbs__link[data-current="true"] {
+  color: var(--foreground);
+}
+.adm-brand-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  aspect-ratio: 1;
+  border-radius: 13px;
+  background: #14151a;
+}
+.adm-brand-mark img {
+  display: block;
+  object-fit: contain;
+}
+.adm-nav-link.button {
+  border: 1px solid transparent;
+  color: var(--foreground);
+}
+.adm-nav-link svg {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+.adm-nav-link[aria-current="page"] {
+  border-color: var(--adm-line);
+  background: var(--adm-canvas);
+  font-weight: 650;
+}
+.adm-nav-link[aria-current="page"] svg {
+  color: var(--foreground);
+}
+/* 纹理画布在链接下方绘制，入口布局与交互由 HeroUI 负责。 */
+.adm-workspace-card.card {
+  position: relative;
+  overflow: hidden;
+  padding: 5px;
+  border-radius: 16px;
+  background: #1b1e2a;
+  color: #f8f8fb;
+}
+.adm-workspace-art {
+  position: absolute;
+  inset: auto 0 0 auto;
+  width: 164px;
+  height: 92px;
+  pointer-events: none;
+}
+.adm-back-workspace.button {
+  justify-content: start;
+  padding-inline: 10px;
+  border-radius: 12px;
+  color: inherit;
+}
+.adm-back-workspace.button[data-hovered="true"] {
+  background: rgb(255 255 255 / 12%);
+}
+@media (min-width: 921px) {
+  .adm-layout {
+    --adm-top-height: 64px;
+  }
+  .adm-main-frame {
+    margin-inline: 0 12px;
+  }
+}
+
+/* 折叠样式只作用于桌面侧栏，移动抽屉继续显示完整导航。 */
+.adm-sidebar-toggle.button {
+  flex: none;
+  margin-left: auto;
+}
+.adm-layout[data-sidebar-collapsed="true"] {
+  --adm-sidebar-width: 64px;
+}
+[data-sidebar-collapsed="true"] .adm-sidebar {
+  padding-inline: 9px;
+}
+[data-sidebar-collapsed="true"] .adm-sidebar .adm-logo {
+  flex-direction: column;
+  gap: 4px;
+  padding-inline: 0;
+}
+[data-sidebar-collapsed="true"] .adm-sidebar .adm-sidebar-toggle {
+  margin-left: 0;
+}
+[data-sidebar-collapsed="true"]
+  .adm-sidebar
+  :is(
+    .adm-logo > div,
+    .adm-nav-group > span,
+    .adm-nav-link > span,
+    .adm-sidebar-status,
+    .adm-workspace-art,
+    .adm-back-workspace > span,
+    .adm-back-workspace > svg:last-child
+  ) {
+  display: none;
+}
+[data-sidebar-collapsed="true"]
+  .adm-sidebar
+  :is(.adm-nav-link, .adm-back-workspace) {
+  justify-content: center;
+  padding-inline: 0;
+}
+.adm-quick-trigger.button {
+  width: clamp(180px, 21vw, 280px);
+  height: 36px;
+  border-radius: 999px;
+  justify-content: start;
+  border: 1px solid var(--adm-line);
+  background: var(--surface);
+}
+.adm-quick-trigger kbd {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+  background: var(--adm-tint);
+  padding: 1px 5px;
+  border-radius: 4px;
+  color: var(--muted);
+}
+.adm-nav-container.drawer__content {
+  max-width: min(290px, 88vw);
+}
+
+.adm-heading-actions,
+.adm-confirm > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.adm-state,
+.adm-loading {
+  min-height: 180px;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 10px;
+  text-align: center;
+  padding: 16px;
+}
+.adm-field,
+.adm-confirm,
+.adm-theme .form-stack {
+  display: grid;
+  gap: 8px;
+}
+.adm-confirm > div {
+  justify-content: end;
+}
+/* 浅灰标题带和独立圆角内页形成两层面板；主色仅标记读数和操作状态。 */
+.adm-overview {
+  display: grid;
+  min-width: 0;
+  gap: 16px;
+}
+.adm-overview-heading {
+  padding-bottom: 4px;
+}
+.adm-overview-heading .button {
+  min-height: 34px;
+  border-radius: 999px;
+}
+.adm-publish-action.button {
+  background: var(--foreground);
+  color: var(--adm-canvas);
+}
+.adm-metrics-grid,
+.adm-insights-grid {
+  display: grid;
+  gap: 12px;
+}
+.adm-metrics-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.adm-insights-grid {
+  grid-template-columns: minmax(0, 1fr) minmax(208px, 25%);
+}
+.adm-metric.card,
+.adm-overview-card.card {
+  min-width: 0;
+  gap: 0;
+  padding: 5px;
+  border-radius: 22px;
+  background: var(--adm-tint);
+  box-shadow: none;
+}
+.adm-metric-header.card__header,
+.adm-overview-header.card__header {
+  display: flex;
+  flex-flow: row wrap;
+  align-items: center;
+  gap: 8px;
+  min-height: 37px;
+  padding: 2px 10px 6px;
+}
+.adm-metric-header .card__title,
+.adm-overview-header .card__title {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.015em;
+}
+.adm-overview :is(.adm-metric, .adm-overview-card) > .card__content {
+  flex: 1;
+  border: 1px solid var(--adm-line);
+  border-radius: 17px;
+  background: var(--adm-canvas);
+  box-shadow: 0 1px 2px color-mix(in oklab, var(--foreground) 4%, transparent);
+}
+.adm-metric-icon,
+.adm-queue-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+  color: var(--muted);
+  background: var(--adm-tint);
+}
+.adm-metric-icon[data-tone="blue"] {
+  color: var(--adm-blue);
+  background: var(--adm-blue-soft);
+}
+.adm-metric-icon[data-tone="violet"] {
+  color: var(--adm-violet);
+  background: var(--adm-violet-soft);
+}
+.adm-metric-icon[data-tone="amber"] {
+  color: var(--adm-orange);
+  background: color-mix(in oklab, var(--adm-orange) 14%, var(--surface));
+}
+/* 按钮变体提供焦点状态；链接只覆盖度量卡需要的紧凑尺寸。 */
+.adm-metric-link.button {
+  width: 28px;
+  height: 28px;
+  margin-left: auto;
+  border-radius: 50%;
+  color: var(--muted);
+}
+.adm-metric-content.card__content {
+  position: relative;
+  min-height: 164px;
+  padding: 15px 16px;
+  gap: 0;
+}
+.adm-number,
+.adm-legend b {
+  font-variant-numeric: tabular-nums;
+}
+.adm-number {
+  font-size: 31px;
+  font-weight: 650;
+  letter-spacing: -0.035em;
+  line-height: 1.16;
+  overflow-wrap: anywhere;
+}
+.adm-caption {
+  color: var(--muted);
+  font-size: 12px;
+}
+.adm-legend {
+  display: grid;
+  gap: 3px;
+  margin-top: 10px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.adm-legend li {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.adm-legend b {
+  margin-left: auto;
+  color: var(--foreground);
+  white-space: nowrap;
+}
+.adm-legend i {
+  display: inline-block;
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+.adm-donut {
+  position: absolute;
+  right: 15px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  width: 78px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+}
+.adm-donut > span {
+  display: grid;
+  place-content: center;
+  text-align: center;
+  width: 65px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--surface);
+}
+.adm-donut strong {
+  font-size: 19px;
+  font-weight: 650;
+  line-height: 1.15;
+}
+.adm-donut small {
+  color: var(--muted);
+  font-size: 10px;
+}
+.adm-order-strip {
+  display: flex;
+  gap: 2px;
+  height: 10px;
+  margin-top: 20px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--adm-tint);
+}
+.adm-order-strip i {
+  flex-basis: 0;
+}
+.adm-order-legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 5px 9px;
+}
+.adm-traffic-legend {
+  margin-top: 8px;
+}
+.adm-traffic-meter.progress-bar {
+  margin-top: 20px;
+  --progress-bar-fill: var(--adm-orange);
+}
+.adm-traffic-meter .progress-bar__track {
+  height: 10px;
+}
+.adm-traffic-meter .progress-bar__fill {
+  background-color: var(--adm-orange);
+}
+.adm-overview-header.card__header {
+  justify-content: space-between;
+  padding: 6px 10px 8px;
+}
+.adm-overview-header .card__title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.adm-overview-header .card__description {
+  font-size: 11px;
+}
+.adm-queue-content.card__content {
+  padding: 12px 14px 16px;
+  gap: 0;
+}
+.adm-queue-row.button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: flex-start;
+  width: 100%;
+  min-height: 44px;
+  padding: 4px 5px;
+  font-size: 13px;
+}
+.adm-queue-row:hover {
+  color: var(--accent);
+}
+.adm-queue-row .chip {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.adm-queue-row > svg {
+  color: var(--muted);
+}
+.adm-template-progress {
+  display: grid;
+  gap: 8px;
+  margin-top: 7px;
+  padding: 12px 3px 0;
+  border-top: 1px solid var(--adm-line);
+  font-size: 12px;
+}
+.adm-text-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  width: fit-content;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+}
+.adm-text-link:hover {
+  text-decoration: underline;
+}
+/* 标签和共享日期筛选优先同排，窄屏可以换行，图表面板始终独占一行。 */
+.adm-trend-tabs.tabs[data-orientation="horizontal"] {
+  min-width: 0;
+  flex-flow: row wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 13px 8px;
+}
+.adm-trend-tabs .tabs__tab {
+  height: 28px;
+  padding-inline: 12px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.adm-trend-panel.tabs__panel {
+  display: grid;
+  flex-basis: 100%;
+  min-width: 0;
+  gap: 13px;
+  margin: 0;
+  padding: 0;
+}
+/* 按真实数值绘制柱高；零值保留可点击的日期区域和清晰的基线。 */
+.adm-date-range.date-range-picker {
+  width: min(100%, 278px);
+}
+.adm-date-range-group.date-input-group {
+  width: 100%;
+  min-height: 36px;
+  border-radius: 999px;
+  background: var(--surface);
+}
+.adm-date-range-group .date-input-group__input {
+  padding-inline: 7px;
+  font-size: 12px;
+}
+.adm-date-range-group .date-range-picker__range-separator {
+  padding-inline: 3px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.adm-date-range-group .date-input-group__suffix {
+  padding-inline: 7px;
+}
+.adm-date-range-group .date-range-picker__trigger {
+  min-height: 28px;
+  padding: 5px;
+  border-radius: 5px;
+}
+.adm-date-range-popover.date-range-picker__popover {
+  z-index: 30;
+}
+.adm-trend-content.card__content {
+  padding: 13px 15px;
+  gap: 13px;
+}
+.adm-trend-reading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.adm-trend-reading .adm-number {
+  color: var(--foreground);
+  font-size: 28px;
+}
+.adm-trend-point {
+  margin-left: auto;
+  padding: 3px 9px;
+  border-radius: 7px;
+  background: var(--foreground);
+  color: var(--adm-canvas);
+  font-variant-numeric: tabular-nums;
+}
+.adm-chart {
+  --adm-plot-height: 126px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 10px;
+}
+.adm-chart-axis,
+.adm-chart-grid {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.adm-chart-axis {
+  height: calc(var(--adm-plot-height) + 10px);
+  text-align: right;
+  font: 11px/1 var(--font-mono, monospace);
+  color: var(--muted);
+}
+.adm-chart-body {
+  position: relative;
+  padding-top: 5px;
+}
+.adm-chart-grid {
+  position: absolute;
+  inset: 5px 0 auto;
+  height: var(--adm-plot-height);
+  pointer-events: none;
+}
+.adm-chart-grid i {
+  border-top: 1px solid var(--adm-line);
+}
+.adm-chart-bars {
+  position: relative;
+  display: flex;
+  align-items: end;
+  gap: 2px;
+  height: var(--adm-plot-height);
+}
+.adm-chart-hit.button {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  border-radius: 6px;
+  background: transparent;
+  align-items: end;
+  justify-content: center;
+}
+.adm-chart-hit span {
+  width: 72%;
+  max-width: 28px;
+  min-height: 2px;
+  border-radius: 6px 6px 2px 2px;
+  background: var(--adm-line);
+}
+.adm-chart-hit[aria-pressed="true"] span {
+  background: var(--adm-blue);
+}
+/* 仅精确指针显示悬停提示，按压反馈短促且不移动图表。 */
+@media (hover: hover) and (pointer: fine) {
+  .adm-chart-hit.button[data-hovered="true"]:not([aria-pressed="true"]) span {
+    background: var(--adm-blue-soft);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .adm-overview-heading .button,
+  .adm-quick-trigger.button {
+    transition: transform 140ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  :is(.adm-overview-heading .button, .adm-quick-trigger.button):active {
+    transform: scale(0.97);
+  }
+}
+.adm-chart-hit:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.adm-chart-days {
+  position: relative;
+  height: 15px;
+  margin-top: 5px;
+  color: var(--muted);
+  font: 10px/1.5 var(--font-mono, monospace);
+}
+.adm-chart-days span {
+  position: absolute;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+/* 窄屏只保留顶栏的快捷操作图标；图表和日期控件按内容换行。 */
+@media (max-width: 1120px) {
+  .adm-top-wallet > :nth-child(2) {
+    display: none;
+  }
+  .adm-layout {
+    --adm-sidebar-width: 200px;
+  }
+}
+@media (max-width: 700px) {
+  .adm-metrics-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .adm-metrics-grid > :last-child {
+    grid-column: 1 / -1;
+  }
+  .adm-insights-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .adm-metric-content.card__content {
+    min-height: 0;
+  }
+  .adm-quick-trigger.button {
+    width: 36px;
+    padding: 0;
+    justify-content: center;
+  }
+  .adm-quick-trigger span,
+  .adm-quick-trigger kbd {
+    display: none;
+  }
+}
+@media (max-width: 490px) {
+  .adm-overview,
+  .adm-metrics-grid,
+  .adm-insights-grid {
+    gap: 12px;
+  }
+  .adm-metrics-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .adm-metric-content.card__content {
+    padding-block: 10px;
+  }
+  .adm-metric-header.card__header {
+    padding-block: 7px;
+  }
+}
+
+/* 配置与内容编辑沿用概览的栏宽和面板，窄屏按内容宽度自动回落到单列。 */
+.adm-settings,
+.adm-form,
+.adm-content-editor,
+.adm-content-editor > div:first-child {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  align-content: start;
+}
+.adm-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+  align-items: start;
+  gap: 12px;
+}
+.adm-settings .adm-ai-tabs {
+  min-width: 0;
+}
+.adm-save-bar,
+.adm-draft-strip,
+.adm-preview header,
+.adm-release-summary {
+  display: flex;
+  flex-flow: row wrap;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid var(--adm-line);
+  border-radius: 8px;
+  padding: 10px 12px;
+  background: var(--adm-tint);
+}
+.adm-save-bar {
+  justify-content: space-between;
+  margin-top: 12px;
+}
+/* 有未保存输入时让操作留在视口内；吸顶导航和对话框仍在更高层。 */
+.adm-save-bar[data-sticky="true"] {
+  position: sticky;
+  bottom: 0;
+  z-index: 4;
+  background: var(--surface);
+  box-shadow: 0 -4px 12px color-mix(in oklab, var(--foreground) 8%, transparent);
+}
+.adm-save-bar > div,
+.adm-release-summary > div {
+  display: grid;
+  gap: 4px;
+}
+.adm-save-bar > div:has(button),
+.adm-draft-strip > span,
+.adm-inline-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.adm-save-bar span,
+.adm-preview header span,
+.adm-draft-strip code,
+.adm-release-summary small,
+.adm-help {
+  font-size: 12px;
+  color: var(--muted);
+}
+.adm-draft-strip .button,
+.adm-preview header span {
+  margin-left: auto;
+}
+.adm-content-editor.with-preview {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.9fr);
+  align-items: start;
+}
+.adm-preview {
+  position: sticky;
+  top: 76px;
+  align-self: start;
+  min-width: 0;
+  border: 1px solid var(--adm-line);
+  border-radius: 8px;
+}
+.adm-preview header {
+  border: 0;
+  border-bottom: 1px solid var(--adm-line);
+  border-radius: 7px 7px 0 0;
+}
+.adm-preview-paper {
+  padding: 8px;
+  overflow: auto;
+  max-height: calc(100dvh - 132px);
+  background: var(--adm-tint);
+}
+.adm-preview-paper .resume-paper {
+  margin: 0 auto;
+  zoom: 0.52;
+}
+.adm-dialog .community-author-preview {
+  overflow: auto;
+  max-height: 50vh;
+  background: var(--adm-tint);
+}
+.adm-dialog .community-author-preview .resume-paper {
+  margin-inline: auto;
+  zoom: 0.52;
+}
+.adm-dialog pre {
+  overflow: auto;
+  max-height: 40vh;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.adm-wallet,
+.adm-row-actions,
+.adm-dialog .dialog-actions,
+.adm-release-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.adm-row-actions {
+  flex-wrap: wrap;
+}
+
+.adm-wallet {
+  flex-wrap: nowrap;
+  font-size: 12px;
+}
+.adm-mono,
+.adm-dialog code {
+  overflow-wrap: anywhere;
+}
+.adm-callout,
+.adm-dialog pre {
+  padding: 10px 12px;
+  border: 1px solid var(--adm-line);
+  border-radius: 6px;
+  background: var(--adm-tint);
+}
+.adm-detail,
+.adm-dialog .compare-grid {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+}
+.adm-dialog .compare-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+}
+.adm-detail dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 144px), 1fr));
+  gap: 10px 16px;
+}
+/* 每个字段独立换行；完整审计对象跨列，避免被窄单元格挤成一长条。 */
+.adm-detail dl > div {
+  min-width: 0;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--adm-line);
+}
+.adm-detail dl > div:has(dd code[data-structured]) {
+  grid-column: 1 / -1;
+}
+.adm-detail dt,
+.adm-dialog .modal__header p {
+  font-size: 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.adm-detail dd {
+  margin-top: 2px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.adm-dialog .compare-grid > div {
+  min-width: 0;
+}
+.adm-dialog .dialog-actions {
+  justify-content: end;
+}
+.adm-release-summary {
+  justify-content: space-between;
+  gap: 14px 22px;
+  padding: 14px 16px;
+}
+.adm-release-summary > div {
+  flex: 1 1 220px;
+}
+.adm-release-summary > svg {
+  flex: none;
+  color: var(--muted);
+}
+.adm-release-summary > div > span {
+  font-size: 12px;
+  color: var(--muted);
+}
+.adm-release-actions {
+  padding-block: 12px 4px;
+}
+.adm-release-actions > div {
+  flex: 1 1 240px;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.adm-release-actions svg {
+  flex-shrink: 0;
+}
+.adm-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--accent);
+  font-size: 13px;
+}
+@media (max-width: 1000px) {
+  .adm-content-editor.with-preview {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .adm-preview {
+    position: static;
+  }
+}
+@media (max-width: 490px) {
+  .adm-preview-paper .resume-paper,
+  .adm-dialog .community-author-preview .resume-paper {
+    zoom: 0.38;
+  }
+}
+
+/* 积分与权限弹窗保持宽松但聚焦的工作区布局，窄屏下仍在视口内完整操作。 */
+.adm-theme .modal__container:has(> .adm-user-credits-dialog) {
+  width: 100%;
+  padding: 16px;
+}
+.adm-user-credits-dialog.modal__dialog {
+  width: min(960px, 100%);
+  max-width: 960px;
+  max-height: min(840px, calc(100dvh - 32px));
+  gap: 0;
+  padding: 24px;
+  border: 1px solid var(--adm-line);
+  border-radius: 22px;
+  background: var(--adm-canvas);
+  box-shadow: 0 24px 72px
+    color-mix(in oklab, var(--foreground) 18%, transparent);
+}
+.adm-user-credits-dialog .modal__header {
+  padding: 0 40px 18px 0;
+  border-bottom: 1px solid var(--adm-line);
+}
+.adm-user-credits-dialog .modal__heading {
+  color: var(--foreground);
+  font-size: 20px;
+  font-weight: 650;
+  letter-spacing: -0.025em;
+}
+.adm-user-credits-dialog .modal__header p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.adm-user-credits-dialog .modal__close-trigger {
+  inset-block-start: 16px;
+  inset-inline-end: 16px;
+  width: 32px;
+  height: 32px;
+}
+.adm-user-credits-dialog .modal__body {
+  min-width: 0;
+  margin: 18px 0 0;
+  padding: 0;
+}
+.adm-user-credits {
+  display: grid;
+  min-width: 0;
+  gap: 18px;
+}
+.adm-user-credits__summary.card {
+  isolation: isolate;
+  overflow: hidden;
+  padding: 0;
+  border: 1px solid var(--adm-line);
+  border-radius: 16px;
+  background: linear-gradient(
+    110deg,
+    color-mix(in oklab, var(--adm-blue) 8%, var(--adm-canvas)),
+    var(--adm-canvas) 46%,
+    color-mix(in oklab, var(--adm-violet) 5%, var(--adm-canvas))
+  );
+  box-shadow: none;
+}
+/* 流线只占读数与状态之间的留白，左右渐隐以保护内容对比度。 */
+.adm-user-credits__art {
+  position: absolute;
+  z-index: -1;
+  inset-block-start: 50%;
+  inset-inline-end: 9%;
+  width: min(78%, 560px);
+  height: 135%;
+  transform: translateY(-50%);
+  color: var(--adm-blue);
+  opacity: 0.27;
+  mask-image: linear-gradient(
+    90deg,
+    transparent,
+    #000 40%,
+    #000 75%,
+    transparent
+  );
+  pointer-events: none;
+}
+.adm-user-credits__summary-content.card__content {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 18px;
+}
+.adm-user-credits__summary-icon,
+.adm-user-credits__permission-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  color: var(--adm-blue);
+  background: var(--adm-blue-soft);
+}
+.adm-user-credits__summary-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 13px;
+}
+.adm-user-credits__summary-copy {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+}
+.adm-user-credits__eyebrow,
+.adm-user-credits__balance span {
+  color: var(--muted);
+  font-size: 12px;
+}
+.adm-user-credits__balance {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  line-height: 1.1;
+}
+.adm-user-credits__balance strong {
+  color: var(--foreground);
+  font-size: 26px;
+  font-weight: 680;
+  letter-spacing: -0.04em;
+}
+.adm-user-credits__status {
+  justify-self: end;
+}
+.adm-user-credits__status > .chip {
+  gap: 4px;
+  padding: 3px 8px;
+}
+.adm-user-credits__tabs {
+  min-width: 0;
+  gap: 0;
+}
+.adm-user-credits__tabs > .tabs__list-container {
+  border-radius: 12px;
+  background: var(--adm-tint);
+}
+.adm-user-credits__tabs .tabs__list {
+  display: grid;
+  width: 100%;
+  min-width: 0;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 3px;
+}
+.adm-user-credits__tabs .tabs__tab {
+  min-width: 0;
+  min-height: 40px;
+  gap: 7px;
+  padding-inline: 10px;
+  border-radius: 9px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.adm-user-credits__tabs .tabs__tab[data-selected="true"] {
+  color: var(--accent);
+}
+.adm-user-credits__tabs .tabs__tab > svg {
+  flex: none;
+  color: currentColor;
+}
+.adm-user-credits__tabs .tabs__indicator {
+  border-radius: 9px;
+  background: var(--adm-canvas);
+  box-shadow: 0 1px 3px color-mix(in oklab, var(--foreground) 10%, transparent);
+}
+.adm-user-credits__tabs .tabs__panel {
+  min-width: 0;
+  margin-top: 18px;
+  padding: 0;
+}
+.adm-user-credits__form {
+  display: grid;
+  max-width: 680px;
+  gap: 18px;
+  margin-inline: auto;
+}
+.adm-user-credits__number-field {
+  max-width: 440px;
+}
+.adm-user-credits__balance-preview {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  min-width: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--adm-line);
+  border-radius: 13px;
+  background: var(--adm-tint);
+}
+.adm-user-credits__balance-preview > div {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+.adm-user-credits__balance-preview > div > span {
+  color: var(--muted);
+  font-size: 11px;
+}
+.adm-user-credits__balance-preview > div > strong {
+  font-size: 15px;
+  font-weight: 650;
+}
+.adm-user-credits__balance-preview > svg {
+  flex: none;
+  color: var(--muted);
+}
+.adm-user-credits__balance-preview > .chip {
+  margin-inline-start: auto;
+}
+.adm-user-credits__permission-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.adm-user-credits__permission-card.card {
+  min-width: 0;
+  gap: 14px;
+  padding: 16px;
+  border: 1px solid var(--adm-line);
+  border-radius: 14px;
+  background: var(--adm-tint);
+  box-shadow: none;
+}
+.adm-user-credits__permission-card.card[data-changed="true"] {
+  border-color: color-mix(in oklab, var(--accent) 42%, var(--adm-line));
+  background: color-mix(in oklab, var(--accent) 5%, var(--adm-canvas));
+}
+.adm-user-credits__permission-card .card__header {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 11px;
+}
+.adm-user-credits__permission-card .card__header > div:last-child {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+.adm-user-credits__permission-card .card__description {
+  font-size: 12px;
+}
+.adm-user-credits__permission-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+}
+.adm-user-credits__permission-card .card__content {
+  gap: 0;
+}
+.adm-user-credits__permission-card .adm-select {
+  width: 100%;
+}
+.adm-user-credits__note {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin: -4px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.adm-user-credits__note svg {
+  flex: none;
+  margin-top: 1px;
+}
+.adm-user-credits__form-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 14px;
+  border-top: 1px solid var(--adm-line);
+}
+.adm-user-credits__unsaved {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.adm-user-credits__submit.button {
+  margin-inline-start: auto;
+}
+.adm-user-credits__pending {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+/* 保留 HeroUI 焦点提示和指示器，只缩短反馈时间。键盘切换直接定位。 */
+@media (prefers-reduced-motion: no-preference) {
+  .adm-theme
+    .modal__container[data-entering="true"]:has(> .adm-user-credits-dialog) {
+    animation: adm-credit-dialog-in 210ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
+  .adm-user-credits__tabs .tabs__indicator {
+    transition-duration: 165ms;
+  }
+  .adm-user-credits__tabs
+    .tabs__list:has([data-focus-visible="true"])
+    .tabs__indicator {
+    transition: none;
+  }
+  .adm-user-credits__submit.button {
+    transition:
+      transform 130ms var(--ease-out-quart),
+      background-color 100ms var(--ease-out),
+      box-shadow 100ms var(--ease-out);
+  }
+  .adm-user-credits__permission-card.card {
+    transition:
+      border-color 140ms ease,
+      background-color 140ms ease;
+  }
+}
+@keyframes adm-credit-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(5px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* 弹窗窄屏改为紧凑单列，避免权限卡和底部操作被横向挤压。 */
+@media (max-width: 640px) {
+  .adm-user-credits-dialog.modal__dialog {
+    padding: 18px 16px;
+    border-radius: 18px;
+  }
+  .adm-user-credits-dialog .modal__header {
+    gap: 5px;
+    padding-bottom: 12px;
+  }
+  .adm-user-credits-dialog .modal__heading {
+    font-size: 18px;
+  }
+  .adm-user-credits-dialog .modal__header p {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .adm-user-credits-dialog .modal__body {
+    margin-top: 12px;
+  }
+  .adm-user-credits {
+    gap: 12px;
+  }
+  .adm-user-credits__summary-content.card__content {
+    gap: 8px;
+    padding: 10px;
+  }
+  .adm-user-credits__summary-icon {
+    width: 38px;
+    height: 38px;
+  }
+  .adm-user-credits__balance strong {
+    font-size: 23px;
+  }
+  .adm-user-credits__art {
+    inset-inline-end: 0;
+    width: 68%;
+    opacity: 0.2;
+  }
+  .adm-user-credits__tabs .tabs__tab {
+    gap: 5px;
+    padding-inline: 5px;
+    font-size: 12px;
+  }
+  .adm-user-credits__tabs .tabs__tab > svg {
+    width: 14px;
+    height: 14px;
+  }
+  .adm-user-credits__permission-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .adm-user-credits__permission-card.card {
+    gap: 8px;
+    padding: 12px;
+  }
+  .adm-user-credits__form {
+    gap: 14px;
+  }
+  .adm-user-credits__balance-preview {
+    flex-wrap: wrap;
+    gap: 12px;
+    padding: 12px;
+  }
+  .adm-user-credits__balance-preview > .chip {
+    margin-inline-start: 0;
+  }
+  .adm-user-credits__form-footer {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .adm-user-credits__form-footer > .button {
+    width: 100%;
+  }
+}

@@ -284,8 +284,8 @@
   --tt-color-highlight-pink-contrast: rgba(220, 76, 145, 0.22);
 }
 
-/* 用工作台原有的交互色派生模板色阶，供输入框、查找和上传等控件使用。 */
-:is(.simple-editor-wrapper, .simple-editor-toolbar-row) {
+/* 两代编辑器的块手柄沿用工作台交互色，V2 也用于查找和上传等控件。 */
+:is(.rich-editor-surface, .simple-editor-wrapper, .simple-editor-toolbar-row) {
   --tt-brand-color-500: var(--studio-control-selected-color);
   --tt-brand-color-50: color-mix(in oklab, var(--tt-brand-color-500) 8%, white);
   --tt-brand-color-100: color-mix(in oklab, var(--tt-brand-color-500) 15%, white);

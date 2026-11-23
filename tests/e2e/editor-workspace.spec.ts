@@ -1,5 +1,5 @@
 import { expect, sourceSnapshot } from "./helpers/markdown-source";
-import { test } from "@playwright/test";
+import { test, type Locator } from "@playwright/test";
 import { createResume } from "@/features/resume/model/model";
 
 async function expectModeAtToolbarEnd(
@@ -52,6 +52,69 @@ async function openEditor(
   await page.goto(`/${route}/${resume.id}`);
   await expect(page.getByTestId("markdown-source")).toBeVisible({
     timeout: 20000,
+  });
+}
+
+/** 普通简历入口使用真实指针验证页眉换栏、正文跨栏和存储后的版式。 */
+for (const route of ["editor", "editor-v2"] as const) {
+  test(`${route} 页眉姓名和职位可拖放到左右栏，正文可以跨栏`, async ({ page }) => {
+    const resume = createResume(
+      "拖放验收",
+      "# 林墨\n\n全栈工程师\n\n## 工作经历\n\n**负责工程交付。**\n",
+    );
+    await page.addInitScript((document) => {
+      if (!localStorage.getItem("moge.library.v1")) {
+        localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [document] }));
+      }
+    }, resume);
+    await page.goto(`/${route}/${resume.id}`);
+    const visual = page.getByRole("radio", { name: "可视化", exact: true });
+    const paper = page.getByTestId("resume-paper");
+    const left = paper.locator('[data-paper-drop="row"][data-drop-side="left"]');
+    const right = paper.locator('[data-paper-drop="row"][data-drop-side="right"]');
+    const name = paper.getByRole("heading", { name: "林墨", level: 1 });
+    const job = paper.getByText("全栈工程师", { exact: true });
+
+    // V1 从源码模式写回，V2 从可视化模式写回。两个入口都可从无栏位的页眉开始。
+    if (route === "editor-v2") await visual.click();
+    await expect(name).toBeVisible();
+    await drag(name, paper, 0.025, 0.14, paper.locator('[data-drop-side="left"][data-drop-highlight="column"]'));
+    await expect(left.getByRole("heading", { name: "林墨", level: 1 })).toBeVisible();
+    // 同一行横向拖动职位，落点仍在通栏时应按纸张左右半边接收。
+    await drag(job, job, 0.93, 0.5, right.locator('xpath=self::*[@data-drop-highlight="column"]'));
+    await expect(right.getByText("全栈工程师", { exact: true })).toBeVisible();
+
+    if (route === "editor") await visual.click();
+    const editor = page.getByLabel("可视化简历编辑区");
+    const editorLeft = editor.locator('[data-layout="left"]');
+    const editorRight = editor.locator('[data-layout="right"]');
+    const handle = page.getByRole("button", { name: "块操作", exact: true });
+    const paragraph = editor.getByText("负责工程交付。", { exact: true });
+    await paragraph.hover();
+    await drag(handle, editorRight, 0.5, 0.08, page.locator('[data-editor-layout-drop="right"]'));
+    await expect(editorRight.locator("strong")).toHaveText("负责工程交付。");
+    await paragraph.hover();
+    await drag(handle, editorLeft, 0.5, 0.08, page.locator('[data-editor-layout-drop="left"]'));
+    await expect(left.locator("strong")).toHaveText("负责工程交付。");
+
+    await expect(page.locator(".editor-header").getByRole("status")).toHaveText("已保存");
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await expect(left.getByRole("heading", { name: "林墨", level: 1 })).toBeVisible();
+    await expect(left.locator("strong")).toHaveText("负责工程交付。");
+    await expect(right.getByText("全栈工程师", { exact: true })).toBeVisible();
+
+    /** 使用屏幕上的真实坐标拖动，确认高亮后松手。 */
+    async function drag(source: Locator, target: Locator, x: number, y: number, highlight: Locator) {
+      await expect(source).toBeVisible();
+      const from = await source.boundingBox();
+      const to = await target.boundingBox();
+      if (!from || !to) throw new Error("拖动来源或落点未显示");
+      await page.mouse.move(from.x + Math.min(12, from.width / 2), from.y + from.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(to.x + to.width * x, to.y + to.height * y, { steps: 12 });
+      await expect(highlight).toBeVisible({ timeout: 4000 });
+      await page.mouse.up();
+    }
   });
 }
 
@@ -270,6 +333,28 @@ test("预览拖到边缘会收进图标栏，展开恢复拖动前的比例", as
   await expect(body).toHaveAttribute("data-test-rail-transition", "running");
   await expect.poll(async () => Math.round((await preview.boundingBox())!.width)).toBe(48);
   await expect(page.getByTestId("resume-paper")).toBeHidden();
+
+  // 顶部保留原角色和文案；右侧机器人的图案向内镜像，双眼仍随鼠标向左偏移。
+  const note = preview.locator(".editor-pane-rail-note");
+  const mascot = preview.locator(".editor-pane-rail-bot");
+  const eyes = mascot.locator(".editor-pane-rail-eyes");
+  await expect(note.locator('img[src="/brand/mark.svg"]')).toBeVisible();
+  await expect(note).toHaveText("我被收起来啦");
+  await expect(mascot).toBeVisible();
+  const buttonBox = (await expand.boundingBox())!;
+  const noteBox = (await note.boundingBox())!;
+  const mascotBox = (await mascot.boundingBox())!;
+  const paneBox = (await preview.boundingBox())!;
+  expect(noteBox.y).toBeGreaterThanOrEqual(buttonBox.y + buttonBox.height);
+  // 机器人离窄栏底边留出 20 像素，不改变顶部提示的位置。
+  expect(paneBox.y + paneBox.height - mascotBox.y - mascotBox.height).toBeCloseTo(20, 0);
+  const capsules = eyes.locator("rect");
+  expect((await capsules.first().boundingBox())!.x).toBeGreaterThan((await capsules.last().boundingBox())!.x);
+  await page.mouse.move(region.x + 100, mascotBox.y + 25);
+  await expect.poll(() => eyes.evaluate(
+    (element) => new DOMMatrix(getComputedStyle(element).transform).m41,
+  )).toBeLessThan(-10);
+
   await expand.click();
   await expect(separator).toBeFocused();
   await expect.poll(async () => Math.round((await editor.boundingBox())!.width))
@@ -297,6 +382,15 @@ test("V2 左侧预览也能折叠和拉开，切到手机布局仍可预览", as
   await expect(body).toHaveCSS("transition-property", "none");
   await expect.poll(async () => Math.round((await preview.boundingBox())!.width)).toBe(48);
 
+  // 换到左边后，图案与右侧相反；减少动态效果时双眼维持原位。
+  const mascot = preview.locator(".editor-pane-rail-bot");
+  const eyes = mascot.locator(".editor-pane-rail-eyes");
+  await expect(mascot).toBeVisible();
+  const capsules = eyes.locator("rect");
+  expect((await capsules.first().boundingBox())!.x).toBeLessThan((await capsules.last().boundingBox())!.x);
+  await page.mouse.move(region.x + 400, y);
+  await expect(eyes).toHaveCSS("transform", "none");
+
   // 用同一根分隔条从图标栏拉开预览，松手后恢复可读的双栏。
   await page.mouse.move(region.x + 48, y);
   await page.mouse.down();
@@ -310,6 +404,7 @@ test("V2 左侧预览也能折叠和拉开，切到手机布局仍可预览", as
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("radio", { name: "预览", exact: true }).click();
   await expect(page.getByTestId("resume-paper")).toBeVisible();
+  await expect(mascot).toBeHidden();
   await expect(page.getByRole("button", { name: "展开预览" })).toBeHidden();
   await expect(separator).toBeHidden();
 });

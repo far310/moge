@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "12zx-image": {
+      "command": "/Users/all/.nvm/versions/node/v20.12.2/bin/node",
+      "args": ["/Users/all/nodePro/moge/tools/12zx-image-mcp.mjs"],
+      "env": {
+        "MEDIA_API_BASE_URL": "https://ai.12zx.net",
+        "MEDIA_API_PATH": "/v1/images/generations",
+        "MEDIA_API_KEY": "在 CC Switch 导入后替换为媒体节点 API Key",
+        "MEDIA_IMAGE_MODEL": "gpt-image-2"
+      }
+    }
+  }
+}

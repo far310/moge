@@ -144,9 +144,10 @@ for (const mobile of [false, true]) {
         .getByRole("switch", { name: "自定义 CSS", exact: true })
         .press("Space");
       await drawer.getByRole("radio", { name: "排版", exact: true }).click();
-      await expect(
-        drawer.getByRole("textbox", { name: "自定义 CSS", exact: true }),
-      ).toBeAttached();
+      // 抽屉里的 CodeMirror 修改即时应用，并通过原有的排版保存流程持久化。
+      const css = drawer.getByRole("textbox", { name: "自定义 CSS", exact: true });
+      await css.fill("h2 { letter-spacing: 3px; }");
+      await expect(page.getByTestId("resume-paper").locator("h2").first()).toHaveCSS("letter-spacing", "3px");
       await drawer
         .getByRole("button", { name: "恢复默认排版", exact: true })
         .click();
@@ -175,6 +176,7 @@ for (const mobile of [false, true]) {
       await expect(
         drawer.getByRole("button", { name: /纸张大小/ }),
       ).toContainText("A5");
+      await expect(css).toContainText("letter-spacing: 3px;");
       expect(
         await page.evaluate(
           () => document.documentElement.scrollWidth <= innerWidth,

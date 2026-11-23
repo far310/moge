@@ -1,5 +1,5 @@
 "use client";
-import { useState, useRef, useEffect, useCallback, useMemo } from "react";
+import { useState, useRef, useEffect, useCallback, useMemo, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { cn } from "cn";
 import { ThemeColorPicker } from "./appearance/theme-color-picker";
@@ -20,7 +20,7 @@ import {
   Radio,
   TextField,
   Input,
-  TextArea,
+  Tabs,
 } from "@heroui/react";
 import { StudioSelect } from "@/components/ui/selection/studio-select";
 import { StudioSegments } from "@/components/ui/selection/studio-segments";
@@ -73,12 +73,18 @@ import {
   Languages,
   SquareCode,
   CaseSensitive,
+  LoaderCircle,
 } from "lucide-react";
 import { Brand } from "@/components/common/layout/public-shell";
 import { BrandLoading } from "@/components/common/loading/folded-paper-loader";
 import { Dialog } from "@/components/ui/overlay/dialog";
 import { ResumePaper } from "@/components/business/resume/resume-paper";
+import type { PaperDrop } from "@/components/business/resume/paper-design";
+import { moveResumeHeaderItem, moveResumeLayoutItem, scopeCss, swapResumeLayout } from "@/features/resume/markdown/markdown";
+import { readPaperStyles } from "@/features/resume/rendering/paper-styles";
 import { MarkdownToolbar } from "./markdown-toolbar";
+import { isResumeOutlineNode } from "@/features/editor/content/tiptap-extensions";
+import { Selection as ProseMirrorSelection } from "@tiptap/pm/state";
 import { syncMarkdown } from "@/features/editor/content/markdown-sync";
 import { MarkdownSource, type MarkdownSourceHandle } from "./markdown-source";
 import { EditorSections } from "./editor-sections";
@@ -86,7 +92,7 @@ import { ResumeTranslation } from "@/components/business/resume/resume-translati
 import { useLibrary, updateResume, saveVersion as saveLocalVersion, restoreVersion as restoreLocalVersion, exportBackup, editorStore } from "@/features/resume/library/store";
 import { downloadFile } from "@/lib/browser/download-file";
 import { defaultAppearance, fileName, pluginIds } from "@/features/resume/model/model";
-import type { Appearance, Snapshot } from "@/types/business/resume/model";
+import type { Appearance, Resume, Snapshot } from "@/types/business/resume/model";
 import { themes } from "@/features/resume/config/themes";
 import { checkMarkdown, fixIssues, writingHints } from "@/features/resume/markdown/checker";
 import {
@@ -98,23 +104,24 @@ import { getPaperPages } from "@/features/resume/rendering/paper-layout";
 import {
   getResumeSections,
   moveResumeSection,
+  placeResumeSection,
+  placeResumeSubsection,
   addResumeSection,
 } from "@/features/resume/model/resume-sections";
 import { useNotice } from "@/components/common/feedback/notice-provider";
+import { CssSource } from "./css-source";
+// 两个异步入口共用编辑面板内的占位，直到 Tiptap 实例就绪。
 const RichEditor = dynamic(
   () => import("./rich-editor").then((m) => m.RichEditor),
-  {
-    ssr: false,
-    loading: () => <BrandLoading label="正在准备可视化编辑器…" />,
-  },
+  { ssr: false },
 );
 const SimpleEditor = dynamic(
   () => import("../v2/template/simple-editor").then((m) => m.SimpleEditor),
-  {
-    ssr: false,
-    loading: () => <BrandLoading label="正在准备 SimpleEditor…" />,
-  },
+  { ssr: false },
 );
+/** 普通简历与模板各自沿用已有的 CSS 字符上限。 */
+const resumeCssLimit = 5_000;
+const templateCssLimit = 12_000;
 type ModalName =
   | "export"
   | "history"
@@ -152,24 +159,52 @@ function getDraggedSplit(
   return Math.min(100 - railPercent, Math.max(railPercent, split));
 }
 
-/** 编辑器共用入口，按传入会话选择本地或云端保存路径。 */
-export function Editor({
-  id,
-  cloud,
-  variant = "default",
-}: {
+/** 模板草稿作为受控文档接入工作区，保存与发布由调用方负责。 */
+export type TemplateEditorDocument = {
+  resume: Resume;
+  update: (patch: Parameters<typeof updateResume>[1]) => void;
+  save: () => void;
+  status: string;
+  busy: boolean;
+  actions: ReactNode;
+  previewTools: (context: {
+    sections: ReturnType<typeof getResumeSections>;
+    appearance: Appearance;
+    onPlace: (start: number, side: "left" | "right") => void;
+    onSidebarWidthChange: (width: number) => void;
+  }) => ReactNode;
+};
+
+/** 本地与云端简历沿用现有保存会话。 */
+export function Editor({ id, cloud, variant = "default" }: {
   id: string;
   cloud?: EditorCloudSession;
   variant?: "default" | "simple";
 }) {
   const local = useLibrary();
-  const { library } = local;
-  const ready = cloud ? true : local.ready;
-  const saveState = cloud?.saveState ?? local.saveState;
-  const resume = cloud?.resume ?? library.resumes.find((r) => r.id === id);
+  return <EditorWorkspace id={id} cloud={cloud} variant={variant} local={local} />;
+}
+
+/** 模板复用 V2 工作区，草稿状态由模板表单提供。 */
+export function TemplateEditor({ document }: { document: TemplateEditorDocument }) {
+  return <EditorWorkspace id={document.resume.id} template={document} variant="simple" />;
+}
+
+/** 共用正文、版式、分栏和预览，按文档来源接入各自的保存操作。 */
+function EditorWorkspace({ id, cloud, variant, local, template }: {
+  id: string;
+  cloud?: EditorCloudSession;
+  variant: "default" | "simple";
+  local?: ReturnType<typeof useLibrary>;
+  template?: TemplateEditorDocument;
+}) {
+  const ready = !!(template || cloud || local?.ready);
+  const saveState = cloud?.saveState ?? local?.saveState;
+  const resume = template?.resume ?? cloud?.resume ?? local?.library.resumes.find((r) => r.id === id);
+  const editable = !cloud?.readOnly && !template?.busy;
   const notice = useNotice();
   const [mode, setMode] = useState<"source" | "visual">(
-    cloud ? "visual" : "source",
+    template || cloud ? "visual" : "source",
   );
   const [tab, setTab] = useState<"theme" | "style" | "plugins">("style");
   const [modal, setModal] = useState<ModalName>(null);
@@ -201,6 +236,7 @@ export function Editor({
     "全部",
   );
   const [cssDraft, setCssDraft] = useState("");
+  const [paperStyles, setPaperStyles] = useState("");
   const [narrow, setNarrow] = useState(false);
   const [pendingImport, setPendingImport] = useState<{
     name: string;
@@ -246,6 +282,7 @@ export function Editor({
   const importRef = useRef<HTMLInputElement>(null);
   const [photoOpen, setPhotoOpen] = useState(false);
   const rich = useRef<TiptapEditor | null>(null);
+  const [visualReady, setVisualReady] = useState(false);
   useEffect(() => {
     const savedSplit = Number(readEditorPreference("moge-editor-split"));
     if (Number.isFinite(savedSplit) && savedSplit === clampEditorSplit(savedSplit)) {
@@ -459,16 +496,17 @@ export function Editor({
   }, []);
   useEffect(() => {
     if (mobile !== "edit") return;
-    if (mode === "visual") focusPendingVisual();
+    if (mode === "visual" && visualReady) focusPendingVisual();
     if (mode === "source" && focusSourceOnSwitch.current) {
       focusSourceOnSwitch.current = false;
       sourceRef.current?.focus();
     }
-  }, [mode, mobile, focusPendingVisual]);
+  }, [mode, mobile, visualReady, focusPendingVisual]);
+  /** 记录实例是否就绪；等正文显示后再恢复用户切换时请求的焦点。 */
   const onRichReady = useCallback((editor: TiptapEditor | null) => {
     rich.current = editor;
-    focusPendingVisual();
-  }, [focusPendingVisual]);
+    setVisualReady(editor !== null);
+  }, []);
   const appearance = resume?.appearance || defaultAppearance;
   const paper = getPaperSize(appearance.paperSize);
   const density = densityPresets.find(
@@ -486,18 +524,20 @@ export function Editor({
   );
   const issues = useMemo(() => checkMarkdown(markdown), [markdown]);
   const hints = useMemo(() => writingHints(markdown), [markdown]);
-  const history = cloud?.history ?? library.history[id] ?? [];
+  const history = cloud?.history ?? local?.library.history[id] ?? [];
   const persistResume = useCallback(
     (patch: Parameters<typeof updateResume>[1]) => {
-      if (cloud) cloud.update(patch);
+      if (template) template.update(patch);
+      else if (cloud) cloud.update(patch);
       else updateResume(id, patch);
     },
-    [cloud, id],
+    [cloud, id, template],
   );
   const saveEditorVersion = useCallback(
     (label?: string) =>
-      cloud ? cloud.saveVersion(label) : saveLocalVersion(id, label),
-    [cloud, id],
+      // 模板的表单保留当前编辑状态，只有显式保存才生成后台草稿。
+      template ? Promise.resolve(true) : cloud ? cloud.saveVersion(label) : saveLocalVersion(id, label),
+    [cloud, id, template],
   );
   const restoreEditorVersion = useCallback(
     (snapshot: Snapshot) =>
@@ -531,9 +571,9 @@ export function Editor({
         if (rich.current) syncMarkdown(rich.current, text);
         return;
       }
-      updateResume(id, { markdown: text });
+      if (editable) persistResume({ markdown: text });
     },
-    [id, notice, cloud, mode],
+    [notice, cloud, mode, editable, persistResume],
   );
   function sourceChange(text: string) {
     if (sourceRef.current) sourceRef.current.setText(text);
@@ -551,6 +591,7 @@ export function Editor({
     const index = outline.findLastIndex((section) => section.start <= position);
     setCurrentSection(Math.max(0, index));
   }
+  /** 根据目录定位可编辑内容，页眉姓名分栏后仍可定位到这一组正文。 */
   function selectSection(
     index: number,
     text = markdown,
@@ -564,11 +605,18 @@ export function Editor({
       const editor = rich.current;
       let ordinal = -1;
       editor.state.doc.forEach((node, position) => {
-        if (node.type.name !== "heading" || node.attrs.level > 2) return;
+        if (!isResumeOutlineNode(node)) return;
         ordinal++;
         if (ordinal !== index) return;
         const chain = editor.chain();
         if (focus) chain.focus();
+        if (section.headerMarker) {
+          const { doc } = editor.state;
+          const afterAnchor = doc.resolve(position + node.nodeSize);
+          const selection = ProseMirrorSelection.findFrom(afterAnchor, 1, true);
+          if (selection) chain.setTextSelection(selection.from).scrollIntoView().run();
+          return;
+        }
         if (cursor !== undefined) {
           const paragraphPosition = position + node.nodeSize;
           chain
@@ -600,6 +648,55 @@ export function Editor({
       rich.current.commands.setContent(text, { contentType: "markdown" });
     else sourceChange(text);
   }
+  /** 用纸面落点更新简历或模板原稿，两种模式各自沿用原有事务与撤销历史。 */
+  function applyPaperPlacement(source: PaperDrop, target: PaperDrop) {
+    if (!editable || source.start === undefined) return;
+    let text: string | null;
+    switch (source.kind) {
+      case "header-lane":
+        return;
+      case "section":
+        text = placeResumeSection(markdown, source.start, target.side, target.start, target.after);
+        break;
+      case "subsection":
+        text = target.start === undefined ? null : placeResumeSubsection(markdown, source.start, target.start, target.after, target.intoChapter);
+        break;
+      case "row-item": {
+        const header = source.header === undefined ? undefined : outline.find((section) => section.level === 1 && section.start === source.header);
+        if (header) {
+          // 页眉内的落点用相对偏移，替换时保留同一份原稿中的后续章节。
+          const updated = moveResumeHeaderItem(markdown.slice(header.start, header.end), source.start - header.start, {
+            ...target,
+            start: target.start === undefined ? undefined : target.start - header.start,
+          });
+          text = updated === null ? null : markdown.slice(0, header.start) + updated + markdown.slice(header.end);
+        } else {
+          text = source.header === undefined
+            ? moveResumeLayoutItem(markdown, source.group, source.start, target.side, target.start, target.after)
+            : null;
+        }
+        break;
+      }
+      case "row":
+        text = swapResumeLayout(markdown, source.group, source.side === "right" ? source.start : target.start);
+        break;
+    }
+    if (!text) return;
+    if (text.length > 150000) {
+      notice("简历内容最多 150,000 字符");
+      return;
+    }
+    if (mode === "visual" && rich.current) syncMarkdown(rich.current, text);
+    else sourceChange(text);
+  }
+
+  /** 打开带用途注释的纸面基础 CSS 和可随草稿保存的覆盖规则。 */
+  function openCssEditor() {
+    setCssDraft(appearance.css);
+    if (template) setPaperStyles(readPaperStyles(paperZone.current?.querySelector(".resume-paper")));
+    setModal("css");
+  }
+
   function moveSection(from: number, to: number) {
     const result = moveResumeSection(markdown, from, to);
     if (!result) return;
@@ -630,14 +727,14 @@ export function Editor({
     setTimeout(() => selectSection(index, result.markdown, result.cursor), 0);
   }
   function setAppearance(patch: Partial<Appearance>) {
-    if (cloud?.readOnly) return;
+    if (!editable) return;
     persistResume({ appearance: { ...appearance, ...patch } });
   }
   function setPluginEnabled(
     plugin: (typeof pluginIds)[number],
     enabled: boolean,
   ) {
-    if (!resume || cloud?.readOnly) return;
+    if (!resume || !editable) return;
     persistResume({
       plugins: enabled
         ? [...new Set([...resume.plugins, plugin])]
@@ -654,6 +751,8 @@ export function Editor({
     appearance.pagePadding,
     appearance.paperSize,
     appearance.theme,
+    appearance.layout,
+    appearance.sidebarWidth,
     appearance.fit,
     appearance.photo,
     appearance.css,
@@ -683,10 +782,10 @@ export function Editor({
     });
     resize.observe(paperElement);
     return () => resize.disconnect();
-  }, [ready, resume?.id, appearance.fit, fitScale, paper.height]);
+  }, [ready, resume?.id, appearance.fit, fitScale, paper.height, appearance.sidebarWidth]);
   useEffect(() => {
     if (!resume) return;
-    if (cloud) return;
+    if (cloud || template) return;
     const timer = setTimeout(() => saveLocalVersion(id, "自动快照"), 15000);
     return () => clearTimeout(timer);
   }, [id, markdown, appearance, resume?.id]);
@@ -694,6 +793,10 @@ export function Editor({
     async function shortcut(e: KeyboardEvent) {
       if ((e.metaKey || e.ctrlKey) && e.key === "s") {
         e.preventDefault();
+        if (template) {
+          template.save();
+          return;
+        }
         notice(
           (await saveEditorVersion())
             ? cloud
@@ -705,7 +808,7 @@ export function Editor({
     }
     window.addEventListener("keydown", shortcut);
     return () => window.removeEventListener("keydown", shortcut);
-  }, [id, notice]);
+  }, [id, notice, cloud, template, saveEditorVersion]);
   function switchMode(next: "source" | "visual") {
     if (mode === next) return;
     if (cloud?.readOnly) {
@@ -782,16 +885,16 @@ export function Editor({
         onChange={setTab}
         className="settings-tabs"
         options={[
-          { id: "theme", label: "模板", icon: <Palette size={16} /> },
+          { id: "theme", label: template ? "基础样式" : "模板", icon: <Palette size={16} /> },
           { id: "style", label: "排版", icon: <SlidersHorizontal size={16} /> },
-          { id: "plugins", label: "偏好", icon: <Puzzle size={16} /> },
+          ...(!template ? [{ id: "plugins" as const, label: "偏好", icon: <Puzzle size={16} /> }] : []),
         ]}
       />
-      <div className="settings-scroll" key={tab}>
+      <div className="settings-scroll" key={tab} inert={template?.busy}>
         {tab === "theme" ? (
           <>
             <div className="settings-section-title">
-              <h3>选择模板</h3>
+              <h3>{template ? "选择基础样式" : "选择模板"}</h3>
             </div>
             <div className="theme-options">
               {themes.map((t) => (
@@ -1030,20 +1133,19 @@ export function Editor({
               </div>
 
               {resume.plugins.includes("css") && (
-                <TextField
-                  className="studio-setting-field"
-                  value={appearance.css}
-                  onChange={(css) => setAppearance({ css })}
-                >
-                  <Label>自定义 CSS</Label>
-                  <TextArea
-                    aria-label="自定义 CSS"
-                    rows={7}
-                    maxLength={5000}
-                    placeholder={"h2 { letter-spacing: 2px; }"}
+                <div className="studio-setting-field">
+                  <span className="text-sm font-medium">自定义 CSS</span>
+                  {/* 排版抽屉将输入即时应用到纸面。 */}
+                  <CssSource
+                    className="mt-2 h-44"
+                    value={appearance.css}
+                    onChange={(css) => setAppearance({ css })}
+                    readOnly={!editable}
+                    maxLength={resumeCssLimit}
+                    onLimit={() => notice("简历 CSS 最多 5,000 字符")}
                   />
                   <small>仅支持普通选择器和声明，自动限定在简历内容内。</small>
-                </TextField>
+                </div>
               )}
             </section>
           </>
@@ -1100,7 +1202,7 @@ export function Editor({
   const insertIconTool = (
     <ToolButton
       label="插入图标"
-      disabled={!!cloud?.readOnly}
+      disabled={!editable}
       onPress={openIconPicker}
     >
       <Shapes size={15} />
@@ -1129,134 +1231,157 @@ export function Editor({
     />
   );
   return (
-    <div className="editor-page settings-hidden">
+    <div className={cn("editor-page settings-hidden", { "editor-page-embedded": template })}>
       <style media="print">
         {`@page resume-editor { size: ${paper.widthMm}mm ${paper.heightMm}mm; margin: 0; background: ${appearance.paperColor}; }`}
       </style>
       <header className="editor-header">
-        <Link href="/resumes" className="editor-back" aria-label="返回我的简历">
-          <ArrowLeft size={19} />
-        </Link>
-        <Brand />
-        <span className="editor-header-divider" />
-        <div className="editor-title">
-          <input
-            aria-label="简历名称"
-            value={titleDraft ?? resume.title}
-            maxLength={80}
-            onChange={(e) => setTitleDraft(e.target.value)}
-            onBlur={() => {
-              const title = titleDraft?.trim();
-              if (title) persistResume({ title });
-              else if (titleDraft !== null)
-                notice("名称不能为空，已保留原名称");
-              setTitleDraft(null);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") e.currentTarget.blur();
-              if (e.key === "Escape") {
-                setTitleDraft(null);
-                e.currentTarget.blur();
-              }
-            }}
-          />
-          <span
-            role="status"
-            className={saveState === "error" ? "danger-text" : ""}
-          >
-            {saveState === "error" ? (
-              <AlertCircle size={11} />
-            ) : (
-              <Check size={11} />
-            )}
-            {cloud
-              ? cloud.statusLabel
-              : saveState === "error"
-                ? "暂存失败"
-                : saveState === "saving"
-                  ? "暂存中…"
-                  : "已保存"}
-          </span>
-        </div>
-        <div className="editor-header-tools">
-          <Dropdown>
-            <Button size="sm" variant="ghost" aria-label="文件">
-              <FileText size={15} />
-              <span>文件</span> <ChevronDown size={12} />
-            </Button>
-            <Dropdown.Popover className="studio-popover">
-              <Dropdown.Menu
-                aria-label="文件操作"
-                onAction={(key) => {
-                  if (key === "import") importRef.current?.click();
-                  if (key === "export")
-                    downloadFile(markdown, fileName(resume.title) + ".md");
-                  if (key === "backup") exportBackup();
+        {template ? (
+          <Link href="/admin/templates" className="editor-back" aria-label="返回模板列表">
+            <ArrowLeft size={19} />
+          </Link>
+        ) : (
+          <>
+            <Link href="/resumes" className="editor-back" aria-label="返回我的简历">
+              <ArrowLeft size={19} />
+            </Link>
+            <Brand />
+            <span className="editor-header-divider" />
+          </>
+        )}
+        {template ? (
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className="truncate text-sm font-semibold" title={resume.title}>{resume.title}</span>
+            <span role="status" className="truncate text-xs text-muted">{template.status}</span>
+          </div>
+        ) : (
+          <>
+            <div className="editor-title">
+              <input
+                aria-label="简历名称"
+                value={titleDraft ?? resume.title}
+                maxLength={80}
+                onChange={(e) => setTitleDraft(e.target.value)}
+                onBlur={() => {
+                  const title = titleDraft?.trim();
+                  if (title) persistResume({ title });
+                  else if (titleDraft !== null)
+                    notice("名称不能为空，已保留原名称");
+                  setTitleDraft(null);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") e.currentTarget.blur();
+                  if (e.key === "Escape") {
+                    setTitleDraft(null);
+                    e.currentTarget.blur();
+                  }
+                }}
+              />
+              <span
+                role="status"
+                className={saveState === "error" ? "danger-text" : ""}
+              >
+                {saveState === "error" ? (
+                  <AlertCircle size={11} />
+                ) : (
+                  <Check size={11} />
+                )}
+                {cloud
+                  ? cloud.statusLabel
+                  : saveState === "error"
+                    ? "暂存失败"
+                    : saveState === "saving"
+                      ? "暂存中…"
+                      : "已保存"}
+              </span>
+            </div>
+            <div className="editor-header-tools">
+              <Dropdown>
+                <Button size="sm" variant="ghost" aria-label="文件">
+                  <FileText size={15} />
+                  <span>文件</span> <ChevronDown size={12} />
+                </Button>
+                <Dropdown.Popover className="studio-popover">
+                  <Dropdown.Menu
+                    aria-label="文件操作"
+                    onAction={(key) => {
+                      if (key === "import") importRef.current?.click();
+                      if (key === "export")
+                        downloadFile(markdown, fileName(resume.title) + ".md");
+                      if (key === "backup") exportBackup();
+                    }}
+                  >
+                    <Dropdown.Item id="import" textValue="导入 Markdown">
+                      <Upload size={15} />
+                      <Label>导入 Markdown</Label>
+                    </Dropdown.Item>
+                    <Dropdown.Item id="export" textValue="导出 Markdown">
+                      <Download size={15} />
+                      <Label>导出 Markdown</Label>
+                    </Dropdown.Item>
+                    {!cloud && (
+                      <Dropdown.Item id="backup" textValue="下载完整备份">
+                        <ShieldCheck size={15} />
+                        <Label>下载完整备份</Label>
+                      </Dropdown.Item>
+                    )}
+                  </Dropdown.Menu>
+                </Dropdown.Popover>
+              </Dropdown>
+              <Link href="/help" target="_blank" className="editor-help-link">
+                Markdown 指南 <ArrowUpRight size={12} />
+              </Link>
+            </div>
+          </>
+        )}
+        <div className="editor-header-actions">
+          {template ? (
+            template.actions
+          ) : (
+            <>
+              {(!cloud || cloud.owner) && (
+                <ResumeShare
+                  resume={resume}
+                  cloudDocumentId={cloud ? id : undefined}
+                  beforeShare={cloud?.flush}
+                  onEditSharingChange={cloud?.refresh}
+                />
+              )}
+              <Button
+                aria-label="历史版本"
+                variant="ghost"
+                className="history-button"
+                onPress={() => {
+                  setSnapshotId("");
+                  setModal("history");
                 }}
               >
-                <Dropdown.Item id="import" textValue="导入 Markdown">
-                  <Upload size={15} />
-                  <Label>导入 Markdown</Label>
-                </Dropdown.Item>
-                <Dropdown.Item id="export" textValue="导出 Markdown">
-                  <Download size={15} />
-                  <Label>导出 Markdown</Label>
-                </Dropdown.Item>
-                {!cloud && (
-                  <Dropdown.Item id="backup" textValue="下载完整备份">
-                    <ShieldCheck size={15} />
-                    <Label>下载完整备份</Label>
-                  </Dropdown.Item>
-                )}
-              </Dropdown.Menu>
-            </Dropdown.Popover>
-          </Dropdown>
-          <Link href="/help" target="_blank" className="editor-help-link">
-            Markdown 指南 <ArrowUpRight size={12} />
-          </Link>
-        </div>
-        <div className="editor-header-actions">
-          {(!cloud || cloud.owner) && (
-            <ResumeShare
-              resume={resume}
-              cloudDocumentId={cloud ? id : undefined}
-              beforeShare={cloud?.flush}
-              onEditSharingChange={cloud?.refresh}
-            />
+                <History size={16} />
+                <span>历史版本</span>
+              </Button>
+              <Button
+                aria-label="保存"
+                variant="outline"
+                isDisabled={cloud?.readOnly}
+                onPress={async () => {
+                  if (await saveEditorVersion())
+                    notice(cloud ? "已保存云端版本" : "已保存");
+                }}
+              >
+                <Save size={15} />
+                <span>保存</span>
+              </Button>
+              <Button
+                aria-label="导出简历"
+                className="primary-btn studio-export-button"
+                onPress={() => setModal("export")}
+              >
+                <Download size={16} />
+                <span>导出简历</span>
+                <ArrowUpRight size={15} />
+              </Button>
+            </>
           )}
-          <Button
-            aria-label="历史版本"
-            variant="ghost"
-            className="history-button"
-            onPress={() => {
-              setSnapshotId("");
-              setModal("history");
-            }}
-          >
-            <History size={16} />
-            <span>历史版本</span>
-          </Button>
-          <Button
-            aria-label="保存"
-            variant="outline"
-            isDisabled={cloud?.readOnly}
-            onPress={async () => {
-              if (await saveEditorVersion())
-                notice(cloud ? "已保存云端版本" : "已保存");
-            }}
-          >
-            <Save size={15} />
-            <span>保存</span>
-          </Button>
-          <Button
-            aria-label="导出简历"
-            className="primary-btn studio-export-button"
-            onPress={() => setModal("export")}
-          >
-            <Download size={16} />
-            <span>导出简历</span>
-            <ArrowUpRight size={15} />
-          </Button>
         </div>
       </header>
       <div className="mobile-editor-switch">
@@ -1265,7 +1390,7 @@ export function Editor({
           value={mobile}
           onChange={(view) => {
             // 恢复当前写作模式的原选区，等待编辑面板显示后再交还焦点。
-            if (view === "edit" && variant === "simple" && !cloud?.readOnly) {
+            if (view === "edit" && variant === "simple" && editable) {
               focusVisualOnSwitch.current = mode === "visual";
               focusSourceOnSwitch.current = mode === "source";
             }
@@ -1302,12 +1427,14 @@ export function Editor({
           ref={contentEditor}
           data-collapsed={collapsedPane === "editor" || undefined}
         >
-          {/* 收起时保留编辑实例和选区，两种窄栏共用展开入口与装饰。 */}
-          <CollapsedPaneRail
-            label="展开编辑区"
-            side={panesReversed ? "right" : "left"}
-            onExpand={() => changeCollapsedPane(null, true)}
-          />
+          {/* 只在折叠时挂载窄栏与角色，编辑实例和选区始终保留。 */}
+          {collapsedPane === "editor" && (
+            <CollapsedPaneRail
+              label="展开编辑区"
+              side={panesReversed ? "right" : "left"}
+              onExpand={() => changeCollapsedPane(null, true)}
+            />
+          )}
           <EditorSections
             sections={outline}
             current={activeSection}
@@ -1330,7 +1457,7 @@ export function Editor({
               canRedo={
                 cloud ? !!rich.current?.can().redo() : sourceHistory.redo
               }
-              editable={!cloud?.readOnly}
+              editable={editable}
               variant={variant}
               tools={variant === "simple" ? undefined : insertIconTool}
               end={modeControl}
@@ -1345,7 +1472,7 @@ export function Editor({
               onHistory={setSourceHistory}
               onLimit={() => notice("简历内容最多 150,000 字符")}
               active={mode === "source"}
-              editable={!cloud?.readOnly}
+              editable={editable}
               sharedHistory={!!cloud}
               onUndo={() => {
                 rich.current?.commands.undo();
@@ -1378,34 +1505,51 @@ export function Editor({
               }
             }}
           >
-            {variant === "simple" ? (
-              <SimpleEditor
-                markdown={markdown}
-                onChange={change}
-                onReady={onRichReady}
-                onActiveSectionChange={setCurrentSection}
-                onInsertIcon={openIconPicker}
-                toolbarEnd={modeControl}
-                collaboration={cloud?.collaboration}
-                editable={!cloud?.readOnly}
-                active={mode === "visual"}
-                onSourceSync={cloud?.setSourceDraft}
-              />
-            ) : (
-              <RichEditor
-                markdown={markdown}
-                onChange={change}
-                onReady={onRichReady}
-                onActiveSectionChange={setCurrentSection}
-                toolbarTools={insertIconTool}
-                toolbarEnd={modeControl}
-                collaboration={cloud?.collaboration}
-                editable={!cloud?.readOnly}
-                active={mode === "visual"}
-                onSourceSync={cloud?.setSourceDraft}
-                toolbarVariant={variant}
-              />
+            {!visualReady && mode === "visual" && (
+              <div className="flex min-h-full flex-col">
+                <div className={cn("editor-toolbar", {
+                  "editor-toolbar-simple": variant === "simple",
+                })}>
+                  <div className="flex-1" aria-hidden="true" />
+                  {modeControl}
+                </div>
+                <div role="status" className="flex flex-1 items-center justify-center gap-2 p-4 text-sm text-slate-500">
+                  <LoaderCircle size={16} aria-hidden="true" className="motion-safe:animate-spin" />
+                  正在准备可视化编辑器…
+                </div>
+              </div>
             )}
+            {/* Markdown 模式下也预加载正文。就绪后移除占位，不重挂载现有实例。 */}
+            <div className={visualReady ? "contents" : "hidden"}>
+              {variant === "simple" ? (
+                <SimpleEditor
+                  markdown={markdown}
+                  onChange={change}
+                  onReady={onRichReady}
+                  onActiveSectionChange={setCurrentSection}
+                  onInsertIcon={openIconPicker}
+                  toolbarEnd={modeControl}
+                  collaboration={cloud?.collaboration}
+                  editable={editable}
+                  active={mode === "visual"}
+                  onSourceSync={cloud?.setSourceDraft}
+                />
+              ) : (
+                <RichEditor
+                  markdown={markdown}
+                  onChange={change}
+                  onReady={onRichReady}
+                  onActiveSectionChange={setCurrentSection}
+                  toolbarTools={insertIconTool}
+                  toolbarEnd={modeControl}
+                  collaboration={cloud?.collaboration}
+                  editable={editable}
+                  active={mode === "visual"}
+                  onSourceSync={cloud?.setSourceDraft}
+                  toolbarVariant={variant}
+                />
+              )}
+            </div>
           </div>
           <div className="editor-pane-footer">
             <span>
@@ -1448,12 +1592,26 @@ export function Editor({
           ref={paperZone}
           data-collapsed={collapsedPane === "preview" || undefined}
         >
-          <CollapsedPaneRail
-            label="展开预览"
-            side={panesReversed ? "left" : "right"}
-            onExpand={() => changeCollapsedPane(null, true)}
-          />
-          <div className="preview-tools">
+          {/* 预览侧共用窄栏；展开时卸载角色并停止跟随。 */}
+          {collapsedPane === "preview" && (
+            <CollapsedPaneRail
+              label="展开预览"
+              side={panesReversed ? "left" : "right"}
+              onExpand={() => changeCollapsedPane(null, true)}
+            />
+          )}
+          <div className="preview-tools" inert={template?.busy}>
+            {template?.previewTools({
+              sections: outline,
+              appearance,
+              onPlace: (start, side) => applyPaperPlacement({ kind: "section", group: 0, side, start }, { kind: "section", group: 0, side }),
+              onSidebarWidthChange: (sidebarWidth) => setAppearance({ sidebarWidth }),
+            })}
+            {template && (
+              <Button size="sm" variant="ghost" isIconOnly className="preview-action-trigger shrink-0" aria-label="模板 CSS" onPress={openCssEditor}>
+                <SquareCode size={15} aria-hidden="true" />
+              </Button>
+            )}
             {resume.plugins.includes("check") && (
               <Button
                 aria-label="规则纠错"
@@ -1526,7 +1684,7 @@ export function Editor({
               value={appearance.color}
               onChange={(color) => setAppearance({ color })}
             />
-            {[
+            {!template && [
               {
                 label: "翻译简历",
                 Icon: Languages,
@@ -1535,10 +1693,7 @@ export function Editor({
               {
                 label: "设置 CSS",
                 Icon: SquareCode,
-                onPress: () => {
-                  setCssDraft(appearance.css);
-                  setModal("css");
-                },
+                onPress: openCssEditor,
               },
             ].map(({ label, Icon, onPress }) => (
               <Tooltip key={label} delay={450} closeDelay={80}>
@@ -1816,7 +1971,7 @@ export function Editor({
                   markdown={markdown}
                   appearance={{
                     ...appearance,
-                    css: resume.plugins.includes("css") ? appearance.css : "",
+                    css: template || resume.plugins.includes("css") ? appearance.css : "",
                   }}
                   fitScale={fitScale}
                   onPhotoPositionChange={(photoPosition) =>
@@ -1830,16 +1985,16 @@ export function Editor({
                     setAppearance({ photoScale, photoPosition, photoScaleY })
                   }
                   onPhotoEdit={() => setPhotoOpen(true)}
+                  onSidebarWidthChange={template && editable ? (sidebarWidth) => setAppearance({ sidebarWidth }) : undefined}
+                  onDesignDrop={editable ? applyPaperPlacement : undefined}
                 />
               </div>
             </div>
-            <div className="paper-bottom-note">
-              你的每一段经历，都值得被看见。
-            </div>
+            {!template && <div className="paper-bottom-note">你的每一段经历，都值得被看见。</div>}
           </div>
           <div className="editor-pane-footer">
             <span>
-              <ShieldCheck size={11} /> {cloud ? "云端自动保存" : "已保存"}
+              <ShieldCheck size={11} /> {template?.status ?? (cloud ? "云端自动保存" : "已保存")}
             </span>
             <div className="preview-status">
               <ToolButton
@@ -1867,9 +2022,9 @@ export function Editor({
       >
         <Drawer.Content placement="right">
           <Drawer.Dialog className="studio-settings-drawer">
-            <Drawer.CloseTrigger aria-label="关闭简历设置" />
+            <Drawer.CloseTrigger aria-label={template ? "关闭模板排版" : "关闭简历设置"} />
             <Drawer.Header className="studio-settings-header">
-              <Drawer.Heading>简历设置</Drawer.Heading>
+              <Drawer.Heading>{template ? "模板排版" : "简历设置"}</Drawer.Heading>
             </Drawer.Header>
             <Drawer.Body className="studio-settings-body">
               {settingsContent}
@@ -1975,7 +2130,7 @@ export function Editor({
               }
               sourceChange(pendingImport.text);
               setPendingImport(null);
-              notice("已替换正文，原内容可从历史版本恢复");
+              notice(template ? "已替换示例正文" : "已替换正文，原内容可从历史版本恢复");
             }}
           >
             确认替换正文
@@ -1986,7 +2141,9 @@ export function Editor({
         open={resetStyle}
         onClose={() => setResetStyle(false)}
         title="恢复默认排版？"
-        description="将重置主题、配色、字体、间距、纸张和自定义 CSS，保留正文和照片。当前排版会先保存到历史版本。"
+        description={template
+          ? "将重置基础样式、配色、字体、间距、纸张和自定义 CSS，保留正文、章节栏位和照片。"
+          : "将重置主题、配色、字体、间距、纸张和自定义 CSS，保留正文和照片。当前排版会先保存到历史版本。"}
       >
         <div className="dialog-actions">
           <Button variant="outline" onPress={() => setResetStyle(false)}>
@@ -2255,30 +2412,69 @@ export function Editor({
       <Dialog
         open={modal === "css"}
         onClose={() => setModal(null)}
-        title="设置 CSS"
-        description="自定义简历样式，应用后可在预览中查看。"
+        title={template ? "模板 CSS" : "设置 CSS"}
+        description={template ? undefined : "自定义简历样式，应用后可在预览中查看。"}
+        wide={!!template}
       >
         <div className="form-stack">
-          <TextField
-            value={cssDraft}
-            onChange={setCssDraft}
-            className="resume-css-field"
-          >
-            <Label>自定义 CSS</Label>
-            <TextArea
-              rows={10}
-              maxLength={5000}
-              placeholder={"h2 { letter-spacing: 2px; }"}
-            />
-            <small>最多 5,000 字符；样式仅作用于简历正文。</small>
-          </TextField>
+          {template ? (
+            <Tabs defaultSelectedKey="custom">
+              <Tabs.ListContainer>
+                <Tabs.List aria-label="模板 CSS 视图">
+                  <Tabs.Tab id="custom">自定义 CSS<Tabs.Indicator /></Tabs.Tab>
+                  <Tabs.Tab id="base">基础样式<Tabs.Indicator /></Tabs.Tab>
+                </Tabs.List>
+              </Tabs.ListContainer>
+              {/* 查看基础样式时保留编辑实例、光标与撤销历史。 */}
+              <Tabs.Panel id="custom" shouldForceMount className="pt-3 data-[inert=true]:hidden">
+                <CssSource
+                  value={cssDraft}
+                  onChange={setCssDraft}
+                  readOnly={!editable}
+                  maxLength={templateCssLimit}
+                  onLimit={() => notice("模板 CSS 最多 12,000 字符")}
+                />
+                <small className="mt-2 block text-muted">支持纸面文字、颜色、间距、边框等样式。应用后可在纸面预览，保存草稿后保留修改。</small>
+              </Tabs.Panel>
+              <Tabs.Panel id="base" className="pt-3">
+                {/* 给出一条可直接用于自定义页的示例，便于从查阅过渡到修改。 */}
+                <p className="mb-2 text-xs leading-relaxed text-muted">
+                  在「自定义 CSS」里写 <code className="text-foreground">{"h2 { letter-spacing: 2px; }"}</code>，就能加宽章节标题的字距。
+                </p>
+                <pre aria-label="当前纸张基础 CSS" tabIndex={0} className="max-h-80 overflow-auto whitespace-pre-wrap wrap-anywhere rounded-lg bg-default/40 p-3 font-mono text-xs leading-relaxed">{paperStyles}</pre>
+              </Tabs.Panel>
+            </Tabs>
+          ) : (
+            <div className="grid gap-2">
+              {/* 点击应用后才写入简历，关闭弹窗会舍弃本次输入。 */}
+              <CssSource
+                value={cssDraft}
+                onChange={setCssDraft}
+                readOnly={!editable}
+                maxLength={resumeCssLimit}
+                onLimit={() => notice("简历 CSS 最多 5,000 字符")}
+              />
+              <small>最多 5,000 字符，样式仅作用于简历正文。</small>
+            </div>
+          )}
           <div className="dialog-actions">
             <Button variant="ghost" onPress={() => setModal(null)}>
               取消
             </Button>
             <Button
               className="primary-btn"
+              isDisabled={!editable}
               onPress={async () => {
+                if (!editable) return;
+                if (template) {
+                  if (cssDraft.trim() && !scopeCss(cssDraft)) {
+                    notice("未发现可应用的 CSS 规则，请检查选择器和属性");
+                    return;
+                  }
+                  setAppearance({ css: cssDraft });
+                  setModal(null);
+                  return;
+                }
                 if (!(await saveEditorVersion("应用 CSS 前备份"))) return;
                 persistResume({
                   appearance: { ...appearance, css: cssDraft },

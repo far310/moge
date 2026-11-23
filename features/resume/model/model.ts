@@ -1,3 +1,4 @@
+import { sidebarWidth } from "../markdown/section-column";
 import type { Appearance, Resume, Snapshot, Library } from "@/types/business/resume/model";
 import { z } from "zod";
 import { resumeTitle } from "./resume-title";
@@ -19,6 +20,8 @@ export const appearanceSchema = z.object({
   layout: z
     .enum(["classic", "minimal", "line", "serif", "bold", "columns"])
     .optional(),
+  // 旧字段仍表示右栏占比，放宽取值后可让左右任一栏较宽。
+  sidebarWidth: z.number().int().min(sidebarWidth.min).max(sidebarWidth.max).optional(),
   color: z
     .string()
     .regex(/^#[0-9a-f]{6}$/i)

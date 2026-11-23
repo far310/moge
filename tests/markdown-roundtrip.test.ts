@@ -23,6 +23,20 @@ it("协作 Markdown 往返保留局部字体和有序列表样式", () => {
   expect(schema.nodeFromJSON(manager.parse(output)).eq(schema.nodeFromJSON(doc))).toBe(true);
 });
 
+/** 服务端投影不依赖 DOM，连续和独立的显式换行都保留原有节点数量。 */
+it("协作 Markdown 往返保留显式硬换行", () => {
+  const manager = markdownManager();
+  const doc = manager.parse("甲<br/><BR />乙\n\n<br/>\n\n`<br/>`");
+  expect(doc.content?.map((node) => node.content?.map((inline) => inline.type))).toEqual([
+    ["text", "hardBreak", "hardBreak", "text"],
+    ["hardBreak"],
+    ["text"],
+  ]);
+  const output = "甲<br/><br/>乙\n\n<br/>\n\n`<br/>`";
+  expect(manager.serialize(doc)).toBe(output);
+  expect(manager.parse(output)).toEqual(doc);
+});
+
 describe.each([
   ["编辑器", EditorIconNode],
   ["服务端", SharedIconNode],
@@ -60,4 +74,33 @@ describe.each([
       "icon:unknown",
     );
   });
+});
+
+/** 清空一栏后，重新解析和序列化仍保留两栏及其边界。 */
+it("相邻的空栏与非空栏可以往返", () => {
+  const manager = markdownManager();
+  const source = "::: left\n\n:::\n\n::: right\nicon:phone 138 0000 0000\n:::";
+  const parsed = manager.parse(source);
+  expect(parsed.content?.map((node) => [node.type, node.attrs?.side])).toEqual([
+    ["layoutBlock", "left"],
+    ["layoutBlock", "right"],
+  ]);
+  expect(parsed.content?.[0].content).toEqual([{ type: "paragraph" }]);
+  const output = manager.serialize(parsed);
+  expect(output).toBe(source);
+  expect(manager.parse(output)).toEqual(parsed);
+});
+
+/** 章节栏位附着于标题节点，协作投影中改名后仍保留栏位及对齐。 */
+it("章节分栏经过协作 Markdown 往返后随标题保留", () => {
+  const manager = markdownManager();
+  const source = "# 姓名\n\n::: align=center\n\n## 技能<!--resume:sidebar-->\n\n::: endalign\n\n示例\n\n## 技能\n\n同名章节";
+  const doc = manager.parse(source);
+  const heading = doc.content?.[1];
+  expect(heading?.attrs).toMatchObject({ sidebar: true, textAlign: "center" });
+  if (heading) heading.content = [{ type: "text", text: "技术能力" }];
+  const output = manager.serialize(doc);
+  expect(output).toContain("## 技术能力<!--resume:sidebar-->");
+  const schema = documentSchema();
+  expect(schema.nodeFromJSON(manager.parse(output)).eq(schema.nodeFromJSON(doc))).toBe(true);
 });

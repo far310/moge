@@ -380,3 +380,51 @@
 .resume-paper img[data-resume-image-align="left"] { margin-inline: 0 auto; }
 .resume-paper img[data-resume-image-align="center"] { margin-inline: auto; }
 .resume-paper img[data-resume-image-align="right"] { margin-inline: auto 0; }
+
+/* 左右栏各自向下排版，百分比以扣除栏距后的纸面宽度为基准。 */
+.resume-paper[data-section-columns] {
+  column-count: auto;
+}
+
+.resume-section-columns {
+  position: relative;
+  --resume-column-gap: 24px;
+  display: grid;
+  grid-template-columns: minmax(0, calc((100% - var(--resume-column-gap)) * var(--resume-left-ratio))) minmax(0, 1fr);
+  column-gap: var(--resume-column-gap);
+  align-items: stretch;
+}
+
+/* 设计模板时可直接拖动纸面栏界；普通预览不渲染该控件。 */
+.resume-column-resizer {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  bottom: 0;
+  left: calc((100% - var(--resume-column-gap)) * var(--resume-left-ratio));
+  width: var(--resume-column-gap);
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.resume-column-resizer::after {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 3px;
+  height: 32px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--resume-color) 60%, transparent);
+  content: "";
+  transform: translate(-50%, -50%);
+}
+
+.resume-column-resizer:hover::after,
+.resume-column-resizer:focus-visible::after {
+  background: var(--resume-color);
+}
+
+.resume-column-resizer:focus-visible {
+  outline: 2px solid var(--resume-color);
+  outline-offset: 1px;
+}
