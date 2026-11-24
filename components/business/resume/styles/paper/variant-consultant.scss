@@ -1,0 +1,25 @@
+// 144 · 灰条履历 · 实施顾问
+// 深灰短标和浅灰通栏标题，项目用原生编号列表。
+
+.resume-paper[data-paper-variant="consultant"] {
+  color: #1d1d1d;
+  .resume-page-header {
+    position: relative;
+    min-height: 50px;
+    border-bottom: 1px solid #e6e6e6;
+    h1 { color: #161616; font-size: 2.1em; letter-spacing: 0.13em; }
+    &::after {
+      content: "个人简历";
+      position: absolute;
+      top: 0;
+      right: 0;
+      background: #242424;
+      color: #fff;
+      padding: 5px 11px;
+      font-size: 1.1em;
+      font-weight: 650;
+    }
+  }
+  h2 { background: #f1f1f1; color: #1a1a1a; border: 0; border-left: 5px solid #222; padding: 3px 10px; }
+  .resume-page-entry + .resume-page-entry { margin-top: 158px; }
+}

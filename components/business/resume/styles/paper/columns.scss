@@ -1,7 +1,8 @@
 // 模板结构：双栏 · 简约（theme-columns）
 // 业务域：模板中心、编辑器预览、首页模板展示。
 
-.theme-columns {
+/* 只有未保存实际栏位的旧稿使用纸面自动换栏。 */
+.theme-columns:not([data-section-columns]) {
   column-count: 2;
   column-gap: 30px;
 
@@ -13,8 +14,9 @@
   .resume-section {
     break-inside: avoid;
   }
+}
 
-  .resume-row > div {
-    font-size: 0.86em;
-  }
+/* 双栏基础样式的文字比例也适用于已经写入原稿的栏位。 */
+.theme-columns .resume-row > div {
+  font-size: 0.86em;
 }

@@ -12,8 +12,8 @@ export function isMarkdownAlignment(value: unknown): value is MarkdownAlignment 
 export const markdownAlignmentOpening = /^::: align=(left|center|right|justify)[ \t]*$/;
 export const markdownAlignmentClosing = /^::: endalign[ \t]*$/;
 
-/** 匹配一个对齐块，包含起止行与正文，保留围栏之后的换行。 */
-export const markdownAlignmentBlock = /^::: align=(left|center|right|justify)[ \t]*\n\n((?:(?!^::: align=)[\s\S])*?)\n\n::: endalign[ \t]*(?=\n|$)/m;
+/** 匹配一个对齐块，支持两种原稿换行，保留围栏之后的换行。 */
+export const markdownAlignmentBlock = /^::: align=(left|center|right|justify)[ \t]*\r?\n\r?\n((?:(?!^::: align=)[\s\S])*?)\r?\n\r?\n::: endalign[ \t]*(?=\r?\n|$)/m;
 
 /** 写入可往返转换的对齐块，空行让普通 Markdown 解析器保留段落和标题结构。 */
 export function formatAlignedMarkdown(content: string, alignment: MarkdownAlignment) {

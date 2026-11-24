@@ -258,6 +258,12 @@
   }
 }
 
+/* 正文旁和双栏中缝共用块按钮的尺寸，右栏入口不遮住左栏内容。 */
+.simple-editor-wrapper[data-block-tools] {
+  --simple-block-button-width: clamp(18px, 2.45vw, 24px);
+  --simple-block-gutter: calc(2 * var(--simple-block-button-width) + 8px);
+}
+
 /* 为两个块按钮及其与正文之间的 8px 间距预留空间，避免窄屏裁切按钮。 */
 .simple-editor-wrapper[data-block-tools] .simple-editor-content .simple-editor {
   padding-inline-start: clamp(46px, calc(5vw + 8px), 60px);
@@ -275,7 +281,7 @@
   .tiptap-button {
     display: grid;
     place-items: center;
-    width: clamp(18px, 2.45vw, 24px);
+    width: var(--simple-block-button-width);
 
     &[aria-haspopup="menu"] {
       cursor: grab;
@@ -368,7 +374,8 @@
 }
 
 /* 章节选择和手柄沿用正文的主题选中态，滚动时随正文移动。 */
-.simple-editor > .simple-chapter-selected {
+/* 章内高亮跟随实际被选中的块，也适用于双栏正文。 */
+.simple-editor .simple-chapter-selected {
   outline: 2px solid var(--tt-selection-color);
   background-color: var(--tt-selection-color);
   border-radius: var(--tt-radius-sm);
@@ -958,7 +965,7 @@
   }
 }
 
-/* 相邻的左右栏在可视化正文同排，其他块仍占满正文宽度。 */
+/* 只有顶层左右布局同排；双栏内的布局块各占一整行。 */
 .simple-editor:has(> .simple-layout-left) {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -971,7 +978,7 @@
 }
 
 /* 栏内手柄保持固定在各栏上角；外侧入口直接复用普通块菜单。 */
-.simple-editor > .layout-block {
+.simple-editor .layout-block {
   > .simple-layout-grip {
     position: absolute;
     display: none;
@@ -1009,19 +1016,76 @@
   }
 
   &.simple-layout-selected {
-    outline: 2px solid var(--tt-selection-color);
-    background: var(--tt-selection-color);
+    /* 保留浅底，用实色轮廓标出所选栏；内收轮廓避免在双栏边缘被裁切。 */
+    outline: 2px solid var(--tt-cursor-color, var(--accent));
+    outline-offset: -1px;
+    background-color: var(--tt-selection-color, color-mix(in oklab, var(--accent) 22%, transparent));
   }
 
 }
 
-.simple-editor-wrapper[data-block-tools] .simple-editor > .layout-block > .simple-layout-grip {
+/* 两种排版结果在编辑区统一标为「双栏」，不把自动流排显示成另一项功能。 */
+.simple-editor > :is([data-columns="true"], [data-columns-flow="true"])::before {
+  content: "双栏";
+  position: absolute;
+  inset-block-start: 6px;
+  inset-inline-start: 10px;
+  color: var(--editor-simple-toolbar-icon);
+  font-size: 10px;
+}
+
+/* 双栏拥有两个独立编辑栏位，不复用左右布局的拖动手柄和宽度状态。 */
+.simple-editor > [data-columns="true"] {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  min-height: 72px;
+  margin-block: 10px;
+  padding: 28px 10px 8px;
+  border: 1px dashed var(--editor-simple-toolbar-border);
+  border-radius: 4px;
+  gap: var(--simple-block-gutter, 16px);
+
+  > [data-column] {
+    min-width: 0;
+    min-height: 32px;
+  }
+  > [data-column="left"] { border-inline-end: 1px dashed var(--editor-simple-toolbar-border); padding-inline-end: 8px; }
+  > [data-column="right"] { padding-inline-start: 8px; }
+}
+
+/* 旧稿的连续双栏仍以两列显示。 */
+.simple-editor > [data-columns-flow="true"] {
+  position: relative;
+  min-height: 64px;
+  margin-block: 10px;
+  padding: 26px 10px 8px;
+  border: 1px dashed var(--editor-simple-toolbar-border);
+  border-radius: 4px;
+  column-count: 2;
+  column-gap: var(--simple-block-gutter, 16px);
+  column-rule: 1px dashed var(--editor-simple-toolbar-border);
+}
+
+/* 旧流排优先保留标题和下一块，并让左右布局成组换列。 */
+.simple-editor > [data-columns-flow] {
+  > :is(h1, h2, h3, h4, h5, h6) {
+    break-inside: avoid;
+    break-after: avoid-column;
+  }
+  > :is(h1, h2, h3, h4, h5, h6) + * { break-before: avoid-column; }
+  > .layout-block { break-inside: avoid; }
+  > .simple-layout-left { break-after: avoid-column; }
+  > .simple-layout-right { break-before: avoid-column; }
+}
+
+.simple-editor-wrapper[data-block-tools] .simple-editor .layout-block > .simple-layout-grip {
   display: grid;
   place-items: center;
 }
 
 /* 整组入口只在左栏 hover 或键盘聚焦时出现，避免常驻遮挡正文。 */
-/* 整行的跟手预览保留两个栏位，不把它们画成上下两块。 */
+/* 顶层整组使用并排拖影；双栏内则沿用正文的上下堆叠。 */
 .simple-block-drag-preview.simple-layout-drag-row {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

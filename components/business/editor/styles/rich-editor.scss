@@ -99,6 +99,30 @@
 .rich-content .layout-block-right:before {
   content: "右侧布局";
 }
+.rich-content [data-columns="true"] {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+.rich-content [data-columns="true"] > [data-column="left"] {
+  border-right: 1px dashed #dfe5f3;
+  padding-right: 9px;
+}
+.rich-content [data-columns="true"] > [data-column="right"] {
+  padding-left: 9px;
+}
+.rich-content [data-columns-flow="true"] {
+  column-count: 2;
+  column-gap: 18px;
+  column-rule: 1px dashed #dfe5f3;
+
+  /* 旧流排换列时让标题和下一块正文尽量同栏。 */
+  > :is(h1, h2, h3, h4, h5, h6) {
+    break-inside: avoid;
+    break-after: avoid-column;
+  }
+  > :is(h1, h2, h3, h4, h5, h6) + * { break-before: avoid-column; }
+}
 .rich-content img {
   max-height: 300px;
 }

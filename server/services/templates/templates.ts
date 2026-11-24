@@ -86,13 +86,14 @@ export async function publishedTemplates() {
       };
     });
 }
+/** 补齐内置目录及其可编辑草稿，已有模板保持数据库中的版本。 */
 export async function seedTemplates() {
   for (const [i, t] of bundled.entries())
     await db()
       .insert(templateRows)
       .values({
         id: t.id,
-        draft: { ...t, premium: false, cover: "" },
+        draft: { ...t, appearance: t.publishedAppearance, layout: t.publishedAppearance?.layout, premium: false, cover: "" },
         published: { ...t, premium: false, cover: "" },
         active: true,
         position: i,

@@ -2,9 +2,11 @@
 
 import { normalizeResumeImageUrl, resumeMarkdownLimit } from "@/features/resume/markdown/image";
 import { markdownHardBreak } from "@/features/resume/markdown/hard-break";
-import { splitMarkdownColumns } from "@/features/editor/content/markdown-layout-selection";
+import { formatColumnBlock } from "@/features/resume/markdown/columns";
+import { assignMarkdownToColumns, splitMarkdownColumns } from "@/features/editor/content/markdown-layout-selection";
+import { useNotice } from "@/components/common/feedback/notice-provider";
 import { useMemo, useState, type RefObject, type ReactNode } from "react";
-import { Button, TextField, Label, Input, FieldError } from "@heroui/react";
+import { Button, TextField, Label, Input, FieldError, ColorArea, ColorField, ColorPicker, ColorSlider, ColorSwatch, parseColor } from "@heroui/react";
 import { Dialog } from "@/components/ui/overlay/dialog";
 import type { MarkdownSourceHandle } from "./markdown-source";
 import { SimpleToolbar } from "../v2/template/simple-toolbar";
@@ -26,8 +28,15 @@ import { CodeBlockIcon } from "../v2/template/tiptap-icons/code-block-icon";
 import { BlockquoteIcon } from "../v2/template/tiptap-icons/blockquote-icon";
 import { Undo2Icon } from "../v2/template/tiptap-icons/undo2-icon";
 import { Redo2Icon } from "../v2/template/tiptap-icons/redo2-icon";
-import { HighlighterIcon } from "../v2/template/tiptap-icons/highlighter-icon";
 import { LinkIcon } from "../v2/template/tiptap-icons/link-icon";
+import { SearchAndReplaceButton } from "../v2/template/tiptap-ui/search-and-replace/search-and-replace";
+import { MoonStarIcon } from "../v2/template/tiptap-icons/moon-star-icon";
+import { SunIcon } from "../v2/template/tiptap-icons/sun-icon";
+import { ChevronDown } from "lucide-react";
+import { normalizeResumeTextColor, resumeTextColors } from "@/features/resume/markdown/text-colors";
+import { Popover, PopoverTrigger, PopoverContent } from "../v2/template/tiptap-ui-primitive/popover";
+import { Card } from "../v2/template/tiptap-ui-primitive/card";
+import { BanIcon } from "../v2/template/tiptap-icons/ban-icon";
 import {
   formatAlignedMarkdown,
   isMarkdownAlignment,
@@ -59,6 +68,7 @@ export function MarkdownToolbar({
   cursor?: number;
   onInsertIcon?: () => void;
 }) {
+  const notice = useNotice();
   const [insert, setInsert] = useState<{
     type: "link" | "image";
     start: number;
@@ -66,6 +76,14 @@ export function MarkdownToolbar({
   } | null>(null);
   const [url, setUrl] = useState("");
   const [error, setError] = useState("");
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchText, setSearchText] = useState("");
+  const [replaceText, setReplaceText] = useState("");
+  const [searchError, setSearchError] = useState("");
+  const [dark, setDark] = useState(false);
+  const [colorPopoverOpen, setColorPopoverOpen] = useState(false);
+  const [customColorKind, setCustomColorKind] = useState<"text" | "highlight" | null>(null);
+  const [customColor, setCustomColor] = useState(() => parseColor("#4388d1"));
 
   function selection() {
     return (
@@ -113,6 +131,53 @@ export function MarkdownToolbar({
         start + delimiter.length + selected.length,
       );
     }
+  }
+  /** 为当前选区写入白名单颜色标签；无选区时插入可直接替换的占位文字。 */
+  function applyColor(kind: "text" | "highlight", color: string | null) {
+    const { start, end } = selection();
+    const selected = markdown.slice(start, end) || (kind === "text" ? "文字内容" : "高亮内容");
+    const tag = kind === "text" ? "span" : "mark";
+    const attribute = kind === "text" ? "data-resume-color" : "data-resume-background";
+    const closingTag = `</${tag}>`;
+    const openingPattern = new RegExp(`<${tag} ${attribute}="#[\\da-f]{6}">`, "gi");
+    let enclosing: { start: number; end: number; contentStart: number; contentEnd: number } | null = null;
+    for (const match of markdown.matchAll(openingPattern)) {
+      const openingEnd = (match.index ?? 0) + match[0].length;
+      if (openingEnd > start) break;
+      const closingStart = markdown.indexOf(closingTag, Math.max(end, openingEnd));
+      if (closingStart >= end) {
+        enclosing = { start: match.index ?? 0, end: closingStart + closingTag.length, contentStart: openingEnd, contentEnd: closingStart };
+      }
+    }
+    // 选区落在颜色标签内时，清除整层标签而不影响其中的粗体、链接等 Markdown 标记。
+    if (!color && enclosing) {
+      const content = markdown.slice(enclosing.contentStart, enclosing.contentEnd);
+      const nextStart = Math.max(enclosing.start, start - (enclosing.contentStart - enclosing.start));
+      const nextEnd = nextStart + Math.max(0, end - start);
+      replace(enclosing.start, enclosing.end, content, nextStart, nextEnd);
+      setColorPopoverOpen(false);
+      return;
+    }
+    const opening = color ? `<${tag} ${attribute}="${color}">` : "";
+    const closing = color ? `</${tag}>` : "";
+    const wrapper = new RegExp(`<${tag} ${attribute}="#[\\da-f]{6}">([\\s\\S]*?)</${tag}>`, "gi");
+    const content = color ? `${opening}${selected}${closing}` : selected.replace(wrapper, "$1");
+    const selectionStart = start + opening.length;
+    replace(start, end, content, selectionStart, selectionStart + selected.length);
+    setColorPopoverOpen(false);
+  }
+  /** 打开自定义取色器，并按文字或高亮用途提供合适的初始色。 */
+  function openCustomColor(kind: "text" | "highlight") {
+    setCustomColor(parseColor(kind === "text" ? "#4388d1" : "#dff6e7"));
+    setCustomColorKind(kind);
+  }
+  /** 将 HeroUI 取色器的结果规范化后写入 Markdown，避免输出非白名单色值。 */
+  function applyCustomColor() {
+    if (!customColorKind) return;
+    const color = normalizeResumeTextColor(customColor.toString("hex"));
+    if (!color) return;
+    applyColor(customColorKind, color);
+    setCustomColorKind(null);
   }
   function block(
     kind: "heading1" | "heading2" | "heading3" | "heading4" | "bulletList" | "orderedList" | "taskList" | "blockquote",
@@ -260,7 +325,6 @@ export function MarkdownToolbar({
     italic: () => mark("*", "斜体内容"),
     underline: () => mark("++", "下划线内容"),
     strike: () => mark("~~", "删除线内容"),
-    highlight: () => mark("==", "高亮内容"),
     code: () => mark("`", "代码"),
     blockquote: () => block("blockquote"),
     rule: () => snippet("---", true),
@@ -273,6 +337,22 @@ export function MarkdownToolbar({
       const { start, end } = selection();
       const [left, right] = start === end ? ["左侧内容", "右侧内容"] : splitMarkdownColumns(markdown.slice(start, end));
       snippet(`::: left\n${left}\n:::\n::: right\n${right}\n:::`, true);
+    },
+    /** 有选区时保留源码正文并保存栏位分配；空光标沿用双栏模板。 */
+    columns: () => {
+      const { start, end } = selection();
+      if (start === end) {
+        snippet(formatColumnBlock("左栏内容", "右栏内容"), true);
+        return;
+      }
+      const result = assignMarkdownToColumns(markdown, start, end);
+      if (!result) {
+        notice("当前选区无法分栏，请在已有双栏之外选中完整正文");
+        return;
+      }
+      const prefix = result.start > 0 && markdown[result.start - 1] !== "\n" ? "\n\n" : "";
+      const suffix = result.end < markdown.length && markdown[result.end] !== "\n" ? "\n\n" : "";
+      replace(result.start, result.end, prefix + formatColumnBlock(result.left, result.right) + suffix);
     },
   };
   /** 根据 CodeMirror 光标行解析 Markdown 格式，源码命令仍由 CodeMirror 执行。 */
@@ -313,12 +393,12 @@ export function MarkdownToolbar({
   const ListTypeIcon = list === "ordered" ? ListOrderedIcon : list === "task" ? ListTodoIcon : ListIcon;
   const formatStatus = useMemo(() => ({
     bold: /\*\*[^*]+\*\*/.test(lineText), italic: /(?<!\*)\*[^*]+\*(?!\*)/.test(lineText),
-    underline: /\+\+[^+]+\+\+/.test(lineText), highlight: /==[^=]+==/.test(lineText),
+    underline: /\+\+[^+]+\+\+/.test(lineText), highlight: /==[^=]+==/.test(lineText) || /<mark data-resume-background="#[\da-f]{6}">/.test(lineText),
   }), [lineText]);
   return (
     <>
       <SimpleToolbar
-        label="Markdown 格式工具栏" end={end}
+        label="Markdown 格式工具栏" end={end} dark={dark}
         history={<><TemplateButton variant="ghost" aria-label="撤销" tooltip="撤销" disabled={!canUndo} onClick={undo}><Undo2Icon className="tiptap-button-icon" /></TemplateButton><TemplateButton variant="ghost" aria-label="重做" tooltip="重做" disabled={!canRedo} onClick={redo}><Redo2Icon className="tiptap-button-icon" /></TemplateButton></>}
         blocks={<><ToolbarChoiceMenu label="标题" icon={<HeadingIcon className="tiptap-button-icon" />} choices={blockChoices} /><ToolbarChoiceMenu label="列表" icon={<ListTypeIcon className="tiptap-button-icon" />} choices={listChoices} /><TextAlignmentMenu selected={isMarkdownAlignment(currentAlignment) ? currentAlignment : undefined} disabled={!editable || !selectedAlignments.size} onAlign={align} /></>}
         marks={(
@@ -327,12 +407,89 @@ export function MarkdownToolbar({
             <TemplateButton variant="ghost" aria-label="粗体" tooltip="粗体" data-active-state={formatStatus.bold ? "on" : "off"} onClick={actions.bold}><BoldIcon className="tiptap-button-icon" /></TemplateButton>
             <TemplateButton variant="ghost" aria-label="斜体" tooltip="斜体" data-active-state={formatStatus.italic ? "on" : "off"} onClick={actions.italic}><ItalicIcon className="tiptap-button-icon" /></TemplateButton>
             <TemplateButton variant="ghost" aria-label="下划线" tooltip="下划线" data-active-state={formatStatus.underline ? "on" : "off"} onClick={actions.underline}><UnderlineIcon className="tiptap-button-icon" /></TemplateButton>
-            <TemplateButton variant="ghost" aria-label="高亮" tooltip="高亮" data-active-state={formatStatus.highlight ? "on" : "off"} onClick={actions.highlight}><HighlighterIcon className="tiptap-button-icon" /></TemplateButton>
+            <Popover open={colorPopoverOpen} onOpenChange={setColorPopoverOpen}>
+              <PopoverTrigger asChild>
+                <TemplateButton variant="ghost" aria-label="文字颜色和高亮" tooltip="文字颜色和高亮" aria-expanded={colorPopoverOpen} className="simple-color-trigger" data-active-state={formatStatus.highlight ? "on" : "off"}>
+                  <span className="simple-color-trigger-icon" aria-hidden="true">A</span>
+                  <ChevronDown className="tiptap-button-dropdown-small" aria-hidden="true" />
+                </TemplateButton>
+              </PopoverTrigger>
+              <PopoverContent aria-label="文字颜色和高亮" className="simple-color-popover-content">
+                <Card className="simple-color-popover">
+                  {(["text", "highlight"] as const).map((kind) => {
+                    const title = kind === "text" ? "文字颜色" : "高亮颜色";
+                    const isCustom = customColorKind === kind;
+                    return (
+                      <section key={kind} className="simple-color-section" aria-label={title}>
+                        <div className="simple-color-section-header">
+                          <h3 className="simple-color-section-title">{title}</h3>
+                          <Button type="button" variant="ghost" size="sm" className="simple-color-custom-trigger" aria-label={isCustom ? `返回${title}色板` : `自定义${title}`} onPress={() => (isCustom ? setCustomColorKind(null) : openCustomColor(kind))}>
+                            {isCustom ? "返回色板" : "自定义"}
+                          </Button>
+                        </div>
+                        {isCustom ? (
+                          <div className="simple-color-custom-picker">
+                            <ColorPicker value={customColor} onChange={setCustomColor}>
+                              <ColorArea aria-label="颜色区域" colorSpace="hsb" xChannel="saturation" yChannel="brightness" className="studio-theme-area"><ColorArea.Thumb /></ColorArea>
+                              <ColorSlider aria-label="色相" channel="hue" colorSpace="hsb" className="studio-theme-slider"><ColorSlider.Track><ColorSlider.Thumb /></ColorSlider.Track></ColorSlider>
+                              <ColorField aria-label="十六进制色值" className="studio-theme-field"><ColorField.Group variant="secondary"><ColorField.Prefix><ColorSwatch size="xs" /></ColorField.Prefix><ColorField.Input /></ColorField.Group></ColorField>
+                            </ColorPicker>
+                            <Button type="button" className="simple-color-apply" size="sm" variant="primary" onPress={applyCustomColor}>应用</Button>
+                          </div>
+                        ) : (
+                          <div className="simple-color-grid">
+                            {kind === "text" ? (
+                              <TemplateButton variant="ghost" className="simple-color-swatch simple-color-swatch-clear" aria-label="默认文字颜色" tooltip="默认文字颜色" onClick={() => applyColor("text", null)}><span aria-hidden="true">A</span></TemplateButton>
+                            ) : (
+                              <TemplateButton variant="ghost" className="simple-color-swatch simple-color-swatch-clear" aria-label="清除高亮" tooltip="清除高亮" onClick={() => applyColor("highlight", null)}><BanIcon className="tiptap-button-icon" /></TemplateButton>
+                            )}
+                            {kind === "highlight" && <TemplateButton variant="ghost" className="simple-color-swatch" data-kind="highlight" aria-label="白色" tooltip="白色" onClick={() => applyColor("highlight", "#ffffff")} style={{ "--simple-color-value": "#ffffff" } as React.CSSProperties} />}
+                            {resumeTextColors.map(({ key, label, text, background }) => {
+                              const value = kind === "text" ? text : background;
+                              return <TemplateButton key={key} variant="ghost" className="simple-color-swatch" data-kind={kind === "text" ? "text" : "highlight"} aria-label={label} tooltip={label} onClick={() => applyColor(kind, normalizeResumeTextColor(value))} style={{ "--simple-color-value": value } as React.CSSProperties}>{kind === "text" && <span aria-hidden="true">A</span>}</TemplateButton>;
+                            })}
+                          </div>
+                        )}
+                      </section>
+                    );
+                  })}
+                </Card>
+              </PopoverContent>
+            </Popover>
             <TemplateButton variant="ghost" aria-label="链接" tooltip="链接" onClick={actions.link}><LinkIcon className="tiptap-button-icon" /></TemplateButton>
           </>
         )}
-        menus={<><MoreFormattingMenu choices={markChoices} /><InsertMenu actions={{ layout: actions.layout, rule: actions.rule, break: actions.break }} onImage={actions.image} onInsertIcon={onInsertIcon} onInsertTable={(rows, cols) => snippet(`| ${Array.from({ length: cols }, (_, i) => `标题 ${i + 1}`).join(" | ")} |\n| ${Array.from({ length: cols }, () => "---").join(" | ")} |\n${Array.from({ length: rows - 1 }, () => `| ${Array.from({ length: cols }, () => "内容").join(" | ")} |`).join("\n")}`, true)} disabled={!editable} /></>}
+        menus={<><MoreFormattingMenu choices={markChoices} /><InsertMenu actions={{ layout: actions.layout, columns: actions.columns, rule: actions.rule, break: actions.break }} onImage={actions.image} onInsertIcon={onInsertIcon} onInsertTable={(rows, cols) => snippet(`| ${Array.from({ length: cols }, (_, i) => `标题 ${i + 1}`).join(" | ")} |\n| ${Array.from({ length: cols }, () => "---").join(" | ")} |\n${Array.from({ length: rows - 1 }, () => `| ${Array.from({ length: cols }, () => "内容").join(" | ")} |`).join("\n")}`, true)} disabled={!editable} /></>}
+        utilities={<><SearchAndReplaceButton aria-expanded={searchOpen} data-active-state={searchOpen ? "on" : "off"} onClick={() => setSearchOpen(true)} /><TemplateButton variant="ghost" aria-label={dark ? "切换浅色主题" : "切换深色主题"} tooltip={dark ? "浅色主题" : "深色主题"} onClick={() => setDark((value) => !value)}>{dark ? <SunIcon className="tiptap-button-icon" /> : <MoonStarIcon className="tiptap-button-icon" />}</TemplateButton></>}
       />
+      <Dialog open={searchOpen} onClose={() => setSearchOpen(false)} title="查找和替换">
+        <form className="form-stack" onSubmit={(event) => {
+          event.preventDefault();
+          if (!searchText) {
+            setSearchError("请输入要查找的内容");
+            return;
+          }
+          const escaped = searchText.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+          const matches = markdown.match(new RegExp(escaped, "g"))?.length ?? 0;
+          if (!matches) {
+            setSearchError("没有找到匹配内容");
+            return;
+          }
+          // 使用回调返回替换文本，避免用户输入的 `$&`、`$1` 被正则替换语义解释。
+          const next = markdown.replace(new RegExp(escaped, "g"), () => replaceText);
+          replace(0, markdown.length, next, Math.min(cursor, next.length));
+          setSearchError(`已替换 ${matches} 处`);
+        }}>
+          <TextField value={searchText} onChange={(value) => { setSearchText(value); setSearchError(""); }}>
+            <Label>查找</Label><Input autoFocus placeholder="输入要查找的内容" />
+          </TextField>
+          <TextField value={replaceText} onChange={setReplaceText}>
+            <Label>替换为</Label><Input placeholder="输入替换内容" />
+          </TextField>
+          {searchError && <p role="status" className="muted">{searchError}</p>}
+          <Button type="submit" className="primary-btn" isDisabled={!editable}>全部替换</Button>
+        </form>
+      </Dialog>
       <Dialog
         open={!!insert}
         onClose={() => setInsert(null)}

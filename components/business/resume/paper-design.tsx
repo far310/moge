@@ -1,12 +1,13 @@
 "use client";
 
-import { createContext, useContext, useEffect, useRef, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { cn } from "cn";
 import { GripVertical } from "lucide-react";
 import { clampLeftColumn, formatColumnRatio } from "@/features/resume/markdown/section-column";
 
-/** 以原稿偏移标记整章、三级条目、局部整栏及栏内单项。 */
+/** 以原稿偏移标记章节、局部布局与独立双栏中的来源和落点。 */
 export type PaperDrop = {
-  kind: "section" | "subsection" | "row" | "row-item" | "header-lane";
+  kind: "section" | "subsection" | "row" | "row-item" | "header-lane" | "layout-group" | "column-item" | "column-section" | "column-lane" | "column-frame";
   group: number;
   side: "left" | "right";
   start?: number;
@@ -34,6 +35,11 @@ function dropAttributes(target: PaperDrop) {
   };
 }
 
+/** 双栏只接受可定位到已有栏位或明确正文边界的单项落点。 */
+function isColumnItemTarget(kind: string | undefined) {
+  return kind === "column-lane" || kind === "column-item" || kind === "column-section";
+}
+
 /** 固定来源和手势身份，只按动画帧更新拖影及落点。 */
 type PaperDrag = {
   pointer: number;
@@ -52,10 +58,12 @@ type PaperDrag = {
 };
 
 /** 用鼠标或触控拖放纸面块，键盘可通过把手换栏或移动子项。 */
-export function PaperDragBlock({ item, label, children }: {
+export function PaperDragBlock({ item, label, children, className, style }: {
   item: PaperDrop;
   label: string;
   children: ReactNode;
+  className?: string;
+  style?: CSSProperties;
 }) {
   const design = useContext(PaperDesignContext);
   const { markdown, onDrop } = design ?? {};
@@ -85,12 +93,21 @@ export function PaperDragBlock({ item, label, children }: {
     if (!drag.ghost) return;
     drag.ghost.style.transform = `translate3d(${drag.x + 12}px, ${drag.y + 12}px, 0)`;
     const paper = drag.origin.closest(".resume-paper");
+    const layoutGroup = item.kind === "layout-group";
+    const fromDoubleColumn = item.kind === "column-item" || item.kind === "column-section";
     let target: HTMLElement | null | undefined = document.elementFromPoint(drag.x, drag.y)?.closest<HTMLElement>("[data-paper-drop]");
     while (target) {
       const kind = target.dataset.paperDrop;
+      if (layoutGroup && kind && ["layout-group", "column-lane", "column-item", "column-section", "column-frame", "section"].includes(kind)
+          && (kind !== "section" || target.dataset.dropStart !== undefined) && !drag.origin.contains(target)) break;
+      if (item.kind === "row-item" && isColumnItemTarget(kind)) break;
+      if (fromDoubleColumn && (kind === "column-frame" || (kind === "section" && target.dataset.dropStart !== undefined)
+          || (item.kind === "column-item" && kind === "header-lane" && target.dataset.dropTop === "true"))) break;
       const match = kind === item.kind ||
-        (item.kind === "subsection" && kind === "section" && target.dataset.dropStart !== undefined && !target.contains(drag.origin)) ||
-        (item.kind === "row-item" && (kind === "row" || kind === "header-lane"));
+        (item.kind === "subsection" && (kind === "section" || kind === "column-section")
+          && target.dataset.dropStart !== undefined && !target.contains(drag.origin)) ||
+        (item.kind === "row-item" && (kind === "row" || kind === "header-lane")) ||
+        ((item.kind === "column-item" || item.kind === "column-section") && kind === "column-lane");
       if (match && (item.header !== undefined
         ? Number(target.dataset.dropHeader) === item.header
         : Number(target.dataset.dropGroup) === item.group && target.dataset.dropHeader === undefined)) break;
@@ -102,7 +119,6 @@ export function PaperDragBlock({ item, label, children }: {
     const isOnPaper = bounds && drag.x >= bounds.left && drag.x <= bounds.right &&
       drag.y >= bounds.top && drag.y <= bounds.bottom;
     const deltaX = Math.abs(drag.x - drag.startX);
-    const deltaY = Math.abs(drag.y - drag.startY);
     const aimingAtSide = item.top && target?.dataset.dropTop === "true" && deltaX >= 12;
     if (header && isOnPaper && (!target || aimingAtSide)) {
       const side = drag.x < (bounds.left + bounds.right) / 2 ? "left" : "right";
@@ -110,16 +126,28 @@ export function PaperDragBlock({ item, label, children }: {
         `[data-drop-header="${item.header}"][data-drop-side="${side}"]:not([data-drop-top]):is([data-paper-drop="row"], [data-paper-drop="header-lane"])`,
       );
     }
+    if ((layoutGroup || fromDoubleColumn) && isOnPaper && !target) {
+      // 栏外普通正文没有把手时，通过源双栏的上下边缘接收拖出的内容。
+      const frame = drag.origin.closest<HTMLElement>('[data-paper-drop="column-frame"]');
+      const frameBounds = frame?.getBoundingClientRect();
+      if (frameBounds && (drag.y < frameBounds.top || drag.y > frameBounds.bottom)) target = frame;
+    }
     const side = target?.dataset.dropSide === "right" ? "right" : "left";
     // 放在栏内空白处时追加。整章落点则由章节自身的源码位置定位。
     const rowColumn = item.kind === "row-item" && (target?.dataset.paperDrop === "row" || target?.dataset.paperDrop === "header-lane");
     const top = target?.dataset.dropTop === "true";
-    const intoChapter = item.kind === "subsection" && target?.dataset.paperDrop === "section";
+    const intoChapter = item.kind === "subsection" &&
+      (target?.dataset.paperDrop === "section" || target?.dataset.paperDrop === "column-section");
     const start = rowColumn || target?.dataset.dropStart === undefined ? undefined : Number(target.dataset.dropStart);
+    // 页眉或旧左右布局的同名物理栏与独立双栏仍是不同的区域。
+    const intoDoubleColumn = item.kind === "row-item" && isColumnItemTarget(target?.dataset.paperDrop);
+    const outOfDoubleColumn = fromDoubleColumn && ["column-frame", "section", "header-lane"].includes(target?.dataset.paperDrop ?? "");
     const sameColumn = start === undefined && side === item.side && top === !!item.top;
     // 同栏空白也可追加，已在末尾的项目则不显示落点。
-    const canAppend = rowColumn && drag.origin.nextElementSibling?.matches('[data-paper-drop="row-item"]');
-    if (!target || !paper?.contains(target) || start === item.start || (sameColumn && !canAppend)) {
+    const canAppend = (rowColumn || target?.dataset.paperDrop === "column-lane") &&
+      !!drag.origin.nextElementSibling?.matches(`[data-paper-drop="${item.kind}"]`);
+    if (!target || !paper?.contains(target) || start === item.start
+        || (!layoutGroup && !intoDoubleColumn && !outOfDoubleColumn && sameColumn && !canAppend)) {
       target = undefined;
     }
     if (drag.highlight !== target) drag.highlight?.removeAttribute("data-drop-highlight");
@@ -129,7 +157,10 @@ export function PaperDragBlock({ item, label, children }: {
     const rect = target.getBoundingClientRect();
     const after = start !== undefined && drag.y > rect.top + rect.height / 2;
     target.setAttribute("data-drop-highlight", item.kind === "row" || intoChapter || start === undefined ? "column" : after ? "after" : "before");
-    drag.target = { ...item, side, start, after, intoChapter, top };
+    drag.target = {
+      ...item, side, start, after, intoChapter, top,
+      ...((layoutGroup || intoDoubleColumn || outOfDoubleColumn) && { kind: target.dataset.paperDrop as PaperDrop["kind"], group: Number(target.dataset.dropGroup) }),
+    };
   }
 
   /** 鼠标离开来源块或指针捕获不可用时仍跟随文档级指针事件。 */
@@ -215,11 +246,11 @@ export function PaperDragBlock({ item, label, children }: {
     const paper = button.closest(".resume-paper");
     const name = button.getAttribute("aria-label");
     onDrop?.(item, { ...item, side, start: undefined, top });
-    if (item.kind !== "row-item" || !paper) return;
+    if ((item.kind !== "row-item" && item.kind !== "column-item" && item.kind !== "column-section") || !paper) return;
     const scope = item.header === undefined ? `[data-drop-group="${item.group}"]` : `[data-drop-header="${item.header}"]`;
     const lane = top ? '[data-drop-top="true"]' : `[data-drop-side="${side}"]:not([data-drop-top])`;
     requestAnimationFrame(() => {
-      const handles = Array.from(paper.querySelectorAll<HTMLButtonElement>(`[data-paper-drop="row-item"]${scope}${lane} > .resume-design-handle`));
+      const handles = Array.from(paper.querySelectorAll<HTMLButtonElement>(`[data-paper-drop="${item.kind}"]${scope}${lane} > .resume-design-handle`));
       handles.findLast((handle) => handle.getAttribute("aria-label") === name)?.focus();
     });
   }
@@ -246,12 +277,14 @@ export function PaperDragBlock({ item, label, children }: {
     }
   }
 
-  if (!onDrop) return item.kind === "row" ? <div>{children}</div> : children;
+  if (!onDrop) return item.kind === "row" || className ? <div className={className} style={style}>{children}</div> : children;
+  const layoutGroup = item.kind === "layout-group";
   const subsection = item.kind === "subsection";
   const headerItem = item.kind === "row-item" && item.header !== undefined;
   return (
     <div
-      className="resume-design-block"
+      className={cn("resume-design-block", className)}
+      style={style}
       {...dropAttributes(item)}
       {...(headerItem ? {
         onPointerDownCapture: (event: PointerEvent<HTMLDivElement>) => {
@@ -271,8 +304,8 @@ export function PaperDragBlock({ item, label, children }: {
         className="resume-design-handle"
         data-export-ignore
         aria-label={`拖动${label}`}
-        title={subsection ? `${label} · 拖到条目旁或其他章节，按 ↑/↓ 排序` : headerItem ? `${label} · ←/→ 放进左/右栏，↑ 返回顶部` : `${label} · 拖动或按 Enter 换栏`}
-        aria-keyshortcuts={subsection ? "ArrowUp ArrowDown" : headerItem ? "ArrowLeft ArrowRight ArrowUp Enter" : "Enter"}
+        title={layoutGroup ? "拖动整组左右布局" : subsection ? `${label} · 拖到条目旁或其他章节，按 ↑/↓ 排序` : headerItem ? `${label} · ←/→ 放进左/右栏，↑ 返回顶部` : `${label} · 拖动或按 Enter 换栏`}
+        aria-keyshortcuts={layoutGroup ? undefined : subsection ? "ArrowUp ArrowDown" : headerItem ? "ArrowLeft ArrowRight ArrowUp Enter" : "Enter"}
         onPointerDown={(event) => startDrag(event, event.currentTarget.parentElement)}
         onPointerMove={move}
         onPointerUp={end}
@@ -294,13 +327,25 @@ export function PaperDragBlock({ item, label, children }: {
           }
         }}
         onClick={(event) => {
-          if (!subsection && event.detail === 0) switchColumn(event.currentTarget, item.top ? "left" : undefined);
+          if (!layoutGroup && !subsection && event.detail === 0) switchColumn(event.currentTarget, item.top ? "left" : undefined);
         }}
       >
         <GripVertical size={14} aria-hidden="true" />
       </button>
     </div>
   );
+}
+
+/** 独立双栏始终保留左右栏节点；只有可编辑纸面提供栏框落点。 */
+export function PaperColumnLane({ group, side, chapters, children }: {
+  group: number;
+  side: "left" | "right";
+  chapters: boolean;
+  children: ReactNode;
+}) {
+  const design = useContext(PaperDesignContext);
+  return <div data-column={side} data-resume-column={chapters ? (side === "left" ? "main" : "sidebar") : undefined}
+    {...(design && dropAttributes({ kind: "column-lane", group, side }))}>{children}</div>;
 }
 
 /** 页眉的顶部和临时左右栏只提供落点，将内容拖入后写入正文。 */
@@ -340,8 +385,8 @@ export function PaperDropColumn({ group, side, virtual = false, children }: {
   );
 }
 
-/** 使用鼠标、触控或键盘独立调整纸面双栏，并按变换后的实际栏距换算指针位移。 */
-export function PaperColumnResizer({ left, onChange, label = "左右栏比例" }: { left: number; onChange: (left: number) => void; label?: string }) {
+/** 按布局实例处理鼠标、触控和键盘调宽，默认无障碍名称对应独立双栏。 */
+export function PaperColumnResizer({ left, onChange, label = "双栏比例" }: { left: number; onChange: (left: number) => void; label?: string }) {
   const gesture = useRef<{ pointer: number; x: number; width: number; left: number } | null>(null);
   /** 以起始宽度换算位移，避免重排后分隔条位置反馈到下一次计算。 */
   function resize(event: PointerEvent<HTMLDivElement>) {

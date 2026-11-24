@@ -5,7 +5,8 @@ import {
   type Editor,
 } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
-import { wrapSelectionInLayout } from "@/features/editor/content/layout-selection";
+import { afterEditorContentBlock } from "@/features/editor/content/column-content";
+import { assignSelectionToColumns, wrapSelectionInLayout } from "@/features/editor/content/layout-selection";
 import { Markdown } from "@tiptap/markdown";
 import { MarkdownImage } from "@/features/editor/content/markdown-image";
 import { TaskItem, TaskList } from "@tiptap/extension-list";
@@ -18,11 +19,15 @@ import { Selection, TrailingNode } from "@tiptap/extensions";
 import Collaboration from "@tiptap/extension-collaboration";
 import CollaborationCaret from "@tiptap/extension-collaboration-caret";
 import type * as Y from "yjs";
+import { TextSelection } from "@tiptap/pm/state";
 import type { HocuspocusProvider } from "@hocuspocus/provider";
 import { useEffect, useState, type ReactNode, type ComponentType } from "react";
 import {
   LayoutBlock,
-  isResumeOutlineNode,
+  FlowColumnBlock,
+  readEditorHeadings,
+  TwoColumnBlock,
+  TwoColumnLane,
   MarkdownHardBreak,
   MarkdownHeading,
   MarkdownParagraph,
@@ -81,7 +86,7 @@ export type VisualSurfaceProps = {
   active: boolean;
   actions: Record<
     "heading1" | "heading2" | "bulletList" | "orderedList" | "blockquote" |
-    "rule" | "break" | "table" | "image" | "layout",
+    "rule" | "break" | "table" | "image" | "layout" | "columns",
     () => void
   >;
   end?: ReactNode;
@@ -144,6 +149,9 @@ export function RichEditor({
       MarkdownTextAlign,
       MarkdownUnderline,
       LayoutBlock,
+      FlowColumnBlock,
+      TwoColumnLane,
+      TwoColumnBlock,
       // 可视化分栏共用一行，原稿仍保留独立的 Markdown 围栏。
       SimpleLayoutRows,
       RawHtml,
@@ -219,16 +227,10 @@ export function RichEditor({
       else if (!active && !transaction.getMeta("markdownSource"))
         onSourceSync?.(editor.getMarkdown());
     },
-    // 同时识别布局中的页眉锚点，保持编辑器和 Markdown 目录索引一致。
+    // 按原稿顺序识别双栏标题和页眉锚点，保持光标与顶部章节栏一致。
     onSelectionUpdate: ({ editor }) => {
-      let index = -1;
-      editor.state.doc.forEach((node, position) => {
-        if (
-          position <= editor.state.selection.from &&
-          isResumeOutlineNode(node)
-        )
-          index++;
-      });
+      const { doc, selection } = editor.state;
+      const index = readEditorHeadings(doc).findLastIndex(({ position }) => position <= selection.from);
       onActiveSectionChange?.(Math.max(0, index));
     },
   });
@@ -284,13 +286,20 @@ export function RichEditor({
       setUrlError("");
       setInsert(true);
     },
-    /** 有选区时按正文行分配左右栏，空选区沿用普通双栏插入。 */
+    /** 在当前正文容器插入左右布局；有选区时按正文行分配内容。 */
     layout: () => {
       if (!editor?.isEditable) return;
+      const { $from } = editor.state.selection;
+      // 旧围栏共用结束标记，不能嵌套在旧布局内部。
+      for (let depth = 1; depth <= $from.depth; depth++) {
+        if ($from.node(depth).type.name !== "layoutBlock") continue;
+        notice("当前内容已在左右布局中");
+        return;
+      }
       if (!editor.state.selection.empty) {
         const applied = editor.commands.command(({ tr }) => wrapSelectionInLayout(tr));
         if (applied) editor.commands.focus();
-        else notice("无法将当前选区转换为双栏，请选中可独立成栏的内容");
+        else notice("无法将当前选区转换为左右布局，请选中同一栏内可独立成块的内容");
         return;
       }
       editor
@@ -301,6 +310,55 @@ export function RichEditor({
           { contentType: "markdown" },
         )
         .run();
+    },
+    /** 有选区时将正文分配到独立栏位；只有光标时插入两个空栏。 */
+    columns: () => {
+      if (!editor?.isEditable) return;
+      const { state, view } = editor;
+      const { selection } = state;
+      const { paragraph: paragraphType, twoColumnLane, twoColumnBlock, flowColumnBlock } = state.schema.nodes;
+      if (!selection.empty) {
+        const applied = editor.commands.command(({ tr }) => assignSelectionToColumns(tr));
+        if (applied) view.focus();
+        else notice("当前选区无法分栏，请在已有布局之外选中完整正文");
+        return;
+      }
+      // 专用 Markdown 围栏不能嵌套；再次运行命令时不要重复包裹已有双栏。
+      let overlapsColumns = false;
+      for (let depth = 1; depth <= selection.$from.depth; depth++) {
+        if (selection.$from.node(depth).type.name === "layoutBlock") {
+          notice("请在左右布局之外插入双栏");
+          return;
+        }
+      }
+      state.doc.nodesBetween(selection.from, selection.to, (node) => {
+        if (node.type === twoColumnBlock || node.type === flowColumnBlock) overlapsColumns = true;
+        return !overlapsColumns;
+      });
+      if (overlapsColumns) {
+        notice("当前内容已在双栏中，无法嵌套双栏");
+        return;
+      }
+      const paragraph = paragraphType.create();
+      const leftLane = twoColumnLane.createAndFill({ side: "left" }, [paragraph]);
+      const rightLane = twoColumnLane.createAndFill({ side: "right" }, [paragraph]);
+      const node = leftLane && rightLane
+        ? twoColumnBlock.createAndFill(null, [leftLane, rightLane])
+        : null;
+      const applied = !!node && editor.commands.command(({ tr }) => {
+        tr.replaceSelectionWith(node);
+        const $from = tr.selection.$from;
+        const blockDepth = Array.from({ length: $from.depth }, (_, index) => index + 1)
+          .reverse()
+          .find((depth) => $from.node(depth).type === twoColumnBlock);
+        if (blockDepth !== undefined) {
+          const blockStart = $from.before(blockDepth);
+          tr.setSelection(TextSelection.create(tr.doc, blockStart + 3));
+        }
+        return true;
+      });
+      if (!applied) notice("无法在当前位置插入双栏");
+      else view.focus();
     },
   };
   return (
@@ -323,9 +381,9 @@ export function RichEditor({
                 setUrlError("插入图片后会超过简历内容上限");
                 return;
               }
-              // 与源码模式一致，在完整块之后插图并保留选中的文字。
-              const { $to, to } = editor.state.selection;
-              const inserted = editor.chain().focus().insertContentAt($to.depth ? $to.after(1) : to, {
+              // 在当前完整块之后插图；双栏内的图片留在当前栏。
+              const position = afterEditorContentBlock(editor.state.selection.$to);
+              const inserted = editor.chain().focus().insertContentAt(position, {
                 type: "image",
                 attrs: { src, alt: "简历图片" },
               }).run();

@@ -7,6 +7,7 @@ import { type Editor } from "@tiptap/react"
 // --- Hooks ---
 import { useTiptapEditor } from "@/components/business/editor/v2/template/hooks/use-tiptap-editor"
 import { useIsBreakpoint } from "@/components/business/editor/v2/template/hooks/use-is-breakpoint"
+import { afterEditorContentBlock } from "@/features/editor/content/column-content"
 
 // --- Lib ---
 import { isEditorShortcutEvent, isExtensionAvailable } from "@/components/business/editor/v2/template/lib/tiptap-utils"
@@ -35,9 +36,7 @@ export interface UseImageUploadConfig {
   onInserted?: () => void
 }
 
-/**
- * Checks if image can be inserted in the current editor state
- */
+/** 检查当前正文块之后是否可插入上传节点，双栏内按栏位检查。 */
 export function canInsertImage(editor: Editor | null): boolean {
   if (!editor || !editor.isEditable) return false
   // Silent: editors without the upload extension are a supported state — the
@@ -46,8 +45,8 @@ export function canInsertImage(editor: Editor | null): boolean {
   if (!isExtensionAvailable(editor, "imageUpload", { silent: true }))
     return false
 
-  const { $to, to } = editor.state.selection
-  return editor.can().insertContentAt($to.depth ? $to.after(1) : to, { type: "imageUpload" })
+  const position = afterEditorContentBlock(editor.state.selection.$to)
+  return editor.can().insertContentAt(position, { type: "imageUpload" })
 }
 
 /**
@@ -58,17 +57,17 @@ export function isImageActive(editor: Editor | null): boolean {
   return editor.isActive("imageUpload")
 }
 
-/** 在完整区块之后插入上传节点，避免覆盖正文选区。 */
+/** 在完整正文块之后插入上传节点，不覆盖选区，双栏内保留当前栏位。 */
 export function insertImage(editor: Editor | null): boolean {
   if (!editor || !editor.isEditable) return false
   if (!canInsertImage(editor)) return false
 
-  const { $to, to } = editor.state.selection
+  const position = afterEditorContentBlock(editor.state.selection.$to)
   try {
     return editor
       .chain()
       .focus()
-      .insertContentAt($to.depth ? $to.after(1) : to, {
+      .insertContentAt(position, {
         type: "imageUpload",
       })
       .run()

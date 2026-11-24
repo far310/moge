@@ -4,6 +4,7 @@ import { useContext, type ReactNode } from "react";
 import { useEditorState, type Editor } from "@tiptap/react";
 import {
   Columns2,
+  Columns3,
   Ellipsis,
   Eraser,
   ImagePlus,
@@ -311,7 +312,7 @@ export function VisualInsertMenu({ editor, actions, onInsertIcon }: Pick<VisualS
 
 /** 两种模式共用的插入菜单，由调用方提供图片、表格和简历布局命令。 */
 export function InsertMenu({ actions, onImage, onUploadImage, onInsertTable, onInsertIcon, tableActions, disabled }: {
-  actions: Pick<VisualSurfaceProps["actions"], "layout" | "rule" | "break">;
+  actions: Pick<VisualSurfaceProps["actions"], "layout" | "rule" | "break"> & Partial<Pick<VisualSurfaceProps["actions"], "columns">>;
   onImage?: () => void;
   /** 具备本地上传能力时显示单独的文件入口。 */
   onUploadImage?: () => void;
@@ -348,6 +349,13 @@ export function InsertMenu({ actions, onImage, onUploadImage, onInsertTable, onI
         <Columns2 aria-hidden="true" />
         左右布局
       </DropdownMenuItem>
+      {/* 双栏只保留一个入口，由编辑命令根据选区决定如何排版。 */}
+      {actions.columns && (
+        <DropdownMenuItem onSelect={actions.columns}>
+          <Columns3 aria-hidden="true" />
+          双栏
+        </DropdownMenuItem>
+      )}
       <DropdownMenuItem onSelect={actions.rule}>
         <Minus aria-hidden="true" />
         分割线

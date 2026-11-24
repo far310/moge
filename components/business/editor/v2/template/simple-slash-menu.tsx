@@ -4,21 +4,23 @@ import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, use
 import { autoUpdate, flip, hide, offset, shift, size, useFloating } from "@floating-ui/react";
 import { TextSelection } from "@tiptap/pm/state";
 import { useEditorState, type Editor } from "@tiptap/react";
-import { Columns2, Heading1, Heading2, Heading3, ImagePlus, List, ListOrdered, ListTodo, MessageCircle, Minus, Pilcrow, Quote, Shapes, Sparkles, Table } from "lucide-react";
+import { Columns2, Columns3, Heading1, Heading2, Heading3, ImagePlus, List, ListOrdered, ListTodo, MessageCircle, Minus, Pilcrow, Quote, Shapes, Sparkles, Table } from "lucide-react";
+import { columnContentDepth } from "@/features/editor/content/column-content";
 import type { VisualSurfaceProps } from "../../shared/rich-editor";
 import { prepareWritingRequest, type InlineAIRequest } from "./simple-inline-ai-target";
 import { canInsertImage, insertImage } from "./tiptap-ui/image-upload-button/use-image-upload";
 
-/** 仅在顶层段落末尾识别光标前最近的 `/` 片段，不接管代码、链接或输入法组合键。 */
+/** 在当前正文容器的直接段落末尾识别斜杠，或接受加号创建的空段。 */
 function readSlashQuery(editor: Editor, insertPosition: number | null) {
   const { selection } = editor.state;
   if (!(selection instanceof TextSelection) || !selection.empty || editor.view.composing) return null;
   const { $from } = selection;
-  if ($from.depth !== 1 || $from.parent.type.name !== "paragraph" || $from.parentOffset !== $from.parent.content.size) return null;
-  // 「+」打开同一菜单，但不会把斜杠写入文档。
-  if ($from.pos === insertPosition && !$from.parent.content.size) {
+  if ($from.parent.type.name !== "paragraph" || $from.parentOffset !== $from.parent.content.size) return null;
+  // 「+」打开同一菜单，但不会把斜杠写入文档；双栏只接受直接正文子块。
+  if ($from.pos === insertPosition && !$from.parent.content.size && $from.depth === columnContentDepth($from) + 1) {
     return { from: $from.pos, to: $from.pos, text: "" };
   }
+  if ($from.depth !== columnContentDepth($from) + 1) return null;
   const text = $from.parent.textBetween(0, $from.parentOffset, undefined, "\ufffc");
   const slash = Math.max(text.lastIndexOf("/"), text.lastIndexOf("／"));
   const query = text.slice(slash + 1);
@@ -48,6 +50,7 @@ export function SimpleSlashMenu({ editor, surface, actions, onInsertIcon, paused
   const focused = editor.isFocused;
   const query = readSlashQuery(editor, insertPosition);
   const explicit = !!query && query.from === insertPosition && query.to === insertPosition;
+  const inColumns = !!query && columnContentDepth(editor.state.selection.$from) > 0;
   const open = !!query && (explicit || (query.from !== dismissedFrom && focused)) && !paused;
   const filter = explicit ? search.trim().toLowerCase() : query?.text ?? "";
   /** 命令消费斜杠后，在当前段落打开共用 AI 面板。 */
@@ -56,7 +59,8 @@ export function SimpleSlashMenu({ editor, surface, actions, onInsertIcon, paused
     if (request) onOpenAI(request);
   }
   const groups = [
-    { label: "AI", items: [
+    // 就地续写只接受顶层段落；双栏插入菜单不提供无法在栏内执行的命令。
+    { label: "AI", items: inColumns ? [] : [
       { label: "继续写作", keywords: "ai continue writing 续写", Icon: Sparkles, run: () => openWriting("continue") },
       { label: "问 AI", keywords: "ai ask 提问 问ai", Icon: MessageCircle, run: () => openWriting("ask") },
     ] },
@@ -79,7 +83,11 @@ export function SimpleSlashMenu({ editor, surface, actions, onInsertIcon, paused
     ] },
     { label: "结构与布局", items: [
       { label: "插入表格", keywords: "table", Icon: Table, run: actions.table },
-      { label: "双栏", keywords: "columns layout", Icon: Columns2, run: actions.layout },
+      { label: "左右布局", keywords: "left right layout", Icon: Columns2, run: actions.layout },
+      // 旧左右布局可以在栏内插入，但不嵌套新双栏。
+      ...(!inColumns ? [
+        { label: "双栏", keywords: "columns two column", Icon: Columns3, run: actions.columns },
+      ] : []),
       { label: "分割线", keywords: "divider rule", Icon: Minus, run: actions.rule },
     ] },
   ];

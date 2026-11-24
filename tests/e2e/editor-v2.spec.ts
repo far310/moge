@@ -1,6 +1,6 @@
 import { expect, test, type Locator } from "@playwright/test";
 import { localLibrary } from "./helpers/local-library";
-import { selectSource, sourceValue } from "./helpers/markdown-source";
+import { selectSource, sourceSnapshot, sourceValue } from "./helpers/markdown-source";
 import { createResume } from "@/features/resume/model/model";
 
 /** Markdown 硬换行、连续 Shift+Enter 和预览共用同一种可往返的语法。 */
@@ -61,7 +61,7 @@ test("V2 从选区创建双栏并保留原文", async ({ page }) => {
   await expect(right).toHaveText("第二行");
   expect((await right.boundingBox())!.y).toBeCloseTo((await left.boundingBox())!.y, 0);
   await expect(rich.locator(":scope > p").filter({ hasText: /前文|后文|下一段/ })).toHaveText(["前文", "后文", "下一段"]);
-  await expect(page.getByTestId("resume-paper").locator(".resume-row > div")).toHaveText(["第一行", "第二行"]);
+  await expect(page.getByTestId("resume-paper").locator(".resume-row > div:not(.resume-column-resizer)")).toHaveText(["第一行", "第二行"]);
 
   // 撤销恢复原段落，窄屏源码的三行则按左二右一分配。
   await richToolbar.getByRole("button", { name: "撤销", exact: true }).click();
@@ -77,6 +77,212 @@ test("V2 从选区创建双栏并保留原文", async ({ page }) => {
   await expect.poll(() => sourceValue(source)).toMatch(
     /^前文\n\n::: left\n\*\*第一行\*\*\n第二行\n:::\n::: right\n第三行\n:::\n+后文$/,
   );
+});
+
+/** 双栏优先在章节标题前分界，编辑器、纸面和源码共用已分配的栏位。 */
+test("V2 选中内容后按章节自动分配双栏", async ({ page }) => {
+  const leftText = "## 工作经历\n\n**第一段**内容\n\n第二段内容";
+  const rightText = "## 项目经验\n\n### 智能视觉系统\n\n- 项目正文\n- 交付结果";
+  const resume = createResume("章节双栏", `前文\n\n${leftText}\n\n${rightText}\n\n后文`);
+  await page.addInitScript((value) => {
+    localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [value] }));
+  }, resume);
+  await page.goto("/editor-v2/" + resume.id);
+  await page.getByRole("radio", { name: "可视化", exact: true }).click();
+  const rich = page.getByRole("textbox", { name: "可视化简历编辑区" });
+  const firstHeading = rich.locator(":scope > h2").first();
+  const lastItem = rich.locator(":scope > ul > li").last();
+  await rich.focus();
+  await firstHeading.evaluate((first, last) => {
+    getSelection()?.setBaseAndExtent(first, 0, last, last.childNodes.length);
+  }, await lastItem.elementHandle());
+  const insert = page.getByRole("toolbar", { name: "可视化格式工具栏" }).getByRole("button", { name: "插入", exact: true });
+  await insert.click();
+  await page.getByRole("menuitem", { name: "双栏", exact: true }).click();
+
+  const columns = rich.locator(':scope > [data-columns="true"]');
+  const left = columns.locator(':scope > [data-column="left"]');
+  const right = columns.locator(':scope > [data-column="right"]');
+  await expect(left.locator("h2")).toHaveText("工作经历");
+  await expect(left.locator("strong")).toHaveText("第一段");
+  await expect(right.locator("h2")).toHaveText("项目经验");
+  await expect(right.locator("li")).toHaveText(["项目正文", "交付结果"]);
+  // 自动分栏后，顶部导航仍按原来的章节顺序显示。
+  const navigation = page.getByRole("navigation", { name: "简历章节导航" });
+  await expect(navigation.locator("[data-section-index]")).toHaveText(["工作经历", "项目经验"]);
+  await expect(rich.locator(":scope > p")).toHaveText(["前文", "后文"]);
+  const paper = page.getByTestId("resume-paper").locator(".resume-two-column");
+  await expect(paper.locator('[data-column="left"] h2')).toHaveText("工作经历");
+  await expect(paper.locator('[data-column="right"] h2')).toHaveText("项目经验");
+  await expect(paper.locator('[data-column="right"] li')).toHaveText(["项目正文", "交付结果"]);
+
+  // 窄屏从源码重新分配同一段正文，确认不会丢掉选区或随视口重新分配。
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(right.locator("h2")).toHaveText("项目经验");
+  await page.getByRole("radio", { name: "Markdown", exact: true }).click();
+  const source = page.getByTestId("markdown-source");
+  const assigned = `::: columns\n::: column-left\n${leftText}\n::: column-right\n${rightText}\n::: end-columns`;
+  await expect.poll(() => sourceValue(source)).toContain(assigned);
+  await source.fill(`前文\n\n${leftText}\n\n${rightText}\n\n后文`);
+  await selectSource(source, `${leftText}\n\n${rightText}`);
+  await page.getByRole("toolbar", { name: "Markdown 格式工具栏" }).getByRole("button", { name: "插入", exact: true }).click();
+  await page.getByRole("menuitem", { name: "双栏", exact: true }).click();
+  await expect.poll(() => sourceValue(source)).toBe(`前文\n\n${assigned}\n\n后文`);
+});
+
+/** 窄屏从双栏菜单插入后，两个空栏位都可以直接点击并输入。 */
+test("V2 窄屏空双栏左右栏均可直接输入", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const resume = createResume("空双栏输入", "");
+  await page.addInitScript((value) => {
+    localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [value] }));
+  }, resume);
+  await page.goto("/editor-v2/" + resume.id);
+  await page.getByRole("radio", { name: "可视化", exact: true }).click();
+  const rich = page.getByRole("textbox", { name: "可视化简历编辑区" });
+  await rich.focus();
+  await page.getByRole("toolbar", { name: "可视化格式工具栏" }).getByRole("button", { name: "插入", exact: true }).click();
+  await page.getByRole("menuitem", { name: "双栏", exact: true }).click();
+  const columns = rich.locator(':scope > [data-columns="true"]');
+  const bounds = await columns.boundingBox();
+  if (!bounds) throw new Error("双栏容器未显示");
+  await page.mouse.click(bounds.x + 50, bounds.y + bounds.height / 2);
+  await page.keyboard.type("左栏可输入");
+  const right = columns.locator(':scope > [data-column="right"]');
+  const rightBounds = await right.boundingBox();
+  if (!rightBounds) throw new Error("双栏右栏未显示");
+  await page.mouse.click(rightBounds.x + 16, rightBounds.y + 12);
+  await page.keyboard.type("右栏也可输入");
+
+  await expect(columns.locator(':scope > [data-column="left"]')).toContainText("左栏可输入");
+  await expect(right).toContainText("右栏也可输入");
+  const paperColumns = page.getByTestId("resume-paper").locator(".resume-two-column");
+  await expect(paperColumns.locator('[data-column="left"]')).toHaveText("左栏可输入");
+  await expect(paperColumns.locator('[data-column="right"]')).toHaveText("右栏也可输入");
+
+  // 窄屏点按右栏后，菜单仍作用于当前栏内的正文块，不会复制整个双栏。
+  const handle = page.locator('.simple-block-handle[data-block-type="paragraph"]');
+  await handle.getByRole("button", { name: "块操作" }).click();
+  await page.getByRole("menuitem", { name: /创建副本/ }).click();
+  await expect(right.locator(":scope > p")).toHaveText(["右栏也可输入", "右栏也可输入"]);
+  await expect(columns).toHaveCount(1);
+  // 从右栏打开加号后仍向右栏追加正文，而不是落到左栏或双栏外。
+  await right.locator(":scope > p").last().click();
+  await handle.getByRole("button", { name: "在此插入内容" }).click();
+  await page.getByRole("option", { name: "无序列表", exact: true }).click();
+  await page.keyboard.insertText("右栏列表");
+  await expect(right.locator(":scope > ul")).toHaveText("右栏列表");
+});
+
+/** 桌面连续流排内可拖动单个内容块，点击栏内加号也不会跳到双栏外。 */
+test("V2 双栏内容可用六点拖动和加号插入", async ({ page }) => {
+  const resume = createResume("双栏块工具", "::: columns-flow\n第一段\n\n第二段\n::: end-columns-flow");
+  await page.addInitScript((value) => {
+    localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [value] }));
+  }, resume);
+  await page.goto("/editor-v2/" + resume.id);
+  await page.getByRole("radio", { name: "可视化", exact: true }).click();
+  const rich = page.getByRole("textbox", { name: "可视化简历编辑区" });
+  const flow = rich.locator(':scope > [data-columns-flow="true"]');
+  const first = flow.getByText("第一段", { exact: true });
+  const second = flow.getByText("第二段", { exact: true });
+  await second.hover();
+  const handle = page.locator('.simple-block-handle[data-block-type="paragraph"]');
+  const grip = handle.getByRole("button", { name: "块操作" });
+  const add = handle.getByRole("button", { name: "在此插入内容" });
+  await expect(grip).toBeVisible();
+  const from = (await grip.boundingBox())!;
+  const to = (await first.boundingBox())!;
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(to.x + to.width / 2, to.y + 2, { steps: 8 });
+  await expect(page.locator(".simple-block-drop-line")).toBeVisible();
+  await page.mouse.up();
+  await expect(flow.locator(":scope > p")).toHaveText(["第二段", "第一段"]);
+
+  await second.hover();
+  await add.click();
+  const filter = page.getByRole("combobox", { name: "搜索插入命令" });
+  await expect(filter).toBeFocused();
+  await filter.fill("分割线");
+  await page.getByRole("option", { name: "分割线", exact: true }).click();
+  await expect(flow.locator(":scope > p:first-child + hr")).toHaveCount(1);
+  await expect(rich.locator(":scope > hr")).toHaveCount(0);
+});
+
+for (const touch of [false, true]) {
+  test.describe(touch ? "触屏双栏拖放" : "鼠标双栏拖放", () => {
+    test.use(touch ? { hasTouch: true, viewport: { width: 390, height: 844 } } : {});
+
+    /** 单个正文块可以进出独立双栏，移出栏内最后一块后仍可继续填写。 */
+    test("V2 正文块可用六点手柄拖入空栏再拖出", async ({ page }) => {
+      const resume = createResume("双栏跨栏拖放", "**待移动正文**\n\n::: columns\n::: column-left\n左栏正文\n::: column-right\n\n::: end-columns\n\n栏外锚点");
+      await page.addInitScript((value) => {
+        localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [value] }));
+      }, resume);
+      await page.goto("/editor-v2/" + resume.id);
+      await page.getByRole("radio", { name: "可视化", exact: true }).click();
+      const rich = page.getByRole("textbox", { name: "可视化简历编辑区" });
+      const right = rich.locator(':scope > [data-columns] > [data-column="right"]');
+      const body = rich.getByText("待移动正文", { exact: true });
+      const grip = page.getByRole("button", { name: "块操作", exact: true });
+      const cdp = touch ? await page.context().newCDPSession(page) : null;
+
+      /** 按设备使用真实指针手势，等待可见落点后再松手。 */
+      async function drag(to: Locator) {
+        if (touch) await body.tap();
+        else await body.hover();
+        const from = (await grip.boundingBox())!;
+        const destination = (await to.boundingBox())!;
+        const start = { x: from.x + from.width / 2, y: from.y + from.height / 2 };
+        const end = { x: destination.x + destination.width / 2, y: destination.y + destination.height - 3 };
+        if (cdp) {
+          await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [start] });
+          await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [end] });
+        } else {
+          await page.mouse.move(start.x, start.y);
+          await page.mouse.down();
+          await page.mouse.move(end.x, end.y, { steps: 8 });
+        }
+        await expect(page.locator(".simple-block-drop-line")).toBeVisible({ timeout: 2500 });
+        if (cdp) await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+        else await page.mouse.up();
+      }
+
+      await drag(right);
+      await expect(right.locator(":scope > p")).toHaveCount(1);
+      await expect(right.locator("strong")).toHaveText("待移动正文");
+      await expect(rich.locator(":scope > p > strong")).toHaveCount(0);
+      const paper = page.getByTestId("resume-paper");
+      await expect(paper.locator('.resume-two-column [data-column="right"] strong')).toHaveText("待移动正文");
+
+      await drag(rich.getByText("栏外锚点", { exact: true }));
+      await expect(right.locator(":scope > p")).toHaveText([""]);
+      await expect(rich.locator(":scope > p > strong")).toHaveText("待移动正文");
+      await expect(paper.locator('.resume-two-column [data-column="right"] strong')).toHaveCount(0);
+      await expect(paper.locator("strong")).toHaveText("待移动正文");
+    });
+  });
+}
+
+/** 斜杠命令没有正文选区，执行双栏只消费命令词并创建两个空栏。 */
+test("V2 斜杠双栏直接插入两个空栏", async ({ page }) => {
+  const resume = createResume("双栏斜杠", "已有正文");
+  await page.addInitScript((value) => {
+    localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [value] }));
+  }, resume);
+  await page.goto("/editor-v2/" + resume.id);
+  await page.getByRole("radio", { name: "可视化", exact: true }).click();
+  const rich = page.getByRole("textbox", { name: "可视化简历编辑区" });
+  await rich.locator(":scope > p").first().click();
+  await page.keyboard.press("End");
+  await page.keyboard.insertText("/双栏");
+  const commands = page.getByRole("listbox", { name: "插入命令" });
+  await expect(commands.getByRole("option", { name: "双栏", exact: true })).toBeVisible();
+  await page.keyboard.press("Enter");
+  const lanes = rich.locator(':scope > [data-columns="true"] > [data-column]');
+  await expect(lanes).toHaveText(["", ""]);
+  await expect(rich.locator(":scope > p").first()).toHaveText("已有正文");
 });
 
 /** 验证窄屏整行拖动和桌面整组插入，两个 Markdown 围栏始终相邻。 */
@@ -128,6 +334,9 @@ test("左右栏同排，栏内正文工具和整组操作互不覆盖", async ({
   await leftGrip.click();
   await expect(left).toHaveClass(/simple-layout-selected/);
   await expect(right).not.toHaveClass(/simple-layout-selected/);
+  // 选择装饰要真正画出底色和轮廓，仅有 class 时仍可能看不出选中状态。
+  await expect(left).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(left).toHaveCSS("outline-color", "rgb(79, 110, 229)");
   // 两侧栏内手柄仍可独立点选；外侧手柄则始终选中并拖动整组。
   await right.hover();
   await expect(rightGrip).toBeVisible();
@@ -149,6 +358,7 @@ test("左右栏同排，栏内正文工具和整组操作互不覆盖", async ({
   await page.mouse.up();
   await expect(rich.locator(":scope > p + .simple-layout-selected").first()).toHaveText("左栏内容");
   await expect(right).toHaveClass(/simple-layout-selected/);
+  await expect(right).toHaveCSS("outline-color", "rgb(79, 110, 229)");
 
   // 桌面用整组外侧的加号插入分割线，不能落在左右栏之间或栏内。
   await page.setViewportSize({ width: 1440, height: 1000 });
@@ -160,6 +370,75 @@ test("左右栏同排，栏内正文工具和整组操作互不覆盖", async ({
   await expect.poll(() => sourceValue(page.getByTestId("markdown-source"))).toMatch(
     /最后一段\s+::: left\n\*\*左栏内容\*\*\n:::\s+::: right\n电话号码\n:::\s+---/,
   );
+});
+
+/** 外侧六点菜单可取消左右布局，同时保留两栏正文、富文本格式和阅读顺序。 */
+test("外侧六点菜单取消左右布局并保留内容", async ({ page }) => {
+  const resume = createResume("取消左右布局", "::: left\n**左栏内容**\n:::\n::: right\n电话号码\n:::");
+  await page.addInitScript((value) => {
+    localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [value] }));
+  }, resume);
+  await page.goto("/editor-v2/" + resume.id);
+  await page.getByRole("radio", { name: "可视化", exact: true }).click();
+  const rich = page.getByRole("textbox", { name: "可视化简历编辑区" });
+  const left = rich.locator(':scope > [data-layout="left"]');
+  const outerGrip = page.getByRole("button", { name: "拖动左右布局" });
+  const leftBox = (await left.boundingBox())!;
+  await page.mouse.move(leftBox.x + leftBox.width - 2, leftBox.y + 1);
+  await expect(outerGrip).toBeVisible();
+  await outerGrip.click();
+
+  const cancel = page.getByRole("menuitem", { name: "取消左右布局", exact: true });
+  await expect(cancel).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: /复制到剪贴板/ })).toBeVisible();
+  await expect(rich.locator(":scope > .simple-layout-selected")).toHaveCount(2);
+  await cancel.click();
+
+  await expect(rich.locator(":scope > [data-layout]")).toHaveCount(0);
+  await expect(rich.locator(":scope > p").nth(0)).toHaveText("左栏内容");
+  await expect(rich.locator(":scope > p").nth(1)).toHaveText("电话号码");
+  await expect(rich.locator(":scope > p strong")).toHaveText("左栏内容");
+  await page.getByRole("radio", { name: "Markdown", exact: true }).click();
+  await expect.poll(() => sourceValue(page.getByTestId("markdown-source"))).toMatch(/\*\*左栏内容\*\*\s+电话号码/);
+  await expect.poll(() => sourceValue(page.getByTestId("markdown-source"))).not.toContain("::: left");
+});
+
+/** 外侧六点菜单可把当前文字选区转换为左右布局或独立双栏。 */
+test("外侧六点菜单支持选中文字转换为左右布局和双栏", async ({ page }) => {
+  const resume = createResume("外侧菜单分栏", "待转换内容");
+  await page.addInitScript((value) => {
+    localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [value] }));
+  }, resume);
+  await page.goto("/editor-v2/" + resume.id);
+  await page.getByRole("radio", { name: "可视化", exact: true }).click();
+  const rich = page.getByRole("textbox", { name: "可视化简历编辑区" });
+  const paragraph = rich.locator(":scope > p");
+  const grip = page.getByRole("button", { name: "块操作", exact: true });
+
+  await rich.focus();
+  await paragraph.evaluate((element) => getSelection()?.setBaseAndExtent(element, 0, element, element.childNodes.length));
+  await paragraph.hover();
+  await grip.click();
+  await expect(page.getByRole("menuitem", { name: "左右布局", exact: true })).toBeVisible();
+  await page.getByRole("menuitem", { name: "左右布局", exact: true }).click();
+  await expect(rich.locator(':scope > [data-layout="left"]')).toContainText("待转换内容");
+  await expect(rich.locator(':scope > [data-layout="right"]')).toContainText("右侧内容");
+
+  await page.getByRole("radio", { name: "Markdown", exact: true }).click();
+  await expect.poll(() => sourceValue(page.getByTestId("markdown-source"))).toContain("::: left");
+  await page.getByRole("radio", { name: "可视化", exact: true }).click();
+  await page.getByRole("toolbar", { name: "可视化格式工具栏" }).getByRole("button", { name: "撤销", exact: true }).click();
+  await expect(rich.locator(':scope > [data-layout]')).toHaveCount(0);
+
+  await rich.focus();
+  const restored = rich.locator(":scope > p");
+  await restored.evaluate((element) => getSelection()?.setBaseAndExtent(element, 0, element, element.childNodes.length));
+  await restored.hover();
+  await grip.click();
+  await page.getByRole("menuitem", { name: "双栏", exact: true }).click();
+  const columns = rich.locator(':scope > [data-columns="true"]');
+  await expect(columns.locator(':scope > [data-column="left"]')).toHaveText("待转换内容");
+  await expect(columns.locator(':scope > [data-column="right"]')).toHaveText("");
 });
 
 /** 记录栏框相对于整行的位置和实际文字到栏内正文边缘的距离。 */
@@ -199,7 +478,7 @@ test("双栏对齐作用于单栏或整行，并同步到预览", async ({ page 
   const paperRight = paper.getByText("右栏日期", { exact: true });
   const richRight = rich.getByText("右栏日期", { exact: true });
   const editorLane = '[data-layout="right"]';
-  const paperLane = '.resume-row > div:last-child';
+  const paperLane = '.resume-row > div:nth-child(2)';
   const beforeEditor = await readLaneAlignment(richRight, editorLane);
   const beforePaper = await readLaneAlignment(paperRight, paperLane);
   // 光标在页眉时单击右栏，命令不能误改页眉或左栏。
@@ -224,6 +503,8 @@ test("双栏对齐作用于单栏或整行，并同步到预览", async ({ page 
     expect(after.textStart).toBeCloseTo(0, 0);
   }
 
+  // 等菜单退出动画完成，再重新打开，避免命中正在卸载的旧菜单项。
+  await expect(page.getByRole("menuitem", { name: "左对齐", exact: true, includeHidden: true })).toHaveCount(0);
   // 不用手柄时，对齐也可以只作用于光标所在的右栏段落。
   await richRight.click({ position: { x: 10, y: 8 } });
   await expect(rightGrip).toHaveAttribute("aria-pressed", "false");
@@ -233,6 +514,7 @@ test("双栏对齐作用于单栏或整行，并同步到预览", async ({ page 
   await expect(paperRight).toHaveCSS("text-align", "right");
   expect((await readLaneAlignment(paperRight, paperLane)).textEnd).toBeCloseTo(0, 0);
 
+  await expect(page.getByRole("menuitem", { name: "右对齐", exact: true, includeHidden: true })).toHaveCount(0);
   // 窄屏工具栏仍能读取双击选中的整行，所有栏内段落一起对齐。
   await page.setViewportSize({ width: 390, height: 844 });
   await rich.getByText("左栏履历", { exact: true }).hover();
@@ -753,6 +1035,450 @@ test("双击六点手柄可选中并拖动整章", async ({ page }) => {
   await expect.poll(() => sourceValue(page.getByTestId("markdown-source"))).toMatch(
     /## 项目经验\s+负责系统重构。\s+## 工作经历\s+\*\*工程交付\*\*\s+### 相关职责/,
   );
+});
+
+/** 栏内整章保留六点操作，且能从顶部章节栏和浮动目录定位、排序与添加。 */
+test("V2 双栏内可用菜单和双击选中整章", async ({ page }) => {
+  const resume = createResume("栏内整章", [
+    "## 栏外章节", "栏外正文", "::: columns", "::: column-left",
+    "## 左栏章节", "左栏正文", "::: column-right",
+    "## 右栏第一章", "右栏内容甲", "## 右栏第二章", "右栏内容乙", "::: end-columns",
+  ].join("\n\n"));
+  await page.addInitScript((value) => {
+    localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [value] }));
+  }, resume);
+  await page.goto("/editor-v2/" + resume.id);
+  await page.getByRole("radio", { name: "可视化", exact: true }).click();
+  const rich = page.getByRole("textbox", { name: "可视化简历编辑区" });
+  const right = rich.locator('[data-column="right"]');
+  await expect(rich.locator(":scope > h2")).toHaveText("栏外章节");
+  const selected = rich.locator(".simple-chapter-selected");
+  const heading = right.getByRole("heading", { name: "右栏第一章" });
+  const grip = page.getByRole("button", { name: "块操作", exact: true });
+  await heading.hover();
+  await grip.click();
+  await page.getByRole("menuitem", { name: "选中整章", exact: true }).click();
+  await expect(selected).toHaveText(["右栏第一章", "右栏内容甲"]);
+  await page.keyboard.press("Escape");
+  await expect(selected).toHaveCount(0);
+
+  await right.getByText("右栏内容甲").hover();
+  await grip.dblclick();
+  await expect(selected).toHaveText(["右栏第一章", "右栏内容甲"]);
+  const from = (await grip.boundingBox())!;
+  const to = (await right.getByText("右栏内容乙").boundingBox())!;
+  const toolbar = page.getByRole("toolbar", { name: "可视化格式工具栏" }).locator("..");
+  const toolbarBounds = (await toolbar.boundingBox())!;
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(from.x + from.width / 2, toolbarBounds.y + toolbarBounds.height / 2, { steps: 8 });
+  const chapterPreview = page.locator(".simple-block-drag-preview");
+  await expect(chapterPreview).toContainText("右栏第一章");
+  await expect.poll(async () => (await chapterPreview.boundingBox())!.y).toBeGreaterThanOrEqual(toolbarBounds.y + toolbarBounds.height);
+  await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 8 });
+  await expect(page.locator(".simple-block-drop-line")).toBeVisible();
+  await page.mouse.up();
+  await expect(right.locator("h2")).toHaveText(["右栏第二章", "右栏第一章"]);
+  await expect(selected).toHaveText(["右栏第一章", "右栏内容甲"]);
+  await expect(page.getByTestId("resume-paper").locator(".resume-two-column h2")).toHaveText(["左栏章节", "右栏第二章", "右栏第一章"]);
+
+  const navigation = page.getByRole("navigation", { name: "简历章节导航" });
+  const first = navigation.getByRole("button", { name: "右栏第一章", exact: true });
+  await first.click();
+  await expect(first).toHaveAttribute("aria-current", "location");
+  await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toBe("右栏第一章");
+
+  const toc = page.getByRole("navigation", { name: "文档目录" });
+  await toc.getByRole("button", { name: "文档目录" }).hover();
+  await toc.getByRole("button", { name: "右栏第二章", exact: true }).click();
+  await expect(right.getByRole("heading", { name: "右栏第二章" })).toBeInViewport();
+  await navigation.getByRole("button", { name: "上移当前章节" }).click();
+  await expect(right.locator("h2")).toHaveText(["右栏第一章", "右栏第二章"]);
+  await expect(navigation.getByRole("button", { name: "上移当前章节" })).toBeDisabled();
+
+  // 让顶部标签拖影实际与工具栏重叠，验证它是最上层的可见元素。
+  const chipGrip = (await first.locator("[data-section-grip]").boundingBox())!;
+  const chipToolbar = (await toolbar.boundingBox())!;
+  await page.mouse.move(chipGrip.x + chipGrip.width / 2, chipGrip.y + chipGrip.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(chipGrip.x + 34, chipToolbar.y - 10, { steps: 8 });
+  const chipPreview = page.locator(".editor-section-drag-preview");
+  await expect(chipPreview).toBeVisible();
+  await expect.poll(() => chipPreview.evaluate((element) => {
+    const toolbar = document.querySelector(".rich-scroll .simple-editor-toolbar-row")!.getBoundingClientRect();
+    const bounds = element.getBoundingClientRect();
+    const x = bounds.left + 4;
+    const y = bounds.top + 4;
+    if (x < toolbar.left || x >= toolbar.right || y < toolbar.top || y >= toolbar.bottom) return false;
+    element.style.pointerEvents = "auto";
+    const hit = document.elementFromPoint(x, y);
+    element.style.pointerEvents = "";
+    return element.contains(hit);
+  })).toBe(true);
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await expect(chipPreview).toHaveCount(0);
+
+  // 从栏内最后一章添加，验证结束围栏之前能直接写入新章正文。
+  await navigation.getByRole("button", { name: "右栏第二章", exact: true }).click();
+  await navigation.getByRole("button", { name: "添加章节", exact: true }).click();
+  await page.getByRole("dialog", { name: "添加章节" }).getByRole("button", { name: "荣誉奖项", exact: true }).click();
+  await expect(rich).toBeFocused();
+  await page.keyboard.insertText("新章正文");
+  await expect(right.locator("h2")).toHaveText(["右栏第一章", "右栏第二章", "荣誉奖项"]);
+  await expect(right.locator("p").last()).toHaveText("新章正文");
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("radio", { name: "Markdown", exact: true }).click();
+  await first.click();
+  const source = page.getByTestId("markdown-source");
+  await expect.poll(async () => (await sourceSnapshot(source)).selected).toBe("## 右栏第一章");
+  await expect.poll(() => sourceValue(source)).toMatch(/## 荣誉奖项\n\n新章正文\n::: end-columns/);
+});
+
+/** 双栏内旧布局仅在编辑区上下显示，保留整组拖动和纸面独立调宽。 */
+test("V2 双栏内的左右布局上下显示并可整组拖动", async ({ page }) => {
+  const resume = createResume("栏内左右布局", "## 栏外章节\n\n::: columns-flow\n前文\n\n栏内正文\n::: end-columns-flow\n\n::: columns\n::: column-left\n独立左栏\n::: column-right\n::: left\n内左侧\n:::\n::: right\n内右侧\n:::\n::: end-columns\n\n::: left\n栏外左侧\n:::\n::: right\n栏外右侧\n:::");
+  await page.addInitScript((value) => {
+    localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [value] }));
+  }, resume);
+  await page.goto("/editor-v2/" + resume.id);
+  await page.getByRole("radio", { name: "可视化", exact: true }).click();
+  const rich = page.getByRole("textbox", { name: "可视化简历编辑区" });
+  const flow = rich.locator(":scope > [data-columns-flow]");
+  await flow.getByText("前文", { exact: true }).hover();
+  await page.getByRole("button", { name: "在此插入内容" }).click();
+  await page.getByRole("option", { name: "左右布局", exact: true }).click();
+  const left = flow.locator(':scope > [data-layout="left"]');
+  const right = flow.locator(':scope > [data-layout="right"]');
+  await expect(left).toContainText("左侧内容");
+  await expect(right).toContainText("右侧内容");
+  await expect(rich.locator(":scope > [data-layout]")).toHaveCount(2);
+  const leftBox = (await left.boundingBox())!;
+  const rightBox = (await right.boundingBox())!;
+  expect(rightBox.y).toBeGreaterThanOrEqual(leftBox.y + leftBox.height);
+  expect(rightBox.x).toBeCloseTo(leftBox.x, 0);
+  expect(rightBox.width).toBeCloseTo(leftBox.width, 0);
+  await expect(right).toHaveCSS("text-align", "right");
+  const grip = left.getByRole("button", { name: "拖动左栏" });
+  await grip.dblclick();
+  await expect(flow.locator(".simple-layout-selected")).toHaveText(["左侧内容", "右侧内容"]);
+  await expect(left).toHaveCSS("outline-color", "rgb(79, 110, 229)");
+  await expect(right).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+
+  // 在流排里调整整组顺序，两个布局块仍然相邻。
+  const from = (await grip.boundingBox())!;
+  const to = (await flow.getByText("栏内正文", { exact: true }).boundingBox())!;
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(to.x + to.width / 2, to.y + to.height - 2, { steps: 8 });
+  await expect(page.locator(".simple-block-drop-line")).toBeVisible();
+  await expect(page.locator(".simple-block-drag-preview")).not.toHaveClass(/simple-layout-drag-row/);
+  await page.mouse.up();
+  await expect(flow.locator(":scope > p + .simple-layout-left + .simple-layout-right")).toHaveCount(1);
+  await expect.poll(() => left.evaluate((lane) => lane.previousElementSibling?.textContent)).toBe("栏内正文");
+
+  const paper = page.getByTestId("resume-paper");
+  const nestedRow = paper.locator(".resume-flow-columns > .resume-row");
+  await expect(nestedRow.locator(":scope > div:not(.resume-column-resizer)")).toHaveText(["左侧内容", "右侧内容"]);
+  // 纸面仍并排，栏内调宽不影响栏外布局的比例。
+  const paperSides = nestedRow.locator(":scope > div:not(.resume-column-resizer)");
+  const paperLeft = (await paperSides.first().boundingBox())!;
+  const paperRight = (await paperSides.last().boundingBox())!;
+  expect(paperRight.y).toBeCloseTo(paperLeft.y, 0);
+  expect(paperRight.x).toBeGreaterThan(paperLeft.x + paperLeft.width);
+  const nestedResize = nestedRow.getByRole("separator");
+  const outerResize = paper.locator(".resume-row:not(.resume-embedded-row)").getByRole("separator");
+  await expect(nestedResize).toHaveAttribute("aria-valuenow", "50");
+  await nestedResize.press("ArrowRight");
+  await expect(nestedResize).not.toHaveAttribute("aria-valuenow", "50");
+  await expect(outerResize).toHaveAttribute("aria-valuenow", "50");
+
+  // 普通正文双栏也能调比例，栏内未单独调过的左右布局仍然等宽。
+  const double = paper.locator(".resume-two-column");
+  const doubleResize = double.getByRole("separator", { name: "双栏比例", exact: true });
+  const innerLayout = double.getByRole("separator", { name: "左右布局比例", exact: true });
+  // 纸面没有整条栏线，独立双栏保留短把手和键盘调宽。
+  await expect(paper.locator(".resume-flow-columns")).toHaveCSS("column-rule-style", "none");
+  await expect(double.locator(':scope > [data-column="left"]')).toHaveCSS("border-right-width", "0px");
+  await expect.poll(() => doubleResize.evaluate((handle) => {
+    const marker = getComputedStyle(handle, "::after");
+    return [marker.content, marker.height];
+  })).toEqual(['""', "20px"]);
+  await doubleResize.press("ArrowRight");
+  await expect(doubleResize).not.toHaveAttribute("aria-valuenow", "50");
+  await expect(innerLayout).toHaveAttribute("aria-valuenow", "50");
+
+  // 窄屏的独立编辑栏同样不再对半分，右侧布局保持右对齐。
+  await page.setViewportSize({ width: 390, height: 844 });
+  const lane = rich.locator(':scope > [data-columns] > [data-column="right"]');
+  const independentLeft = lane.locator(':scope > [data-layout="left"]');
+  const independentRight = lane.locator(':scope > [data-layout="right"]');
+  await expect(independentRight).toHaveCSS("text-align", "right");
+  const top = (await independentLeft.boundingBox())!;
+  const bottom = (await independentRight.boundingBox())!;
+  expect(bottom.y).toBeGreaterThanOrEqual(top.y + top.height);
+  expect(bottom.width).toBeCloseTo(top.width, 0);
+});
+
+for (const touch of [false, true]) {
+  test.describe(touch ? "触屏左右布局拖放" : "鼠标左右布局拖放", () => {
+    test.use(touch ? { hasTouch: true, viewport: { width: 390, height: 844 } } : {});
+
+    /** 整组左右布局跨双栏移动时保持格式，并在原栏移空后保留空段落。 */
+    test("V2 左右布局可整组拖进双栏再拖出", async ({ page }) => {
+      const resume = createResume("布局整组进出双栏",
+        "::: left\n**左侧内容**\n:::\n::: right\n右侧内容\n:::\n\n::: columns\n::: column-left\n栏内正文\n::: column-right\n\n::: end-columns\n\n栏外段落");
+      await page.addInitScript((value) => {
+        localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [value] }));
+      }, resume);
+      await page.goto("/editor-v2/" + resume.id);
+      await page.getByRole("radio", { name: "可视化", exact: true }).click();
+      const rich = page.getByRole("textbox", { name: "可视化简历编辑区" });
+      const grip = rich.getByRole("button", { name: "拖动左栏", exact: true });
+      const right = rich.locator(':scope > [data-columns] > [data-column="right"]');
+      const paper = page.getByTestId("resume-paper");
+      const cdp = touch ? await page.context().newCDPSession(page) : null;
+
+      /** 从已选中的布局把手拖到当前目标，覆盖鼠标和真实触屏事件。 */
+      async function dragLayout(destination: Locator) {
+        const from = (await grip.boundingBox())!;
+        const to = (await destination.boundingBox())!;
+        const start = { x: from.x + from.width / 2, y: from.y + from.height / 2 };
+        const end = { x: to.x + to.width / 2, y: to.y + to.height - 3 };
+        if (cdp) {
+          await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [start] });
+          await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [end] });
+        } else {
+          await page.mouse.move(start.x, start.y);
+          await page.mouse.down();
+          await page.mouse.move(end.x, end.y, { steps: 8 });
+        }
+        await expect(page.locator(".simple-block-drop-line")).toBeVisible();
+        if (cdp) await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+        else await page.mouse.up();
+      }
+
+      if (touch) {
+        await grip.tap();
+        await grip.tap();
+      } else await grip.dblclick();
+      await expect(rich.locator(".simple-layout-selected")).toHaveText(["左侧内容", "右侧内容"]);
+      await dragLayout(right);
+      await expect(right.locator(":scope > .simple-layout-selected")).toHaveText(["左侧内容", "右侧内容"]);
+      await expect(right.locator("strong")).toHaveText("左侧内容");
+      await expect(paper.locator(".resume-two-column .resume-row")).toHaveText("左侧内容右侧内容");
+      await expect(right.locator(":scope > p")).toHaveCount(0);
+
+      await dragLayout(rich.getByText("栏外段落", { exact: true }));
+      await expect(rich.locator(":scope > .simple-layout-selected")).toHaveText(["左侧内容", "右侧内容"]);
+      await expect(right.locator(":scope > p")).toHaveText([""]);
+      await expect(paper.locator(".resume-two-column .resume-row")).toHaveCount(0);
+      await expect(paper.locator(".resume-row strong")).toHaveText("左侧内容");
+    });
+  });
+}
+
+/** 纸面双栏操作写回可视化正文与 Markdown，同一块的格式和左右布局保持完整。 */
+test("V2 纸面与可视化编辑共用独立双栏", async ({ page }) => {
+  const markdown = [
+    "## 双栏实例", "", "::: columns", "::: column-left", "**左栏正文**", "",
+    "::: left", "甲内容", ":::", "::: right", "乙内容", ":::",
+    "::: column-right", "::: end-columns",
+  ].join("\n");
+  const resume = createResume("纸面双栏联动", markdown);
+  await page.addInitScript((value) => {
+    localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [value] }));
+  }, resume);
+  await page.goto("/editor-v2/" + resume.id);
+  await page.getByRole("radio", { name: "可视化", exact: true }).click();
+  const rich = page.getByRole("textbox", { name: "可视化简历编辑区" });
+  const paper = page.getByTestId("resume-paper");
+  const paperRight = paper.locator('.resume-two-column > [data-column="right"]');
+  const richRight = rich.locator('[data-columns] > [data-column="right"]');
+  const group = paper.getByRole("button", { name: "拖动整组左右布局", exact: true });
+  const source = (await group.boundingBox())!;
+  const destination = (await paperRight.boundingBox())!;
+  await page.mouse.move(source.x + source.width / 2, source.y + source.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(destination.x + destination.width / 2, destination.y + destination.height / 2, { steps: 8 });
+  await expect(paperRight).toHaveAttribute("data-drop-highlight", "column");
+  await page.mouse.up();
+  await expect(richRight.locator(":scope > [data-layout]")).toHaveText(["甲内容", "乙内容"]);
+
+  // 键盘换栏沿用纸面的 Enter 操作，保留源段落的加粗样式。
+  await paper.getByRole("button", { name: "拖动**左栏正文**", exact: true }).press("Enter");
+  await expect(richRight.locator(":scope > p > strong")).toHaveText("左栏正文");
+  await expect(paperRight.locator("strong")).toHaveText("左栏正文");
+  await page.getByRole("radio", { name: "Markdown", exact: true }).click();
+  await expect.poll(() => sourceValue(page.getByTestId("markdown-source"))).toMatch(
+    /::: column-right\n::: left\n甲内容\n:::\s+::: right\n乙内容\n:::\s+\*\*左栏正文\*\*\n::: end-columns/,
+  );
+
+  // 窄屏切到纸面后仍可换栏，返回编辑即可看到同一结果。
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("radio", { name: "预览", exact: true }).click();
+  await paper.getByRole("button", { name: "拖动**左栏正文**", exact: true }).press("Enter");
+  await expect(paper.locator('.resume-two-column > [data-column="left"] strong')).toHaveText("左栏正文");
+  await page.getByRole("radio", { name: "编辑", exact: true }).click();
+  await expect.poll(() => sourceValue(page.getByTestId("markdown-source"))).toContain("::: column-left\n**左栏正文**");
+});
+
+/** 右侧预览的整组把手覆盖左右两侧，也能把整组拖进空栏和拖回正文。 */
+test("V2 纸面整组左右布局高亮并进出双栏", async ({ page }) => {
+  const resume = createResume("纸面整组拖放", [
+    "::: left", "**甲内容**", ":::", "::: right", "乙内容", ":::", "",
+    "::: columns", "::: column-left", "左栏已有正文", "::: column-right", "::: end-columns", "", "栏外正文",
+  ].join("\n"));
+  await page.addInitScript((value) => {
+    localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [value] }));
+  }, resume);
+  await page.goto("/editor-v2/" + resume.id);
+  await page.getByRole("radio", { name: "可视化", exact: true }).click();
+  const rich = page.getByRole("textbox", { name: "可视化简历编辑区" });
+  const paper = page.getByTestId("resume-paper");
+  const row = paper.locator('[data-paper-drop="layout-group"]');
+  const grip = row.getByRole("button", { name: "拖动整组左右布局", exact: true });
+  const columns = paper.locator(".resume-two-column");
+  const right = columns.locator(':scope > [data-column="right"]');
+  const richRight = rich.locator(':scope > [data-columns] > [data-column="right"]');
+
+  /** 直接操作纸面把手，并在松手前核对来源和目标高亮。 */
+  async function moveGroup(destination: Locator, highlight: Locator, kind: "column" | "after") {
+    await row.hover();
+    const from = (await grip.boundingBox())!;
+    const to = (await destination.boundingBox())!;
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 8 });
+    await expect(row).toHaveAttribute("data-paper-dragging", "");
+    await expect(row).toHaveCSS("outline-style", "solid");
+    await expect(row.locator(':scope > [data-paper-drop="row"]')).toHaveText(["甲内容", "乙内容"]);
+    await expect(highlight).toHaveAttribute("data-drop-highlight", kind);
+    await page.mouse.up();
+  }
+
+  await moveGroup(right, right, "column");
+  await expect(richRight.locator(":scope > [data-layout]")).toHaveText(["甲内容", "乙内容"]);
+  await expect(richRight.locator("strong")).toHaveText("甲内容");
+  await expect(right.locator('[data-paper-drop="layout-group"]')).toHaveCount(1);
+
+  await moveGroup(paper.getByText("栏外正文", { exact: true }), columns, "after");
+  await expect(richRight.locator(":scope > p")).toHaveText([""]);
+  await expect(rich.locator(":scope > [data-layout]")).toHaveText(["甲内容", "乙内容"]);
+  await expect(row.locator("strong")).toHaveText("甲内容");
+});
+
+/** 页眉姓名和旧左右布局中的职位可直接拖进同一组独立双栏。 */
+test("V2 纸面姓名和职位可分别拖进和拖出双栏", async ({ page }) => {
+  const resume = createResume("姓名职位拖进双栏", [
+    "# 林墨", "", "::: left", "**全栈工程师**", ":::", "::: right", "联系信息", ":::", "",
+    "::: columns", "::: column-left", "::: column-right", "右栏正文", "::: end-columns", "",
+    "## 工作经历", "", "工作正文",
+  ].join("\n"));
+  await page.addInitScript((value) => {
+    localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [value] }));
+  }, resume);
+  await page.goto("/editor-v2/" + resume.id);
+  await page.getByRole("radio", { name: "可视化", exact: true }).click();
+  const rich = page.getByRole("textbox", { name: "可视化简历编辑区" });
+  const paper = page.getByTestId("resume-paper");
+  const columns = paper.locator(".resume-two-column");
+  const paperLeft = columns.locator(':scope > [data-column="left"]');
+  const paperRight = columns.locator(':scope > [data-column="right"]');
+  const rightBlock = paperRight.locator('[data-paper-drop="column-item"]', { hasText: "右栏正文" });
+
+  /** 用真实指针拖放，检查空栏和正文块落点的提示。 */
+  async function drag(from: Locator, to: Locator, highlight: "before" | "column") {
+    const source = (await from.boundingBox())!;
+    const x = source.x + source.width / 2;
+    const y = source.y + source.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 8, y);
+    await expect(to).toBeVisible();
+    const target = (await to.boundingBox())!;
+    await page.mouse.move(target.x + target.width / 2, target.y + target.height / 4, { steps: 8 });
+    await expect(to).toHaveAttribute("data-drop-highlight", highlight);
+    await page.mouse.up();
+  }
+
+  await drag(paper.getByRole("button", { name: "拖动林墨", exact: true }), rightBlock, "before");
+  await expect(paperRight.getByRole("heading", { level: 1, name: "林墨" })).toBeVisible();
+  await drag(paper.getByRole("button", { name: "拖动**全栈工程师**", exact: true }), paperLeft, "column");
+  await expect(paperLeft.locator("strong")).toHaveText("全栈工程师");
+  await expect(paper.getByText("联系信息", { exact: true })).toBeVisible();
+  await expect(rich.locator('[data-columns] > [data-column="right"] h1')).toHaveText("林墨");
+  await expect(rich.locator('[data-columns] > [data-column="left"] strong')).toHaveText("全栈工程师");
+  await expect(rich.locator(":scope > h2")).toHaveText("工作经历");
+  await expect(rich.locator("h1")).toHaveCount(1);
+
+  // 姓名移回原页眉，职位跟随同一纸面落点返回通栏，空左栏继续保留。
+  const top = paper.locator('[data-paper-drop="header-lane"][data-drop-top]');
+  await drag(paperRight.getByRole("button", { name: "拖动林墨", exact: true }), top, "column");
+  await expect(rich.locator(":scope > h1")).toHaveText("林墨");
+  await drag(paperLeft.getByRole("button", { name: "拖动**全栈工程师**", exact: true }), top, "column");
+  await expect(rich.locator(":scope > p > strong")).toHaveText("全栈工程师");
+  await expect(rich.locator('[data-columns] > [data-column="left"] p')).toHaveText([""]);
+  await expect(paperRight.getByText("右栏正文", { exact: true })).toBeVisible();
+  const work = paper.locator('[data-paper-drop="section"][data-drop-start]', { hasText: "工作正文" });
+  await drag(paperRight.getByRole("button", { name: "拖动右栏正文", exact: true }), work, "before");
+  await expect(rich.locator(":scope > p").filter({ hasText: "右栏正文" })).toHaveCount(1);
+  await expect(rich.locator('[data-columns] > [data-column="right"] p')).toHaveText([""]);
+});
+
+/** 从右侧纸面首次拖章节换栏时，左侧创建可编辑双栏；反向换栏仍移动整章。 */
+test("V2 从纸面拖章节创建同一组可编辑双栏", async ({ page }) => {
+  const resume = createResume("从纸面创建双栏", "# 姓名\n\n## 工作经历\n\n工作正文\n\n## 专业技能\n\n**技能正文**");
+  await page.addInitScript((value) => {
+    localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [value] }));
+  }, resume);
+  await page.goto("/editor-v2/" + resume.id);
+  await page.getByRole("radio", { name: "可视化", exact: true }).click();
+  const rich = page.getByRole("textbox", { name: "可视化简历编辑区" });
+  const paper = page.getByTestId("resume-paper");
+  const main = paper.locator('[data-resume-column="main"]');
+  const grip = paper.getByRole("button", { name: "拖动专业技能", exact: true });
+  const start = (await grip.boundingBox())!;
+  const target = (await main.boundingBox())!;
+  await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(target.x + target.width * 0.84, start.y + start.height / 2, { steps: 8 });
+  await expect(paper.locator("[data-paper-drop-virtual]")).toHaveAttribute("data-drop-highlight", "column");
+  await page.mouse.up();
+
+  const columns = rich.locator(':scope > [data-columns="true"]');
+  const right = columns.locator('[data-column="right"]');
+  await expect(columns.locator('[data-column="left"] h2')).toHaveText("工作经历");
+  await expect(right.locator("h2")).toHaveText("专业技能");
+  await expect(right.locator("strong")).toHaveText("技能正文");
+  await expect(rich.locator(":scope > h1")).toHaveText("姓名");
+  await expect(paper.locator('.resume-two-column [data-column="right"] strong')).toHaveText("技能正文");
+
+  // 从纸面右栏放回左栏，标题和正文一起移动，左侧保留可继续填写的右栏。
+  const from = (await grip.boundingBox())!;
+  const to = (await paper.locator('.resume-two-column [data-column="left"]').boundingBox())!;
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(to.x + to.width / 2, to.y + to.height - 3, { steps: 8 });
+  await expect(paper.locator(".resume-two-column [data-drop-highlight]")).toBeVisible();
+  await page.mouse.up();
+  await expect(columns.locator('[data-column="left"] h2')).toHaveText(["工作经历", "专业技能"]);
+  await expect(columns.locator('[data-column="left"] strong')).toHaveText("技能正文");
+  await expect(right.locator(":scope > p")).toHaveText([""]);
+
+  // 整章把手也能落在双栏外缘，标题和段落一起回到外层正文。
+  const frame = paper.locator(".resume-two-column");
+  const chapterGrip = (await grip.boundingBox())!;
+  const frameBounds = (await frame.boundingBox())!;
+  await page.mouse.move(chapterGrip.x + chapterGrip.width / 2, chapterGrip.y + chapterGrip.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(frameBounds.x + frameBounds.width / 2, frameBounds.y + frameBounds.height * 0.8, { steps: 8 });
+  await expect(frame).toHaveAttribute("data-drop-highlight", "after");
+  await page.mouse.up();
+  await expect(rich.locator(":scope > h2")).toHaveText("专业技能");
+  await expect(rich.locator(":scope > p > strong")).toHaveText("技能正文");
+  await expect(columns.locator('[data-column="left"] h2')).toHaveText("工作经历");
 });
 
 /** 验证细线节点仍可见选中态，并可通过通用块手柄移动。 */

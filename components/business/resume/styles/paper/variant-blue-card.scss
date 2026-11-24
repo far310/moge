@@ -1,0 +1,17 @@
+// 139 · 冰蓝卡片 · 浅色
+// 冰蓝页眉和浅灰内容卡片，条目之间用留白分开。
+
+.resume-paper[data-paper-variant="blue-card"] {
+  .resume-page-header {
+    min-height: 146px;
+    padding: 20px 112px 17px 27px;
+    border-inline-start: 8px solid #5e9aca;
+    border-radius: 9px;
+    background: #edf4f8;
+
+    p > strong { color: #32658e; }
+  }
+  .resume-photo { border-radius: 14px; padding: 5px; box-shadow: 0 2px 14px #31557122; }
+  h2 { border: 0; }
+  .resume-page-entry { background: #f5f7f8; padding: 12px 15px 9px; border-radius: 6px; }
+}

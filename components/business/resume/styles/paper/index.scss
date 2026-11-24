@@ -8,3 +8,15 @@
 @use "./serif";
 @use "./bold";
 @use "./columns";
+
+// 参考图模板：共用基础 + 每个纸样独立一个文件。
+@use "./reference-base";
+@use "./variant-gold-studio";
+@use "./variant-formal-line";
+@use "./variant-navy-sidebar";
+@use "./variant-blue-card";
+@use "./variant-campus-pop";
+@use "./variant-green-story";
+@use "./variant-ribbon-sidebar";
+@use "./variant-ink-ribbon";
+@use "./variant-consultant";

@@ -159,7 +159,8 @@
 
 .editor-section-drag-preview {
   position: fixed;
-  z-index: 100;
+  /* 拖影跨过编辑格式栏时仍可见，弹窗继续使用自己的顶层覆盖。 */
+  z-index: 120;
   display: flex;
   align-items: center;
   gap: 4px;

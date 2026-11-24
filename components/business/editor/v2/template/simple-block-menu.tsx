@@ -19,18 +19,20 @@ import { DOMSerializer, Fragment, Slice, type Node as ProseMirrorNode } from "@t
 import { NodeSelection, Selection, TextSelection } from "@tiptap/pm/state";
 import type { Editor } from "@tiptap/react";
 import {
-  ArrowDown, ArrowUp, ChevronRight, ClipboardCopy, Copy, Download, Eraser, GripVertical, SquareCode,
+  ArrowDown, ArrowUp, ChevronRight, ClipboardCopy, Columns2, Columns3, Copy, Download, Eraser, GripVertical, SquareCode,
   Link, List, ListChecks, ListOrdered, PaintBucket, Pilcrow, Plus, Quote, Repeat2, Shuffle, Trash2,
 } from "lucide-react";
 import { useNotice } from "@/components/common/feedback/notice-provider";
 import { downloadResumeImage, getDownloadSource } from "./simple-image-download";
+import { columnContentDepth } from "@/features/editor/content/column-content";
+import { assignSelectionToColumns, wrapSelectionInLayout } from "@/features/editor/content/layout-selection";
 import { resumeHeaderMarker } from "@/features/resume/markdown/section-column";
 import { resumeMarkdownLimit } from "@/features/resume/markdown/image";
 import { normalizeResumeTextColor, resumeTextColors, type ResumeTextColorKind } from "@/features/resume/markdown/text-colors";
 import { OverlayContainerContext } from "./hooks/use-overlay-container";
 import { Button } from "./tiptap-ui-primitive/button";
 import { layoutSelectionKey, moveLayoutSelection, readLayoutRows, type LayoutSelection } from "./simple-layout-rows";
-import { chapterSelectionKey, createChapterSelectionPlugin, moveChapter, readChapterRanges } from "./simple-chapter-selection";
+import { chapterSelectionKey, createChapterSelectionPlugin, findChapterAt, moveChapter, readChapterRanges } from "./simple-chapter-selection";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuPortal,
   DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuSub, DropdownMenuSubContent,
@@ -79,42 +81,56 @@ function blockAt(editor: Editor, from: number): Block | null {
   return { from, index: position.index(), dom: element, node: nodeAfter, parent };
 }
 
-/** 用当前 DOM 找回块的位置，栏内最多检查一层，列表和表格始终视为整块。 */
-function findBlock(editor: Editor, element: HTMLElement | null): Block | null {
-  const { view, state: { doc } } = editor;
-  if (!element || element.hidden) return null;
-  const lane = element.parentElement?.matches("[data-layout]") ? element.parentElement : null;
-  const root = lane ?? element;
-  if (root.parentElement !== view.dom) return null;
-  for (let index = 0, from = 0; index < doc.childCount; index++) {
-    const node = doc.child(index);
-    if (view.nodeDOM(from) === root) {
-      if (!lane) return { index, from, dom: element, node, parent: doc };
-      for (let childIndex = 0, position = from + 1; childIndex < node.childCount; childIndex++) {
-        const child = node.child(childIndex);
-        if (view.nodeDOM(position) === element) {
-          return { index: childIndex, from: position, dom: element, node: child, parent: node };
-        }
-        position += child.nodeSize;
-      }
-      return null;
-    }
-    from += node.nodeSize;
-  }
-  return null;
+/** 双栏内容容器与旧布局栏都允许给直接正文子块显示工具。 */
+const columnContentSelector = '[data-columns-flow="true"], [data-column]';
+const blockParentSelector = `${columnContentSelector}, [data-layout]`;
+
+/** 找出该容器下的直接子块，列表和表格内部不会额外产生手柄。 */
+function directBlockElement(element: Element, container: HTMLElement): HTMLElement | null {
+  let child = element;
+  while (child !== container && child.parentElement && child.parentElement !== container) child = child.parentElement;
+  return child instanceof HTMLElement && child.parentElement === container ? child : null;
 }
 
-/** 光标或单块选区作为触屏和键盘的操作目标。 */
+/** 从 DOM 核对正文节点；只有解析栏框落点时才把独立栏视作目标节点。 */
+function findBlock(editor: Editor, element: HTMLElement | null, includeLane = false): Block | null {
+  const { view, state: { doc } } = editor;
+  if (!element || element.hidden || (!includeLane && element.matches("[data-column]"))) return null;
+  const path = [element];
+  for (let parent = element.parentElement; parent !== view.dom; parent = parent.parentElement) {
+    if (!parent?.matches(`${blockParentSelector}, [data-columns="true"]`)) return null;
+    path.push(parent);
+  }
+  let block: Block | null = null;
+  for (const target of path.reverse()) {
+    const parent: ProseMirrorNode = block?.node ?? doc;
+    let from: number = block ? block.from + 1 : 0;
+    block = null;
+    for (let index = 0; index < parent.childCount; index++) {
+      const node = parent.child(index);
+      if (view.nodeDOM(from) === target) {
+        block = { index, from, dom: target, node, parent };
+        break;
+      }
+      from += node.nodeSize;
+    }
+    if (!block) return null;
+  }
+  return block;
+}
+
+/** 光标或单块选区作为触屏和键盘的目标；双栏内使用最近的直接正文块。 */
 function getSelectedBlock(editor: Editor): Block | null {
   const { selection } = editor.state;
   const { $from } = selection;
-  const depth = $from.depth >= 2 && $from.node(1).type.name === "layoutBlock" ? 2 : 1;
-  // 节点选区的起点已经在块边缘，栏内选中的列表和图片无需再退到栏框。
-  const from = selection instanceof NodeSelection && $from.parent.type.name === "layoutBlock"
-    ? $from.pos
-    : $from.depth ? $from.before(depth) : $from.pos;
+  const columnDepth = columnContentDepth($from);
+  // 旧布局嵌在双栏中时，触屏光标仍定位到旧布局的正文块。
+  const insideLayout = $from.depth > columnDepth && $from.node(columnDepth + 1).type.name === "layoutBlock";
+  const parentDepth = columnDepth + Number(insideLayout);
+  // 节点选区已经在块的边缘；列表或表格中的光标仍定位到整个块。
+  const from = $from.depth > parentDepth ? $from.before(parentDepth + 1) : $from.pos;
   const block = blockAt(editor, from);
-  return block && selection.to <= block.from + block.node.nodeSize ? block : null;
+  return block && !block.dom.matches("[data-column]") && selection.to <= block.from + block.node.nodeSize ? block : null;
 }
 
 /** 转换菜单展示编辑器支持的常用块，标题级别和工具栏保持一致。 */
@@ -133,7 +149,7 @@ function blockLabel(node: ProseMirrorNode) {
   if (node.type.name === "heading") return `${node.attrs.level} 级标题`;
   const labels: Record<string, string> = {
     image: "图片", table: "表格", horizontalRule: "分割线",
-    layoutBlock: "布局块", rawHtml: "HTML 块",
+    layoutBlock: "布局块", twoColumnBlock: "双栏", flowColumnBlock: "双栏", rawHtml: "HTML 块",
   };
   return blockTypes.find(({ id }) => id === node.type.name)?.label ?? labels[node.type.name] ?? "内容块";
 }
@@ -201,7 +217,7 @@ function changeBlock(editor: Editor, block: Block, action: "duplicate" | "delete
     tr.insert(to, node);
     destination = to;
   } else if (action === "delete") {
-    // 删除最后一块时仍保留一个可输入的顶层段落。
+    // 删除容器的最后一块时仍保留一个可输入的段落。
     if (parent.childCount === 1) tr.replaceWith(from, to, editor.schema.nodes.paragraph.create());
     else tr.delete(from, to);
   } else {
@@ -225,10 +241,15 @@ function changeBlock(editor: Editor, block: Block, action: "duplicate" | "delete
   editor.view.focus();
 }
 
+/** 判断普通拖放能否将节点放入已有栏容器，避免写入不支持嵌套的围栏。 */
+function canDropInsideLane(node: ProseMirrorNode) {
+  return !["layoutBlock", "flowColumnBlock", "twoColumnBlock", "twoColumnLane"].includes(node.type.name);
+}
+
 /** 在一次事务内换栏或排序，保留空栏、原有格式和一级标题的页眉锚点。 */
 function moveToEdge(editor: Editor, source: Block, target: BlockDrop) {
   const live = findBlock(editor, source.dom);
-  const anchor = findBlock(editor, target.dom);
+  const anchor = findBlock(editor, target.dom, target.into);
   if (!editor.isEditable || !live || live.node !== source.node || !anchor || live.dom === anchor.dom) return;
   const { doc, tr } = editor.state;
   const end = live.from + live.node.nodeSize;
@@ -238,7 +259,7 @@ function moveToEdge(editor: Editor, source: Block, target: BlockDrop) {
   const $target = doc.resolve(insert);
   if (insert >= live.from && insert <= end ||
       !$target.parent.canReplaceWith($target.index(), $target.index(), live.node.type, live.node.marks) ||
-      (live.node.type.name === "layoutBlock" && $target.depth > 0)) return;
+      ($target.depth > 0 && !canDropInsideLane(live.node))) return;
 
   let restoredHeader: { from: number; size: number } | undefined;
   const isTitle = live.node.type.name === "heading" && live.node.attrs.level === 1;
@@ -261,7 +282,8 @@ function moveToEdge(editor: Editor, source: Block, target: BlockDrop) {
 
   const position = tr.mapping.map(restoredHeader?.from ?? insert);
   const $position = tr.doc.resolve(position);
-  const placeholder = $position.parent.type.name === "layoutBlock" && $position.parent.childCount === 1
+  // 跨到另一空栏时替换占位段落，不在正文旁额外留下空行。
+  const placeholder = ["layoutBlock", "twoColumnLane", "flowColumnBlock"].includes($position.parent.type.name) && $position.parent.childCount === 1
     ? $position.parent.firstChild : null;
   let placed = position;
   if (restoredHeader) tr.replaceWith(position, position + restoredHeader.size, live.node);
@@ -326,7 +348,7 @@ export function SimpleBlockMenu({ editor, surface, paused, onInsert }: {
   const available = valid && !hasPendingUpload(current.node);
   const currentIsLayout = current?.node.type.name === "layoutBlock";
   const currentDom = current?.dom;
-  const currentChapter = current && chapters.find(({ from, to }) => current.from >= from && current.from < to);
+  const currentChapter = current && findChapterAt(chapters, current.from);
   const { refs, floatingStyles, isPositioned, middlewareData } = useFloating({
     // 块手柄以目标块顶部定位，只有目标比按钮行矮时才上移到垂直居中。
     placement: "left-start",
@@ -346,9 +368,16 @@ export function SimpleBlockMenu({ editor, surface, paused, onInsert }: {
   });
 
   useLayoutEffect(() => {
-    refs.setReference(currentDom ?? null);
-    return () => refs.setReference(null);
-  }, [currentDom, refs]);
+    const flowsAcrossColumns = current?.parent.type.name === "flowColumnBlock";
+    if (currentDom && flowsAcrossColumns) {
+      // 流排段落可能被拆成多个可见片段，手柄锚定在正文起始片段而非跨栏包围框。
+      refs.setPositionReference({
+        contextElement: currentDom,
+        getBoundingClientRect: () => currentDom.getClientRects()[0] ?? currentDom.getBoundingClientRect(),
+      });
+    } else refs.setReference(currentDom ?? null);
+    return () => { refs.setPositionReference(null); refs.setReference(null); };
+  }, [currentDom, current?.parent.type.name, refs]);
 
   useEffect(() => {
     if (paused) return;
@@ -358,7 +387,7 @@ export function SimpleBlockMenu({ editor, surface, paused, onInsert }: {
       let target = event.target;
       if (!dom.contains(target) || target === dom) return;
       while (target.parentElement && target.parentElement !== dom &&
-          !(target.parentElement.matches("[data-layout]"))) target = target.parentElement;
+          !target.parentElement.matches(blockParentSelector)) target = target.parentElement;
       if (target instanceof HTMLElement) {
         setHoveredLayout(target.closest<HTMLElement>("[data-layout]"));
         setHovered(target);
@@ -429,7 +458,7 @@ export function SimpleBlockMenu({ editor, surface, paused, onInsert }: {
   function selectChapter(source: Block) {
     const { doc, tr } = editor.state;
     if (doc !== documentNode) return false;
-    const range = chapters.find(({ from, to }) => source.from >= from && source.from < to);
+    const range = findChapterAt(chapters, source.from);
     if (!range || hasPendingUpload(doc.copy(doc.slice(range.from, range.to).content))) return false;
     setLocked(null);
     tr.setSelection(TextSelection.create(doc, range.from + 1));
@@ -450,10 +479,48 @@ export function SimpleBlockMenu({ editor, surface, paused, onInsert }: {
     return row?.right === source.from ? blockAt(editor, row.from) ?? source : source;
   }
 
-  /** 选择一栏或整行，同时结束块菜单和整章选择。 */
-  function selectLayout(source: Block, both: boolean) {
-    setLocked(null);
+  /** 选择一栏或整行；只有外侧手柄点按才锁定锚点并打开块菜单。 */
+  function selectLayout(source: Block, both: boolean, openMenu = false) {
+    setLocked(openMenu ? source : null);
     editor.view.dispatch(editor.state.tr.setMeta(chapterSelectionKey, null).setMeta(layoutSelectionKey, layoutRange(source, both)));
+  }
+
+  /** 取消整组左右布局时只移除栏容器，按左栏、右栏顺序保留所有正文节点。 */
+  function cancelSelectedLayout() {
+    const live = liveBlock();
+    const { doc, tr } = editor.state;
+    if (live?.node.type.name !== "layoutBlock" || live.parent !== doc) return;
+    const { from, to } = layoutRange(live, true);
+    const lanes = doc.slice(from, to).content;
+    const content = Fragment.fromArray(lanes.content.flatMap((lane) => lane.children));
+    // 不替换仍在上传的节点，也不依赖 ProseMirror 自动修补无法展开的内容。
+    if (hasPendingUpload(doc.copy(lanes)) || !doc.canReplace(live.index, doc.resolve(to).index(), content)) return;
+    tr.replaceWith(from, to, content);
+    tr.setSelection(Selection.near(tr.doc.resolve(from)))
+      .setMeta(chapterSelectionKey, null)
+      .setMeta(layoutSelectionKey, null)
+      .scrollIntoView();
+    setLocked(null);
+    editor.view.dispatch(tr);
+    editor.view.focus();
+  }
+
+  /** 从外侧菜单把当前文字选区转换为左右布局，沿用工具栏的分栏规则。 */
+  function convertSelectionToLayout() {
+    if (!editor.isEditable || editor.state.selection.empty) return;
+    const applied = editor.commands.command(({ tr }) => wrapSelectionInLayout(tr));
+    if (!applied) notice("无法将当前选区转换为左右布局，请选中同一栏内可独立成块的内容");
+    else editor.view.focus();
+    setLocked(null);
+  }
+
+  /** 将当前文字选区分配到左右栏，和工具栏共用章节分界规则。 */
+  function convertSelectionToColumns() {
+    if (!editor.isEditable || editor.state.selection.empty) return;
+    const applied = editor.commands.command(({ tr }) => assignSelectionToColumns(tr));
+    if (applied) editor.view.focus();
+    else notice("当前选区无法分栏，请在已有布局之外选中完整正文");
+    setLocked(null);
   }
 
   /** 文档装饰内的分栏手柄与浮动块手柄共用拖动手势。 */
@@ -498,6 +565,7 @@ export function SimpleBlockMenu({ editor, surface, paused, onInsert }: {
     let target: BlockDrop | null = null;
     let chapterInsert: number | null = null;
     const originalDoc = editor.state.doc;
+    const sourceColumn = source.dom.parentElement?.closest<HTMLElement>(columnContentSelector);
     const chapter = fromLayout ? undefined : selectedChapter?.range;
     const activeLayout = layoutSelectionKey.getState(editor.state);
     const layout = fromLayout ? (layoutBoth ? layoutRange(source, true)
@@ -505,7 +573,7 @@ export function SimpleBlockMenu({ editor, surface, paused, onInsert }: {
         ? activeLayout : layoutRange(source, false)) : null;
     if (layout && hasPendingUpload(originalDoc.copy(originalDoc.slice(layout.from, layout.to).content))) return;
     let layoutInsert: number | null = null;
-    const chapterTargets = chapter ? chapters.filter((range) => range.group === chapter.group) : [];
+    const chapterTargets = chapter ? chapters.filter((range) => range.parentStart === chapter.parentStart && range.group === chapter.group) : [];
     // 裁切面板外的拖影，避免它撑大正文并反复触发边缘滚动。
     const layer = document.createElement("div");
     layer.className = "simple-block-drag-layer";
@@ -517,18 +585,22 @@ export function SimpleBlockMenu({ editor, surface, paused, onInsert }: {
     const preview = document.createElement("div");
     preview.className = "simple-block-drag-preview";
     const toolbar = surface.querySelector(".editor-toolbar");
-    let blocks: { first: HTMLElement; last: HTMLElement; from: number; to: number }[] = [];
+    const rows = new Map<number, { first: HTMLElement; last: HTMLElement; from: number; to: number }[]>();
     let measuredDoc: ProseMirrorNode | null = null;
 
-    /** 仅在文档变更时重建顶层节点索引，跳过协作光标等装饰元素。 */
+    /** 仅在文档变更时重建目标容器的视觉行索引，跳过协作光标等装饰。 */
     function refreshBlocks() {
       if (measuredDoc === editor.state.doc) return;
       measuredDoc = editor.state.doc;
-      blocks = [];
-      for (const { from, to, right } of readLayoutRows(measuredDoc)) {
+      rows.clear();
+      for (const { from, to, right, parentStart } of readLayoutRows(measuredDoc)) {
         const first = editor.view.nodeDOM(from);
         const last = right === undefined ? first : editor.view.nodeDOM(right);
-        if (first instanceof HTMLElement && last instanceof HTMLElement && !first.hidden) blocks.push({ first, last, from, to });
+        if (!(first instanceof HTMLElement) || !(last instanceof HTMLElement) || first.hidden) continue;
+        const siblings = rows.get(parentStart);
+        const row = { first, last, from, to };
+        if (siblings) siblings.push(row);
+        else rows.set(parentStart, [row]);
       }
     }
 
@@ -537,7 +609,9 @@ export function SimpleBlockMenu({ editor, surface, paused, onInsert }: {
       const panel = (boundary ?? surface).getBoundingClientRect();
       const origin = surface.getBoundingClientRect();
       const top = Math.max(panel.top, toolbar?.getBoundingClientRect().bottom ?? panel.top);
-      preview.style.transform = `translate3d(${x - origin.left + 12}px, ${y - origin.top + 8}px, 0)`;
+      // 整章拖到粘性工具栏附近时，将拖影留在可读正文一侧。
+      const previewTop = chapter ? Math.max(y + 8, top + 4) : y + 8;
+      preview.style.transform = `translate3d(${x - origin.left + 12}px, ${previewTop - origin.top}px, 0)`;
       target = null;
       chapterInsert = null;
       layoutInsert = null;
@@ -548,10 +622,29 @@ export function SimpleBlockMenu({ editor, surface, paused, onInsert }: {
         return 0;
       }
       const scroll = y < top + 24 ? -8 : y > panel.bottom - 24 ? 8 : 0;
+      const element = document.elementFromPoint(x, y);
       if (chapter) {
         // 整章只落在同组章节的边缘，跨过分栏正文时不会拆开其中的块。
         line.hidden = true;
         if (editor.state.doc !== originalDoc) return scroll;
+        if (chapter.parentStart !== 0) {
+          // 流排各列的纵坐标会重叠，用指针下的实际块判断所属章和插入边缘。
+          const column = editor.view.nodeDOM(chapter.parentStart - 1);
+          if (!(column instanceof HTMLElement) || !element || !column.contains(element)) return scroll;
+          const block = findBlock(editor, directBlockElement(element, column));
+          const range = block && findChapterAt(chapterTargets, block.from);
+          if (!block || !range || range === chapter) return scroll;
+          const rect = Array.from(block.dom.getClientRects()).find((rect) => x >= rect.left && x <= rect.right
+            && y >= rect.top && y <= rect.bottom) ?? block.dom.getBoundingClientRect();
+          const after = block.from !== range.from || y >= (rect.top + rect.bottom) / 2;
+          const edge = editor.view.nodeDOM(after ? range.last : range.from);
+          if (edge instanceof HTMLElement) {
+            const rects = Array.from(edge.getClientRects());
+            showLine(edge, after, origin, edge, after ? rects.at(-1) : rects[0], top);
+            chapterInsert = after ? range.to : range.from;
+          }
+          return scroll;
+        }
         for (const [index, range] of chapterTargets.entries()) {
           const first = editor.view.nodeDOM(range.from);
           const last = editor.view.nodeDOM(range.last);
@@ -564,35 +657,78 @@ export function SimpleBlockMenu({ editor, surface, paused, onInsert }: {
           const after = y >= (chapterTop + chapterBottom) / 2;
           const insert = after ? range.to : range.from;
           if (insert < chapter.from || insert > chapter.to) {
-            showLine(after ? last : first, after, origin);
+            showLine(after ? last : first, after, origin, undefined, undefined, top);
             chapterInsert = insert;
           }
           break;
         }
         return scroll;
       }
-      const element = document.elementFromPoint(x, y);
       const lane = element?.closest<HTMLElement>("[data-layout]");
-      if (lane && editor.view.dom.contains(lane) && source.node.type.name !== "layoutBlock") {
-        let child = element;
-        while (child && child !== lane && child.parentElement !== lane) child = child.parentElement;
-        const block = child instanceof HTMLElement && child !== lane ? findBlock(editor, child) : null;
+      if (!layout && lane && editor.view.dom.contains(lane) && canDropInsideLane(source.node)
+          && lane.parentElement?.closest(columnContentSelector) === sourceColumn) {
+        const block = element ? findBlock(editor, directBlockElement(element, lane)) : null;
         if (block && block.dom !== source.dom) {
           const rect = block.dom.getBoundingClientRect();
           showLine(block.dom, y >= (rect.top + rect.bottom) / 2, origin);
-        } else if (!block) {
-          target = { dom: lane, after: false, into: true };
-          const rect = lane.getBoundingClientRect();
-          // 用编辑器外的覆盖层高亮，避免 ProseMirror 把临时属性当作正文变化。
-          line.dataset.editorLayoutDrop = lane.dataset.layout;
-          line.style.transform = `translate3d(${rect.left - origin.left}px, ${rect.top - origin.top}px, 0)`;
-          line.style.width = `${rect.width}px`;
-          line.style.height = `${rect.height}px`;
-          line.hidden = false;
-        } else line.hidden = true;
+        } else if (!block) showLaneDrop(lane, origin);
+        else line.hidden = true;
+        return scroll;
+      }
+      const column = element?.closest<HTMLElement>(columnContentSelector);
+      if (!layout && element && column && dom.contains(column) && canDropInsideLane(source.node)) {
+        // 按指针下的实际栏位选目标。离开栏框后继续使用外层正文的落点规则。
+        const child = directBlockElement(element, column);
+        const block = findBlock(editor, child);
+        line.hidden = true;
+        if (!block || (block.parent.childCount === 1 && block.node.type.name === "paragraph" && !block.node.content.size)) {
+          showLaneDrop(column, origin);
+        } else if (block.dom !== source.dom && !block.dom.contains(source.dom)) {
+          const rects = Array.from(block.dom.getClientRects());
+          const fragment = rects.find((rect) => rect.left <= x && x <= rect.right && rect.top <= y && y <= rect.bottom);
+          const rect = fragment ?? block.dom.getBoundingClientRect();
+          const after = y >= (rect.top + rect.bottom) / 2;
+          // 相邻的旧左右布局共用一行，插入点走整组边缘。
+          const paired = block.dom.classList.contains(after ? "simple-layout-left" : "simple-layout-right");
+          const peer = paired ? (after ? block.dom.nextElementSibling : block.dom.previousElementSibling) : null;
+          const edge = peer instanceof HTMLElement ? peer : block.dom;
+          const edgeRects = edge === block.dom ? rects : Array.from(edge.getClientRects());
+          showLine(edge, after, origin, edge, after ? edgeRects.at(-1) : edgeRects[0]);
+        }
+        return scroll;
+      }
+      if (layout && element && column && dom.contains(column)) {
+        // 整组选用指针所在的栏位和视觉行，已有左右布局只在整组边缘落点。
+        line.hidden = true;
+        const laneBlock = findBlock(editor, column, true);
+        if (!laneBlock) return scroll;
+        const child = findBlock(editor, directBlockElement(element, column));
+        if (!child || (child.parent.childCount === 1 && child.node.type.name === "paragraph" && !child.node.content.size)) {
+          const insert = laneBlock.from + laneBlock.node.nodeSize - 1;
+          if (insert < layout.from || insert > layout.to) {
+            showLaneDrop(column, origin);
+            layoutInsert = insert;
+          }
+          return scroll;
+        }
+        refreshBlocks();
+        const row = rows.get(laneBlock.from + 1)?.find(({ from, to }) => child.from >= from && child.from < to);
+        if (!row) return scroll;
+        const fragments = Array.from(child.dom.getClientRects());
+        const hit = fragments.find((rect) => x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom);
+        const rect = hit ?? child.dom.getBoundingClientRect();
+        const after = row.first === row.last ? y >= (rect.top + rect.bottom) / 2 : child.dom === row.last;
+        const insert = after ? row.to : row.from;
+        if (insert < layout.from || insert > layout.to) {
+          const edge = after ? row.last : row.first;
+          const edges = Array.from(edge.getClientRects());
+          showLine(edge, after, origin, edge, after ? edges.at(-1) : edges[0]);
+          layoutInsert = insert;
+        }
         return scroll;
       }
       refreshBlocks();
+      const blocks = rows.get(0) ?? [];
       let left = 0;
       let right = blocks.length - 1;
       while (left < right) {
@@ -619,13 +755,26 @@ export function SimpleBlockMenu({ editor, surface, paused, onInsert }: {
       return scroll;
     }
 
-    /** 将插入线对准当前块的上缘或下缘。 */
-    function showLine(element: HTMLElement, after: boolean, origin: DOMRect, peer = element) {
-      const rect = element.getBoundingClientRect();
+    /** 命中栏框留白时显示整栏落点，在栏尾插入或替换唯一的空段落。 */
+    function showLaneDrop(lane: HTMLElement, origin: DOMRect) {
+      target = { dom: lane, after: false, into: true };
+      const rect = lane.getBoundingClientRect();
+      // 左右布局和独立双栏都在落点标出实际命中的一侧。
+      line.dataset.editorLayoutDrop = lane.dataset.layout ?? lane.dataset.column ?? "";
+      line.style.transform = `translate3d(${rect.left - origin.left}px, ${rect.top - origin.top}px, 0)`;
+      line.style.width = `${rect.width}px`;
+      line.style.height = `${rect.height}px`;
+      line.hidden = false;
+    }
+
+    /** 将插入线对准块或流排片段的边缘，整章落点线不得伸进粘性工具栏。 */
+    function showLine(element: HTMLElement, after: boolean, origin: DOMRect, peer = element, fragment?: DOMRect, visibleTop = -Infinity) {
+      const rect = fragment ?? element.getBoundingClientRect();
       const other = peer === element ? rect : peer.getBoundingClientRect();
       const left = Math.min(rect.left, other.left);
+      const edge = after ? Math.max(rect.bottom, other.bottom) : Math.min(rect.top, other.top);
       target = { dom: element, after };
-      line.style.transform = `translate3d(${left - origin.left}px, ${(after ? Math.max(rect.bottom, other.bottom) : Math.min(rect.top, other.top)) - origin.top - 4}px, 0)`;
+      line.style.transform = `translate3d(${left - origin.left}px, ${Math.max(edge - 4, visibleTop) - origin.top}px, 0)`;
       line.style.width = `${Math.max(rect.right, other.right) - left}px`;
       line.hidden = false;
     }
@@ -657,6 +806,8 @@ export function SimpleBlockMenu({ editor, surface, paused, onInsert }: {
       if (!dragging) {
         if (Math.hypot(x - startX, y - startY) < 5) return;
         dragging = true;
+        // 外侧手柄开始拖动时关闭菜单，避免浮层挡住放置目标。
+        if (layoutBoth) setLocked(null);
         // 只序列化正文，避免把图片调整手柄、协作光标等实时控件复制进拖影。
         lastPress.current = null;
         const serializer = DOMSerializer.fromSchema(editor.schema);
@@ -667,10 +818,15 @@ export function SimpleBlockMenu({ editor, surface, paused, onInsert }: {
         if (layout) {
           const leftLane = blockAt(editor, layout.from);
           const rightLane = leftLane && blockAt(editor, layout.from + leftLane.node.nodeSize);
-          // 拖影与栏框等宽，不把目录和块菜单的留白算进整行宽度。
+          // 双栏内的拖影按上下排列取单栏宽度，顶层则按两个相邻栏框的总宽度。
           if (leftLane && rightLane && rightLane.from < layout.to) {
-            preview.classList.add("simple-layout-drag-row");
-            width = rightLane.dom.getBoundingClientRect().right - leftLane.dom.getBoundingClientRect().left;
+            const left = leftLane.dom.getBoundingClientRect();
+            const right = rightLane.dom.getBoundingClientRect();
+            if (sourceColumn) width = Math.max(left.width, right.width);
+            else {
+              preview.classList.add("simple-layout-drag-row");
+              width = right.right - left.left;
+            }
           }
         }
         preview.style.width = `${width}px`;
@@ -696,7 +852,7 @@ export function SimpleBlockMenu({ editor, surface, paused, onInsert }: {
     }
     /** Esc 可撤销仍未提交的手柄手势。 */
     function escape(e: KeyboardEvent) { if (e.key === "Escape") cleanup(); }
-    /** 放开指针后提交移动；双击分栏手柄选整行，双击普通块手柄选整章。 */
+    /** 松手后提交移动或点按操作；外侧点按打开菜单，内部双击逻辑不变。 */
     function finish(e: PointerEvent) {
       if (e.pointerId !== pointer) return;
       x = e.clientX;
@@ -713,7 +869,7 @@ export function SimpleBlockMenu({ editor, surface, paused, onInsert }: {
         const doublePress = previous?.dom === source.dom && e.timeStamp - previous.time <= 450;
         if (fromLayout) {
           lastPress.current = doublePress ? null : { dom: source.dom, time: e.timeStamp };
-          selectLayout(source, layoutBoth || !!doublePress);
+          selectLayout(source, layoutBoth || !!doublePress, layoutBoth);
         } else if (doublePress && selectChapter(source)) {
           lastPress.current = null;
         } else {
@@ -910,14 +1066,18 @@ export function SimpleBlockMenu({ editor, surface, paused, onInsert }: {
 
   return (
     <OverlayContainerContext.Provider value={surface}>
-      <DropdownMenu modal={false} open={currentIsLayout ? false : !!locked}
-        onOpenChange={(open) => { if (!currentIsLayout) setLocked(open ? current : null); }}>
+      <DropdownMenu modal={false} open={!!locked}
+        onOpenChange={(open) => {
+          // 键盘开启时和外侧指针点按一样，先选中整组再显示操作。
+          if (open && currentIsLayout) selectLayout(current, true, true);
+          else setLocked(open ? current : null);
+        }}>
         <div ref={refs.setFloating} className="simple-block-handle"
           data-hovered={hovered === current.dom || (currentIsLayout && !!hoveredLayout) || undefined}
           data-color-picker-open={!!customPicker || undefined}
           data-block-type={current.node.type.name} data-chapter-selected={!!selectedChapter || undefined}
           style={{ ...floatingStyles, visibility: isPositioned && !middlewareData.hide?.referenceHidden ? "visible" : "hidden" }}>
-          {locked && !selectedChapter && <span aria-hidden="true" className="simple-block-selection" />}
+          {locked && !selectedChapter && !currentIsLayout && <span aria-hidden="true" className="simple-block-selection" />}
           {onInsert && (
             <Button type="button" variant="ghost" aria-label="在此插入内容" title="在此插入内容"
               onPointerDown={(event) => event.preventDefault()}
@@ -928,7 +1088,7 @@ export function SimpleBlockMenu({ editor, surface, paused, onInsert }: {
           <DropdownMenuTrigger asChild>
             <Button ref={colorAnchor} type="button" variant="ghost"
               aria-label={currentIsLayout ? "拖动左右布局" : "块操作"}
-              title={currentIsLayout ? "单击选中整组，拖动可移动左右布局" : selectedChapter ? "拖动整章" : "单击打开块操作，双击选中章节，拖动可移动当前块"}
+              title={currentIsLayout ? "单击选中整组并打开操作，拖动可移动左右布局" : selectedChapter ? "拖动整章" : "单击打开块操作，双击选中章节，拖动可移动当前块"}
               onPointerDown={(event) => {
                 // 阻止 Radix 在拖动开始前展开块菜单。
                 event.preventDefault();
@@ -941,13 +1101,30 @@ export function SimpleBlockMenu({ editor, surface, paused, onInsert }: {
         <DropdownMenuContent className="simple-editor-context-menu simple-block-actions" side="right" onKeyDown={handleMenuKey}
           onCloseAutoFocus={(event) => {
             // 交给 HeroUI 浮层处理焦点，避免 Radix 把焦点拉回手柄。
-            if (openingColorPopover.current) {
+            if (openingColorPopover.current || editor.view.hasFocus()) {
               openingColorPopover.current = false;
               event.preventDefault();
             }
           }}
           collisionBoundary={boundary} collisionPadding={{ top: 48, left: 6, right: 6, bottom: 6 }}>
           <DropdownMenuLabel>{blockLabel(current.node)}</DropdownMenuLabel>
+          {/* 整组额外提供解包操作；其余块菜单继续保留，避免改变原有操作集合。 */}
+          {currentIsLayout && <>
+            <DropdownMenuItem onSelect={cancelSelectedLayout}>
+              <Columns2 aria-hidden="true" />取消左右布局
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+          </>}
+          {/* 有文字选区时复用插入菜单的两个分栏入口，转换范围仍由当前选区决定。 */}
+          {editor.state.selection instanceof TextSelection && !editor.state.selection.empty && <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={convertSelectionToLayout}>
+              <Columns2 aria-hidden="true" />左右布局
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={convertSelectionToColumns}>
+              <Columns3 aria-hidden="true" />双栏
+            </DropdownMenuItem>
+          </>}
           <DropdownMenuItem onSelect={() => {
             const live = liveBlock();
             if (live) selectChapter(live);

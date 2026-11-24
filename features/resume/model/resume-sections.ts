@@ -1,9 +1,10 @@
 import { resumeHeaderMarker, sidebarHeadingMarker } from "../markdown/section-column";
+import { findColumnBlocks, formatColumnBlock } from "../markdown/columns";
 import { markdownAlignmentBlock } from "../markdown/alignment";
 import { readResumeColorTag } from "../markdown/text-colors";
 import { readResumeFontTag } from "../markdown/text-fonts";
 
-/** 正文顶层章节的源码范围与版式信息。 */
+/** 章节的源码范围与版式信息。栏内章节记录所属栏的正文边界。 */
 export interface ResumeSection {
   title: string;
   level: 1 | 2;
@@ -14,6 +15,7 @@ export interface ResumeSection {
   group: number;
   sidebar?: true;
   headerMarker?: true;
+  column?: { start: number; end: number; blockStart: number; side?: "left" | "right" };
 }
 
 export function getSectionTagTitle(title: string) {
@@ -47,17 +49,22 @@ function stripSectionInlineFormats(source: string) {
   );
 }
 
-/** 扫描顶层标题和页眉边界，跳过代码、普通注释和局部栏内标题。 */
+/** 扫描顶层标题和页眉边界，跳过代码、普通注释和所有栏内标题。 */
 function* scanResumeHeadings(markdown: string) {
   let fence: { character: string; length: number } | null = null;
   let layout = false;
   let comment = false;
   let line = 0;
+  let column = 0;
+  const columns = findColumnBlocks(markdown);
   for (const match of markdown.matchAll(/[^\n]*(?:\n|$)/g)) {
     const raw = match[0];
     if (!raw) break;
     const text = raw.replace(/\r?\n$/, "");
     const lineNumber = line++;
+    // 顶层章节用于纸面分节，必须完整保留双栏围栏。
+    while (columns[column] && columns[column].end <= match.index) column++;
+    if (columns[column] && columns[column].start <= match.index) continue;
     if (comment) {
       if (text.includes("-->")) comment = false;
       continue;
@@ -119,7 +126,8 @@ export function getResumeSections(markdown: string): ResumeSection[] {
   const sections: ResumeSection[] = [];
   const alignedStarts = new Map<number, number>();
   for (const match of markdown.matchAll(new RegExp(markdownAlignmentBlock, "gm"))) {
-    const headingPosition = match.index + match[0].indexOf("\n\n") + 2;
+    // 无论原稿使用何种换行，空行之后都是对齐块的正文起点。
+    const headingPosition = match.index + match[0].indexOf("\n", match[0].indexOf("\n") + 1) + 1;
     alignedStarts.set(headingPosition, match.index);
   }
   let group = -1;
@@ -145,10 +153,48 @@ export function getResumeSections(markdown: string): ResumeSection[] {
   return sections;
 }
 
+/** 读取编辑器章节导航，按原稿顺序合并顶层和各栏标题，栏内范围止于栏尾。 */
+export function getResumeOutline(markdown: string): ResumeSection[] {
+  const sections = getResumeSections(markdown);
+  for (const block of findColumnBlocks(markdown)) {
+    const lanes = block.kind === "flow" ? [block.content] : [
+      { ...block.left, side: "left" as const }, { ...block.right, side: "right" as const },
+    ];
+    for (const lane of lanes) {
+      const { start, text } = lane;
+      const column = { start, end: start + text.length, blockStart: block.start, side: "side" in lane ? lane.side : undefined };
+      for (const section of getResumeSections(text)) {
+        sections.push({
+          ...section, column,
+          start: start + section.start,
+          headingEnd: start + section.headingEnd,
+          end: start + section.end,
+          group: section.group < 0 ? -1 : start + section.group,
+        });
+      }
+    }
+  }
+  sections.sort((left, right) => left.start - right.start);
+  // 顺序扫描行分隔，避免给每个双栏标题重复统计整段前缀。
+  const breaks = markdown.matchAll(/\n/g);
+  let nextBreak = breaks.next().value;
+  let line = 0;
+  for (const section of sections) {
+    while (nextBreak && nextBreak.index < section.start) {
+      line++;
+      nextBreak = breaks.next().value;
+    }
+    section.line = line;
+    // 对齐围栏是章节移动起点，行号仍指向实际标题。
+    if (markdown.startsWith("::: align=", section.start)) section.line += 2;
+  }
+  return sections;
+}
+
 /** 一个二级章节内可独立拖动的三级标题及其正文范围，偏移相对于传入的整章源码。 */
 export function getResumeSubsections(chapter: string) {
   const blocks: { title: string; start: number; end: number }[] = [];
-  const aligned = [...chapter.matchAll(new RegExp(markdownAlignmentBlock.source.replaceAll("\\n", "\\r?\\n"), "gm"))];
+  const aligned = [...chapter.matchAll(new RegExp(markdownAlignmentBlock, "gm"))];
   let alignedIndex = 0;
   for (const heading of scanResumeHeadings(chapter)) {
     if (heading.level !== 3) continue;
@@ -167,6 +213,7 @@ export function getResumeSubsections(chapter: string) {
   return blocks;
 }
 
+/** 只接受同一个正文容器和页眉分组内的二级章节排序。 */
 export function canMoveSection(
   sections: ResumeSection[],
   from: number,
@@ -176,11 +223,13 @@ export function canMoveSection(
     from !== to &&
     sections[from]?.level === 2 &&
     sections[to]?.level === 2 &&
+    sections[from].column?.start === sections[to].column?.start &&
     sections[from].group === sections[to].group
   );
 }
 
-export function moveResumeSection(markdown: string, from: number, to: number) {
+/** 在局部正文内重排顶层章节，保留其他正文和分隔空行。 */
+function moveLocalSection(markdown: string, from: number, to: number) {
   const sections = getResumeSections(markdown);
   if (!canMoveSection(sections, from, to)) return null;
   const blocks = sections.map((section) =>
@@ -198,12 +247,32 @@ export function moveResumeSection(markdown: string, from: number, to: number) {
   return { markdown: result, section: getResumeSections(result)[to] };
 }
 
+/** 按编辑器章节索引移动整章，栏内移动只替换该栏正文。 */
+export function moveResumeSection(markdown: string, from: number, to: number) {
+  const outline = getResumeOutline(markdown);
+  if (!canMoveSection(outline, from, to)) return null;
+  const source = outline[from];
+  const target = outline[to];
+  const { start, end } = source.column ?? { start: 0, end: markdown.length };
+  const text = markdown.slice(start, end);
+  const local = getResumeSections(text);
+  const result = moveLocalSection(text,
+    local.findIndex((section) => start + section.start === source.start),
+    local.findIndex((section) => start + section.start === target.start),
+  );
+  if (!result) return null;
+  const updated = markdown.slice(0, start) + result.markdown + markdown.slice(end);
+  const section = getResumeOutline(updated).find((entry) => entry.start === start + result.section.start);
+  return section ? { markdown: updated, section } : null;
+}
+
+/** 在选中章节结束处插入二级标题，栏内章节的新标题写在结束围栏之前。 */
 export function addResumeSection(
   markdown: string,
   title: string,
   after: number,
 ) {
-  const sections = getResumeSections(markdown);
+  const sections = getResumeOutline(markdown);
   const position = sections[after]?.end ?? markdown.length;
   const eol = markdown.includes("\r\n") ? "\r\n" : "\n";
   const before = markdown.slice(0, position);
@@ -227,7 +296,21 @@ export function addResumeSection(
   };
 }
 
-/** 调整同页内容组内的栏位和顺序，保留标题、正文与对齐围栏。 */
+/** 把一组连续章节写入独立双栏，保留正文和对齐围栏，仅清除旧侧栏标记。 */
+export function formatResumeSectionColumns(markdown: string, left: ResumeSection[], right: ResumeSection[], boundary: number) {
+  const eol = markdown.includes("\r\n") ? "\r\n" : "\n";
+  /** 从原稿取各章文本；双栏之外的内容由调用方保留。 */
+  function renderLane(items: ResumeSection[]) {
+    return items.map((section) => {
+      const heading = markdown.slice(section.start, section.headingEnd);
+      const clean = section.sidebar ? heading.trimEnd().slice(0, -sidebarHeadingMarker.length) : heading;
+      return (clean + markdown.slice(section.headingEnd, Math.min(section.end, boundary))).trimEnd();
+    }).join(eol + eol);
+  }
+  return formatColumnBlock(renderLane(left), renderLane(right), eol);
+}
+
+/** 让纸面章节换栏写入可编辑双栏；同栏排序沿用原有章节范围。 */
 export function placeResumeSection(
   markdown: string,
   from: number,
@@ -237,34 +320,66 @@ export function placeResumeSection(
 ) {
   const sections = getResumeSections(markdown);
   const source = sections.find((section) => section.start === from);
-  if (source?.level !== 2 || from === target) return null;
+  if (!source) {
+    const column = getResumeOutline(markdown).find((section) => section.start === from)?.column;
+    return column?.side ? placeResumeColumnSection(markdown, column.blockStart, from, side, target, after) : null;
+  }
+  if (source.level !== 2 || from === target) return null;
   const right = side === "right";
   const group = sections.filter((section) => section.level === 2 && section.group === source.group);
   const destination = group.find((section) => section.start === target);
   if (target !== undefined && (!destination || !!destination.sidebar !== right)) return null;
   if (!destination && !!source.sidebar === right) return null;
 
-  const heading = markdown.slice(from, source.headingEnd);
-  const cleanHeading = source.sidebar ? heading.trimEnd().slice(0, -sidebarHeadingMarker.length) : heading;
-  const movedHeading = right ? cleanHeading.trimEnd() + sidebarHeadingMarker : cleanHeading;
-  const moved = movedHeading + markdown.slice(source.headingEnd, source.end);
+  if (!!source.sidebar !== right) {
+    // 已有双栏是独立正文块。只转换源章节所在的连续范围，避免围栏嵌套或吞掉后续区块。
+    const columns = findColumnBlocks(markdown);
+    const before = columns.findLast((block) => block.end <= from)?.end ?? 0;
+    const boundary = columns.find((block) => block.start > from)?.start ?? markdown.length;
+    const run = group.filter((section) => section.start >= before && section.start < boundary);
+    if (destination && !run.includes(destination)) return null;
+    const left = run.filter((section) => section !== source && !section.sidebar);
+    const rightLane = run.filter((section) => section !== source && section.sidebar);
+    const lane = right ? rightLane : left;
+    lane.splice(destination ? lane.indexOf(destination) + Number(after) : lane.length, 0, source);
+    const eol = markdown.includes("\r\n") ? "\r\n" : "\n";
+    const end = Math.min(run.at(-1)!.end, boundary);
+    return markdown.slice(0, run[0].start) + formatResumeSectionColumns(markdown, left, rightLane, boundary)
+      + (end < markdown.length ? eol + eol : "") + markdown.slice(end);
+  }
+
   const insertAt = destination ? (after ? destination.end : destination.start) : from;
-  if (insertAt >= from && insertAt <= source.end)
-    return !!source.sidebar === right ? null : markdown.slice(0, from) + moved + markdown.slice(source.end);
-  return movePaperBlock(markdown, from, source.end, insertAt, moved);
+  if (insertAt >= from && insertAt <= source.end) return null;
+  return movePaperBlock(markdown, from, source.end, insertAt, markdown.slice(from, source.end));
+}
+
+/** 在同一独立双栏内移动整个章节，保留栏首正文与章节下的所有块。 */
+export function placeResumeColumnSection(markdown: string, group: number, from: number, side: "left" | "right", target?: number, after = false) {
+  if (from === target) return null;
+  const block = findColumnBlocks(markdown).find((entry) => entry.start === group);
+  if (block?.kind !== "two") return null;
+  const outline = getResumeOutline(markdown).filter((section) => section.level === 2 && section.column?.blockStart === group);
+  const source = outline.find((section) => section.start === from);
+  const destination = outline.find((section) => section.start === target && section.column?.side === side);
+  if (!source?.column?.side || (target !== undefined && !destination)) return null;
+  const lane = block[side];
+  const insertAt = destination ? (after ? destination.end : destination.start) : lane.start + lane.text.length;
+  if (insertAt >= from && insertAt <= source.end) return null;
+  return movePaperBlock(markdown, from, source.end, insertAt, markdown.slice(from, source.end));
 }
 
 /** 移动三级标题及其正文，落到二级章节时追加到该章末尾。 */
 export function placeResumeSubsection(markdown: string, from: number, target: number, after = false, intoChapter = false) {
   if (from === target) return null;
-  const sections = getResumeSections(markdown);
+  const sections = getResumeOutline(markdown);
   /** 校验纸面偏移仍对应二级章节内的三级标题，避免提交过期落点。 */
   function findParent(offset: number) {
-    return sections.find((section) => section.level === 2 && section.start <= offset && offset < section.end);
+    return sections.findLast((section) => section.level === 2 && section.start <= offset && offset < section.end);
   }
   const sourceParent = findParent(from);
   const targetParent = findParent(target);
-  if (!sourceParent || !targetParent || sourceParent.group !== targetParent.group) return null;
+  if (!sourceParent || !targetParent || sourceParent.column?.blockStart !== targetParent.column?.blockStart
+    || sourceParent.group !== targetParent.group) return null;
   if (intoChapter && (targetParent.start !== target || sourceParent === targetParent)) return null;
   const sourceBlocks = getResumeSubsections(markdown.slice(sourceParent.start, sourceParent.end));
   const source = sourceBlocks.find((block) => sourceParent.start + block.start === from);
@@ -285,14 +400,14 @@ export function placeResumeSubsection(markdown: string, from: number, target: nu
   return movePaperBlock(markdown, from, end, insertAt, markdown.slice(from, end));
 }
 
-/** 挪动不重叠的原稿范围，必要时补充分隔空行以保持 Markdown 块边界。 */
-function movePaperBlock(markdown: string, from: number, end: number, insertAt: number, moved: string) {
+/** 移动不重叠的原稿范围，必要时补空行；页眉标题移走时可在原位留下锚点。 */
+export function movePaperBlock(markdown: string, from: number, end: number, insertAt: number, moved: string, sourceReplacement = "") {
   const eol = markdown.includes("\r\n") ? "\r\n" : "\n";
   const before = insertAt < from
     ? markdown.slice(0, insertAt)
-    : markdown.slice(0, from) + markdown.slice(end, insertAt);
+    : markdown.slice(0, from) + sourceReplacement + markdown.slice(end, insertAt);
   const rest = insertAt < from
-    ? markdown.slice(insertAt, from) + markdown.slice(end)
+    ? markdown.slice(insertAt, from) + sourceReplacement + markdown.slice(end)
     : markdown.slice(insertAt);
   /** 末尾原本没有空行时补足块边界，避免相邻标题和围栏粘连。 */
   function separate(text: string) {

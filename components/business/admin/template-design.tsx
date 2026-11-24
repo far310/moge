@@ -5,7 +5,7 @@ import { ArrowLeft, ArrowRight, Columns2 } from "lucide-react";
 import type { ResumeSection } from "@/features/resume/model/resume-sections";
 import { formatColumnRatio, sidebarWidth } from "@/features/resume/markdown/section-column";
 
-/** 通过预览工具栏的图标打开栏宽和栏位控件，与纸面拖放共用原稿与比例。 */
+/** 通过预览工具栏统一调整双栏比例和章节栏位，局部左右布局保留自己的比例。 */
 export function TemplateColumns({ sections, width, onWidthChange, onPlace, disabled }: {
   sections: ResumeSection[];
   width?: number;
@@ -42,7 +42,7 @@ export function TemplateColumns({ sections, width, onWidthChange, onPlace, disab
               isDisabled={disabled}
               onChange={(value) => onWidthChange(100 - (Array.isArray(value) ? value[0] : value))}
             >
-              <Label className="text-xs text-muted">左右栏比例</Label>
+              <Label className="text-xs text-muted">双栏比例</Label>
               <Slider.Output className="text-xs">
                 {({ state }) => formatColumnRatio(state.values[0])}
               </Slider.Output>

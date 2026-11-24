@@ -125,6 +125,37 @@
 .resume-paper .resume-right {
   text-align: right;
 }
+/* 独立双栏应用自己的比例；栏内局部左右布局有自己的网格。 */
+.resume-paper .resume-two-column {
+  position: relative;
+  display: grid;
+  --resume-column-gap: 24px;
+  grid-template-columns: minmax(0, calc((100% - var(--resume-column-gap)) * var(--resume-left-ratio, 0.5))) minmax(0, 1fr);
+  gap: var(--resume-column-gap);
+}
+.resume-paper .resume-two-column [data-column="left"] {
+  /* 纸面的栏间只保留留白，编辑区的栏位标识有独立样式。 */
+  padding-right: 12px;
+}
+.resume-paper .resume-two-column [data-column="right"] {
+  padding-left: 12px;
+}
+/* 连续内容流排独立保留，不进入两栏编辑布局的拖动或调宽逻辑。 */
+.resume-paper .resume-flow-columns {
+  column-count: 2;
+  column-gap: 24px;
+
+  /* 旧流排在纸面换列时也尽量让标题和下一块正文同栏。 */
+  > :is(h1, h2, h3, h4, h5, h6) {
+    break-inside: avoid;
+    break-after: avoid-column;
+  }
+  > :is(h1, h2, h3, h4, h5, h6) + * { break-before: avoid-column; }
+}
+/* 局部左右布局在流排中仍视作一行，不在换列时拆开两半。 */
+.resume-paper .resume-flow-columns > .resume-embedded-row {
+  break-inside: avoid;
+}
 /* 样式组： .resume-paper > section:first-of-type > p:first-of-type；业务：工作区与编辑器 */
 .resume-paper > section:first-of-type > p:first-of-type {
   font-size: 1.1em;
@@ -409,6 +440,7 @@
   touch-action: none;
 }
 
+/* 中间的短把手标明可拖动位置，栏框本身只用留白分隔。 */
 .resume-column-resizer::after {
   position: absolute;
   top: 50%;

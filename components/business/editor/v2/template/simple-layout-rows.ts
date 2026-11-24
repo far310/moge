@@ -1,3 +1,4 @@
+import { columnContentDepth, forEachEditorContent } from "@/features/editor/content/column-content";
 import { Extension } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, Selection, type Transaction } from "@tiptap/pm/state";
@@ -5,8 +6,8 @@ import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 import type { Editor } from "@tiptap/react";
 import { isMarkdownAlignment, type MarkdownAlignment } from "@/features/resume/markdown/alignment";
 
-/** 顶层块的视觉行。相邻的左右栏共用一行，其他节点各占一行。 */
-export type LayoutRow = { from: number; to: number; right?: number };
+/** 同一正文容器内的视觉行；相邻的左右布局共用一行。 */
+export type LayoutRow = { from: number; to: number; parentStart: number; right?: number };
 
 /** 当前选中的分栏文档范围，不包括栏外的正文。 */
 export type LayoutSelection = { from: number; to: number };
@@ -28,6 +29,8 @@ function visitLayoutTextBlocks(doc: ProseMirrorNode, range: LayoutSelection, vis
 export function getLayoutTextAlignment(editor: Editor, range: LayoutSelection) {
   const values = new Set<MarkdownAlignment>();
   editor.state.doc.nodesBetween(range.from, range.to, (node, pos) => {
+    // 整个选区可能由双栏包住，只在实际选中的左右布局节点上读对齐。
+    if (pos < range.from) return;
     if (node.type.name !== "layoutBlock") return false;
     const fallback = node.attrs.side === "right" ? "right" : "left";
     visitLayoutTextBlocks(editor.state.doc, { from: pos + 1, to: pos + node.nodeSize - 1 }, (block) => {
@@ -50,20 +53,23 @@ export function setLayoutTextAlignment(editor: Editor, range: LayoutSelection, a
   if (tr.docChanged) editor.view.dispatch(tr.setMeta(layoutSelectionKey, range));
 }
 
-/** 将相邻的 left/right 围栏视为同一行，不合并、重写或新增文档节点。 */
+/** 在顶层和双栏内配对相邻围栏，不跨容器配对。 */
 export function readLayoutRows(doc: ProseMirrorNode): LayoutRow[] {
   const rows: LayoutRow[] = [];
-  doc.forEach((node, from, index) => {
-    const previous = rows.at(-1);
-    if (node.type.name === "layoutBlock" && node.attrs.side === "right" && previous && index > 0) {
-      const left = doc.child(index - 1);
-      if (left.type === node.type && left.attrs.side === "left") {
-        previous.right = from;
-        previous.to = from + node.nodeSize;
-        return;
+  forEachEditorContent(doc, (parent, parentStart) => {
+    parent.forEach((node, offset, index) => {
+      const from = parentStart + offset;
+      const previous = rows.at(-1);
+      if (index > 0 && previous && node.type.name === "layoutBlock" && node.attrs.side === "right") {
+        const left = parent.child(index - 1);
+        if (left.type === node.type && left.attrs.side === "left") {
+          previous.right = from;
+          previous.to = from + node.nodeSize;
+          return;
+        }
       }
-    }
-    rows.push({ from, to: from + node.nodeSize });
+      rows.push({ from, to: from + node.nodeSize, parentStart });
+    });
   });
   return rows;
 }
@@ -92,7 +98,7 @@ function decorateLane(doc: ProseMirrorNode, position: number, paired: boolean, s
 
 /** 同步按钮的无障碍选中态，不替换正处理连击、焦点或指针捕获的把手。 */
 function syncPressedGrips(view: EditorView) {
-  for (const grip of view.dom.querySelectorAll(":scope > .layout-block > .simple-layout-grip")) {
+  for (const grip of view.dom.querySelectorAll(".layout-block > .simple-layout-grip")) {
     grip.setAttribute("aria-pressed", String(grip.parentElement?.classList.contains("simple-layout-selected") ?? false));
   }
 }
@@ -143,16 +149,28 @@ export const SimpleLayoutRows = Extension.create({
   },
 });
 
-/** 一次事务移动原有栏节点，保持左右顺序和栏内格式，并在落点保留高亮。 */
+/** 在正文与双栏的直接子块之间移动选中的布局，保留格式、空栏和高亮。 */
 export function moveLayoutSelection(editor: Editor, originalDoc: ProseMirrorNode, selection: LayoutSelection, insert: number) {
   const { doc, tr } = editor.state;
   const { from, to } = selection;
   // 协作期间文档一旦更新，就不再使用旧手势的坐标。
   if (doc !== originalDoc || (insert >= from && insert <= to)) return;
+  const target = doc.resolve(insert);
+  if (target.depth !== columnContentDepth(target)) return;
   const content = doc.slice(from, to).content;
-  tr.delete(from, to);
-  const destination = tr.mapping.map(insert);
-  tr.insert(destination, content);
+  const source = doc.resolve(from);
+  // 跨栏时复用唯一的空段落；整栏移空后补一个段落，仍可点击填写。
+  const first = target.parent.firstChild;
+  const replacePlaceholder = target.depth > 0 && target.parent !== source.parent
+    && target.parent.childCount === 1 && first?.type.name === "paragraph" && !first.content.size;
+  const index = replacePlaceholder ? 0 : target.index();
+  if (!target.parent.canReplace(index, replacePlaceholder ? 1 : index, content)) return;
+  if (source.depth > 0 && from === source.start() && to === source.end()) {
+    tr.replaceWith(from, to, editor.schema.nodes.paragraph.create());
+  } else tr.delete(from, to);
+  const destination = tr.mapping.map(replacePlaceholder ? target.start() : insert);
+  if (replacePlaceholder) tr.replaceWith(destination, destination + first.nodeSize, content);
+  else tr.insert(destination, content);
   tr.setSelection(Selection.near(tr.doc.resolve(destination + 1)));
   tr.setMeta(layoutSelectionKey, { from: destination, to: destination + content.size } satisfies LayoutSelection);
   editor.view.dispatch(tr);

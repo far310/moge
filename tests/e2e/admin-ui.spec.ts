@@ -579,6 +579,51 @@ test("后台管理：HeroUI 表单、表格、弹窗与导航", async ({ page })
   expect(errors).toEqual([]);
 });
 
+/** 验证双栏基础样式写入可编辑栏位，纸面和基础 CSS 反映同一布局。 */
+test("模板管理：双栏基础样式同步正文与纸面", async ({ page }) => {
+  await fixture(page, "admin", {
+    ...template,
+    draft: { ...template.draft, markdown: "# 林墨\n\n产品设计师\n\n## 工作经历\n\n负责项目设计。\n\n::: left\n项目名称\n:::\n\n::: right\n交付时间\n:::\n\n## 项目经验\n\n上线无障碍功能。" },
+  });
+  await page.goto("/admin/templates");
+  await page.getByRole("link", { name: "墨格 · 专业简历" }).click();
+  const rich = page.getByLabel("可视化简历编辑区");
+  const paper = page.getByTestId("resume-paper");
+  await expect(rich).toBeVisible();
+  const rowRatio = paper.getByRole("separator", { name: "左右布局比例" });
+  await rowRatio.press("Home");
+  await expect(rowRatio).toHaveAttribute("aria-valuenow", "20");
+  await page.getByRole("button", { name: "展开排版设置" }).click();
+  await page.locator(".settings-tabs").getByLabel("基础样式", { exact: true }).click();
+  const style = page.getByRole("button", { name: "双栏 · 简约", exact: true });
+  // 缩略图用双栏网格显示布局，纸面则使用原稿写入的栏位。
+  await expect(style.locator(".theme-mini-columns")).toHaveCSS("display", "grid");
+  await style.click();
+  await expect(style).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "关闭模板排版" }).click();
+
+  const richColumns = rich.locator(':scope > [data-columns="true"]');
+  const paperColumns = paper.locator(".resume-two-column");
+  await expect(rich.locator(":scope > h1")).toHaveText("林墨");
+  await expect(richColumns).toHaveCount(1);
+  await expect(richColumns.locator('[data-column="left"]')).toContainText("负责项目设计。");
+  await expect(richColumns.locator('[data-column="right"]')).toContainText("上线无障碍功能。");
+  await expect(paper).toHaveCSS("column-count", "auto");
+  await expect(paperColumns.locator('[data-column="left"]')).toContainText("工作经历");
+  await expect(paperColumns.locator('[data-column="right"]')).toContainText("项目经验");
+  const resize = paperColumns.getByRole("separator", { name: "双栏比例" });
+  await expect(resize).toBeVisible();
+  const previousRatio = Number(await resize.getAttribute("aria-valuenow"));
+  await resize.press("ArrowRight");
+  await expect(resize).toHaveAttribute("aria-valuenow", String(previousRatio + 1));
+  await expect(rowRatio).toHaveAttribute("aria-valuenow", "20");
+
+  await page.getByRole("button", { name: "模板 CSS", exact: true }).click();
+  const css = page.getByRole("dialog", { name: "模板 CSS", exact: true });
+  await css.getByRole("tab", { name: "基础样式" }).click();
+  await expect(css.getByLabel("当前纸张基础 CSS")).toContainText("编辑器与纸面共用的独立双栏");
+});
+
 /** 确认模板直接使用 V2 工作区，且分栏、排版和发布资料均可保存。 */
 test("模板管理：V2 设计工作区直接分栏并保存", async ({ page }) => {
   test.setTimeout(60_000);
@@ -685,29 +730,64 @@ test("模板管理：V2 设计工作区直接分栏并保存", async ({ page }) 
   await expect(projectHandle).toBeFocused();
   await projectHandle.press("ArrowUp");
   await expect(main.locator("h3")).toHaveText(["项目乙", "项目甲"]);
-  const separator = page.getByRole("separator", { name: "左右栏比例", exact: true });
+  const separator = page.getByRole("separator", { name: "双栏比例", exact: true });
   const initialWidth = await sidebar.evaluate((column) => column.clientWidth);
   const initialRatio = Number(await separator.getAttribute("aria-valuenow"));
+  const rowSeparator = paper.locator(".resume-row .resume-column-resizer");
+  await expect(rowSeparator).toHaveCount(1);
+  const rowInitialRatio = Number(await rowSeparator.getAttribute("aria-valuenow"));
+  const rowContainer = paper.locator(".resume-row");
+  const readRowLeftRatio = () => rowContainer.evaluate((row) => {
+    const left = row.querySelector(":scope > div:first-child")!;
+    const gap = Number.parseFloat(getComputedStyle(row).columnGap);
+    return Math.round(left.getBoundingClientRect().width * 100 / (row.clientWidth - gap));
+  });
+  // 左右布局尚未单独调宽时，修改双栏默认比例也只改变双栏。
+  const layoutTrigger = page.getByRole("button", { name: "内容布局", exact: true });
+  const width = page.getByRole("slider", { name: "双栏比例", exact: true });
+  const beforeDefaultChange = await readRowLeftRatio();
+  await layoutTrigger.click();
+  await width.press("ArrowRight");
+  await expect(separator).toHaveAttribute("aria-valuenow", String(initialRatio + 1));
+  await expect(rowSeparator).toHaveAttribute("aria-valuenow", String(rowInitialRatio));
+  await expect.poll(async () => Math.abs(await readRowLeftRatio() - beforeDefaultChange)).toBeLessThanOrEqual(1);
+  await width.press("ArrowLeft");
+  await expect(separator).toHaveAttribute("aria-valuenow", String(initialRatio));
+  await page.keyboard.press("Escape");
+  const rowSeparatorBox = await rowSeparator.boundingBox();
+  if (!rowSeparatorBox) throw new Error("左右布局栏宽分隔条未显示");
+  const rowSeparatorPoint = { x: rowSeparatorBox.x + rowSeparatorBox.width / 2, y: rowSeparatorBox.y + rowSeparatorBox.height / 2 };
+  await drag(rowSeparatorPoint, { ...rowSeparatorPoint, x: rowSeparatorPoint.x - 18 });
+  await expect.poll(async () => Number(await rowSeparator.getAttribute("aria-valuenow"))).toBeLessThan(rowInitialRatio);
+  await expect.poll(readRowLeftRatio).toBeLessThan(rowInitialRatio);
+  const rowIndependentRatio = Number(await rowSeparator.getAttribute("aria-valuenow"));
+  const rowRenderedRatio = await readRowLeftRatio();
   const separatorBox = await separator.boundingBox();
   if (!separatorBox) throw new Error("纸面栏宽分隔条未显示");
   const separatorPoint = { x: separatorBox.x + separatorBox.width / 2, y: separatorBox.y + separatorBox.height / 2 };
   await drag(separatorPoint, { ...separatorPoint, x: separatorPoint.x - 24 });
   await expect.poll(async () => Number(await separator.getAttribute("aria-valuenow"))).toBeLessThan(initialRatio);
   await expect.poll(() => sidebar.evaluate((column) => column.clientWidth)).toBeGreaterThan(initialWidth);
+  const independentRatio = Number(await separator.getAttribute("aria-valuenow"));
+  const independentWidth = await sidebar.evaluate((column) => column.clientWidth);
 
   // 桌面工具栏只显示图标，弹出后仍能用键盘调节两栏比例。
-  const layoutTrigger = page.getByRole("button", { name: "内容布局", exact: true });
   await expect(layoutTrigger).toHaveText("");
   await layoutTrigger.hover();
   await expect(page.getByRole("tooltip")).toHaveText("内容布局");
   await layoutTrigger.click();
-  const width = page.getByRole("slider", { name: "左右栏比例", exact: true });
   await width.focus();
   await width.press("Home");
   await width.press("ArrowRight");
   await page.keyboard.press("Escape");
+  // 滑块覆盖此前单独调过的双栏，纸面实际宽度随之改变。
+  await expect(separator).toHaveAttribute("aria-valuenow", "21");
   await expect(separator).toHaveAttribute("aria-valuetext", "左 21% · 右 79%");
-  await expect.poll(() => sidebar.evaluate((column) => column.clientWidth)).toBeGreaterThan(await main.evaluate((column) => column.clientWidth));
+  expect(independentRatio).not.toBe(21);
+  await expect.poll(() => sidebar.evaluate((column) => column.clientWidth)).not.toBe(independentWidth);
+  // 左右布局的独立设置仍保留。
+  await expect(rowSeparator).toHaveAttribute("aria-valuenow", String(rowIndependentRatio));
+  await expect.poll(async () => Math.abs(await readRowLeftRatio() - rowRenderedRatio)).toBeLessThanOrEqual(1);
 
   // 局部双栏也支持直接换位，触控拖动时显示同一套反馈。
   const rowLeft = paper.locator('[data-paper-drop="row"][data-drop-side="left"]');
@@ -770,7 +850,8 @@ test("模板管理：V2 设计工作区直接分栏并保存", async ({ page }) 
   expect(position).toBeUndefined();
   expect(saved.style).toBeUndefined();
   expect(saved).toMatchObject({ id: "moge", sidebarWidth: 79, css, appearance: { sidebarWidth: 79, fontSize: 13, css } });
-  expect(saved.markdown).toContain("## 专业技能<!--resume:sidebar-->");
+  // 纸面换栏直接保存为可视化编辑器使用的独立双栏。
+  expect(saved.markdown).toMatch(/::: column-right\n## 专业技能\n/);
   expect(saved.markdown).toMatch(/## 项目经验\s+### 项目乙\s+[-*] 项目乙的详情\s+### 项目甲/);
   await expect(page.getByRole("button", { name: "发布模板", exact: true })).toBeEnabled();
   await fits(page);

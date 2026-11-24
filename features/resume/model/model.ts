@@ -20,9 +20,11 @@ export const appearanceSchema = z.object({
   layout: z
     .enum(["classic", "minimal", "line", "serif", "bold", "columns"])
     .optional(),
+  // 内置纸样通过固定标识应用专属排版，随简历和发布快照保存。
+  paperVariant: z.enum(["gold-studio", "formal-line", "navy-sidebar", "blue-card", "campus-pop", "green-story", "ribbon-sidebar", "ink-ribbon", "consultant"]).nullable().optional(),
   // 旧字段仍表示右栏占比，放宽取值后可让左右任一栏较宽。
   sidebarWidth: z.number().int().min(sidebarWidth.min).max(sidebarWidth.max).optional(),
-  // 按纸面布局实例保存左栏比例；旧文档回退到 sidebarWidth。
+  // 按纸面布局实例保存左栏比例，并保留旧稿左右布局原先继承的比例。
   columnWidths: z
     .record(z.string(), z.number().int().min(100 - sidebarWidth.max).max(100 - sidebarWidth.min))
     .optional(),

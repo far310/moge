@@ -79,10 +79,13 @@ import { BrandLoading } from "@/components/common/loading/folded-paper-loader";
 import { Dialog } from "@/components/ui/overlay/dialog";
 import { ResumePaper } from "@/components/business/resume/resume-paper";
 import type { PaperDrop } from "@/components/business/resume/paper-design";
-import { moveResumeHeaderItem, moveResumeLayoutItem, scopeCss, swapResumeLayout } from "@/features/resume/markdown/markdown";
+import { moveResumeColumnItem, moveResumeColumnItemOutside, moveResumeHeaderItem, moveResumeLayoutGroup, moveResumeLayoutItem, moveResumeRowItemIntoColumn, scopeCss, swapResumeLayout } from "@/features/resume/markdown/markdown";
+import { columnWidthKey, layoutRowFallbackKey, sidebarWidth as sidebarWidthLimits } from "@/features/resume/markdown/section-column";
 import { readPaperStyles } from "@/features/resume/rendering/paper-styles";
+import { applyMarkdownColumnStyle, remapColumnStyleWidths } from "@/features/editor/content/markdown-layout-selection";
+import { resumeMarkdownLimit } from "@/features/resume/markdown/image";
 import { MarkdownToolbar } from "./markdown-toolbar";
-import { isResumeOutlineNode } from "@/features/editor/content/tiptap-extensions";
+import { readEditorHeadings } from "@/features/editor/content/tiptap-extensions";
 import { Selection as ProseMirrorSelection } from "@tiptap/pm/state";
 import { syncMarkdown } from "@/features/editor/content/markdown-sync";
 import { MarkdownSource, type MarkdownSourceHandle } from "./markdown-source";
@@ -101,9 +104,11 @@ import type { ResumeIconCategory } from "@/types/business/resume/icons";
 import { getPaperSize, paperSizes, paperColors } from "@/features/resume/rendering/paper";
 import { getPaperPages } from "@/features/resume/rendering/paper-layout";
 import {
-  getResumeSections,
+  type ResumeSection,
+  getResumeOutline,
   moveResumeSection,
   placeResumeSection,
+  placeResumeColumnSection,
   placeResumeSubsection,
   addResumeSection,
 } from "@/features/resume/model/resume-sections";
@@ -163,7 +168,7 @@ export type TemplateEditorDocument = {
   busy: boolean;
   actions: ReactNode;
   previewTools: (context: {
-    sections: ReturnType<typeof getResumeSections>;
+    sections: ResumeSection[];
     appearance: Appearance;
     onPlace: (start: number, side: "left" | "right") => void;
     onSidebarWidthChange: (width: number) => void;
@@ -510,7 +515,7 @@ function EditorWorkspace({ id, cloud, local, template }: {
   );
   const markdown =
     cloud && mode === "source" ? cloud.sourceDraft : resume?.markdown || "";
-  const outline = useMemo(() => getResumeSections(markdown), [markdown]);
+  const outline = useMemo(() => getResumeOutline(markdown), [markdown]);
   const activeSection = Math.min(
     currentSection,
     Math.max(0, outline.length - 1),
@@ -584,23 +589,21 @@ function EditorWorkspace({ id, cloud, local, template }: {
     const index = outline.findLastIndex((section) => section.start <= position);
     setCurrentSection(Math.max(0, index));
   }
-  /** 根据目录定位可编辑内容，页眉姓名分栏后仍可定位到这一组正文。 */
+  /** 根据章节索引定位顶层或栏内标题，保留页眉锚点和添加章节后的空段落入口。 */
   function selectSection(
     index: number,
     text = markdown,
     cursor?: number,
     focus = true,
   ) {
-    const section = getResumeSections(text)[index];
+    const section = getResumeOutline(text)[index];
     if (!section) return;
     setCurrentSection(index);
     if (mode === "visual" && rich.current) {
       const editor = rich.current;
-      let ordinal = -1;
-      editor.state.doc.forEach((node, position) => {
-        if (!isResumeOutlineNode(node)) return;
-        ordinal++;
-        if (ordinal !== index) return;
+      const heading = readEditorHeadings(editor.state.doc)[index];
+      if (heading) {
+        const { node, position } = heading;
         const chain = editor.chain();
         if (focus) chain.focus();
         if (section.headerMarker) {
@@ -626,7 +629,7 @@ function EditorWorkspace({ id, cloud, local, template }: {
           })
           .scrollIntoView()
           .run();
-      });
+      }
       return;
     }
     sourceRef.current?.select(
@@ -644,10 +647,27 @@ function EditorWorkspace({ id, cloud, local, template }: {
   /** 用纸面落点更新简历或模板原稿，两种模式各自沿用原有事务与撤销历史。 */
   function applyPaperPlacement(source: PaperDrop, target: PaperDrop) {
     if (!editable || source.start === undefined) return;
+    const outsideColumn = target.kind === "column-frame" || target.kind === "section" || target.kind === "header-lane";
     let text: string | null;
     switch (source.kind) {
       case "header-lane":
+      case "column-lane":
+      case "column-frame":
         return;
+      case "layout-group":
+        text = moveResumeLayoutGroup(markdown, source.group, target);
+        break;
+      case "column-item":
+        // 纸面和可视化正文编辑同一组独立双栏，沿用下面的原稿同步事务。
+        text = outsideColumn
+          ? moveResumeColumnItemOutside(markdown, source.group, source.start, false, target)
+          : moveResumeColumnItem(markdown, source.group, source.start, target.side, target.start, target.after);
+        break;
+      case "column-section":
+        text = outsideColumn
+          ? moveResumeColumnItemOutside(markdown, source.group, source.start, true, target)
+          : placeResumeColumnSection(markdown, source.group, source.start, target.side, target.start, target.after);
+        break;
       case "section":
         text = placeResumeSection(markdown, source.start, target.side, target.start, target.after);
         break;
@@ -655,6 +675,10 @@ function EditorWorkspace({ id, cloud, local, template }: {
         text = target.start === undefined ? null : placeResumeSubsection(markdown, source.start, target.start, target.after, target.intoChapter);
         break;
       case "row-item": {
+        if (target.kind === "column-lane" || target.kind === "column-item" || target.kind === "column-section") {
+          text = moveResumeRowItemIntoColumn(markdown, source.group, source.start, source.header, target);
+          break;
+        }
         const header = source.header === undefined ? undefined : outline.find((section) => section.level === 1 && section.start === source.header);
         if (header) {
           // 页眉内的落点用相对偏移，替换时保留同一份原稿中的后续章节。
@@ -690,19 +714,21 @@ function EditorWorkspace({ id, cloud, local, template }: {
     setModal("css");
   }
 
+  /** 移动后按真实源码位置重新定位章节，兼容顶层章节携带双栏一起移动。 */
   function moveSection(from: number, to: number) {
     const result = moveResumeSection(markdown, from, to);
-    if (!result) return;
+    if (!result) return null;
     if (result.markdown.length > 150000) {
       notice("简历内容最多 150,000 字符");
-      return;
+      return null;
     }
     void saveEditorVersion("调整章节顺序前备份");
     commitSectionChange(result.markdown);
-    requestAnimationFrame(() =>
-      selectSection(to, result.markdown, undefined, false),
-    );
+    const index = getResumeOutline(result.markdown).findIndex((section) => section.start === result.section.start);
+    requestAnimationFrame(() => selectSection(index, result.markdown, undefined, false));
+    return index;
   }
+  /** 在当前章节的正文容器里添加标题，并恢复到新标题下方继续写作。 */
   function addSection(title: string) {
     const result = addResumeSection(markdown, title, activeSection);
     if (result.markdown.length > 150000) {
@@ -712,7 +738,7 @@ function EditorWorkspace({ id, cloud, local, template }: {
     void saveEditorVersion("添加章节前备份");
     commitSectionChange(result.markdown);
     setModal(null);
-    const index = getResumeSections(result.markdown).findIndex(
+    const index = getResumeOutline(result.markdown).findIndex(
       (section) => section.start === result.start,
     );
     setCurrentSection(index);
@@ -723,12 +749,44 @@ function EditorWorkspace({ id, cloud, local, template }: {
     if (!editable) return;
     persistResume({ appearance: { ...appearance, ...patch } });
   }
-  /** 全局内容布局调整时同步已有布局实例，保留旧模板工具栏的一致行为。 */
+  /** 双栏基础样式和工具栏「双栏」写入同一套可编辑栏位；其他样式只更新外观。 */
+  function applyTheme(theme: (typeof themes)[number]) {
+    if (!editable) return;
+    const next = theme.style === "columns" ? applyMarkdownColumnStyle(markdown) : markdown;
+    if (next.length > resumeMarkdownLimit) {
+      notice("分栏后会超过简历内容上限");
+      return;
+    }
+    const patch: Partial<Appearance> = {
+      theme: theme.id,
+      layout: theme.style,
+      // 选择基础样式时移除内置纸样装饰，已经写入正文的栏位可继续编辑。
+      paperVariant: null,
+      color: theme.color,
+      font: theme.style === "serif" ? "serif" : appearance.font,
+    };
+    if (next !== markdown) {
+      commitSectionChange(next);
+      // 可视化模式以写入后的 Markdown 为准，比例键按实际围栏偏移保存。
+      if (appearance.columnWidths) {
+        const saved = mode === "visual" ? rich.current?.getMarkdown() ?? next : next;
+        patch.columnWidths = remapColumnStyleWidths(markdown, saved, appearance.columnWidths);
+      }
+    }
+    setAppearance(patch);
+  }
+  /** 将比例应用到纸面双栏，移除覆盖这个值的双栏实例比例，保留局部左右布局。 */
   function setSidebarWidth(sidebarWidth: number) {
-    const columnWidths = appearance.columnWidths
-      ? Object.fromEntries(Object.keys(appearance.columnWidths).map((key) => [key, 100 - sidebarWidth]))
-      : undefined;
-    setAppearance({ sidebarWidth, ...(columnWidths ? { columnWidths } : {}) });
+    const previous = appearance.sidebarWidth ?? sidebarWidthLimits.initial;
+    const entries = Object.entries(appearance.columnWidths ?? {});
+    const layoutWidths = entries.filter(([key]) => !key.startsWith(columnWidthKey.columns) && !key.startsWith(columnWidthKey.section));
+    if (sidebarWidth === previous && layoutWidths.length === entries.length) return;
+    // 首次改双栏比例时固定旧稿原先继承的左右布局比例，两个值一次保存。
+    const columnWidths = Object.fromEntries(layoutWidths);
+    setAppearance({
+      sidebarWidth,
+      columnWidths: { ...columnWidths, [layoutRowFallbackKey]: columnWidths[layoutRowFallbackKey] ?? 100 - previous },
+    });
   }
   function setPluginEnabled(
     plugin: (typeof pluginIds)[number],
@@ -904,14 +962,7 @@ function EditorWorkspace({ id, cloud, local, template }: {
                   aria-label={t.name}
                   aria-pressed={appearance.theme === t.id}
                   className={`theme-option ${appearance.theme === t.id ? "active" : ""}`}
-                  onPress={() =>
-                    setAppearance({
-                      theme: t.id,
-                      layout: t.style,
-                      color: t.color,
-                      font: t.style === "serif" ? "serif" : appearance.font,
-                    })
-                  }
+                  onPress={() => applyTheme(t)}
                 >
                   <div
                     className={`theme-mini theme-mini-${t.style}`}
@@ -1573,7 +1624,9 @@ function EditorWorkspace({ id, cloud, local, template }: {
           )}
           <div className="preview-tools" inert={template?.busy}>
             {template?.previewTools({
-              sections: outline,
+              // 栏位菜单和拖放读取独立双栏中的实际栏位。
+              sections: outline.filter((section) => !section.column || section.column.side).map((section) =>
+                section.column ? { ...section, sidebar: section.column.side === "right" ? true : undefined } : section),
               appearance,
               onPlace: (start, side) => applyPaperPlacement({ kind: "section", group: 0, side, start }, { kind: "section", group: 0, side }),
               onSidebarWidthChange: setSidebarWidth,
@@ -1956,7 +2009,6 @@ function EditorWorkspace({ id, cloud, local, template }: {
                     setAppearance({ photoScale, photoPosition, photoScaleY })
                   }
                   onPhotoEdit={() => setPhotoOpen(true)}
-                  onSidebarWidthChange={template && editable ? setSidebarWidth : undefined}
                   onColumnWidthChange={editable ? (key, left) => setAppearance({ columnWidths: { ...appearance.columnWidths, [key]: left } }) : undefined}
                   onDesignDrop={editable ? applyPaperPlacement : undefined}
                 />
@@ -2129,7 +2181,8 @@ function EditorWorkspace({ id, cloud, local, template }: {
                 notice("备份失败，已停止恢复排版");
                 return;
               }
-              setAppearance({ ...defaultAppearance, photo: appearance.photo });
+              // 恢复默认排版时也清除模板专属纸样。
+              setAppearance({ ...defaultAppearance, paperVariant: null, photo: appearance.photo });
               setResetStyle(false);
               notice("已恢复默认排版");
             }}
@@ -2409,9 +2462,9 @@ function EditorWorkspace({ id, cloud, local, template }: {
                 <small className="mt-2 block text-muted">支持纸面文字、颜色、间距、边框等样式。应用后可在纸面预览，保存草稿后保留修改。</small>
               </Tabs.Panel>
               <Tabs.Panel id="base" className="pt-3">
-                {/* 给出一条可直接用于自定义页的示例，便于从查阅过渡到修改。 */}
+                {/* 栏宽由纸面布局设置负责，自定义 CSS 示例只调整栏间距。 */}
                 <p className="mb-2 text-xs leading-relaxed text-muted">
-                  在「自定义 CSS」里写 <code className="text-foreground">{"h2 { letter-spacing: 2px; }"}</code>，就能加宽章节标题的字距。
+                  「双栏比例」控制左右宽度，也可拖动栏间短把手。要修改双栏间距，可在「自定义 CSS」中写 <code className="text-foreground">{".resume-two-column { --resume-column-gap: 20px; }"}</code>。
                 </p>
                 <pre aria-label="当前纸张基础 CSS" tabIndex={0} className="max-h-80 overflow-auto whitespace-pre-wrap wrap-anywhere rounded-lg bg-default/40 p-3 font-mono text-xs leading-relaxed">{paperStyles}</pre>
               </Tabs.Panel>

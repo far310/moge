@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { createPortal } from "react-dom";
 import {
   ArrowLeft,
   ArrowRight,
@@ -25,6 +26,7 @@ interface Drag {
   active: boolean;
 }
 
+/** 显示正文和双栏的章节导航，排序结果返回移动后的实际导航索引。 */
 export function EditorSections({
   sections,
   current,
@@ -35,7 +37,7 @@ export function EditorSections({
   sections: ResumeSection[];
   current: number;
   onSelect: (index: number) => void;
-  onMove: (from: number, to: number) => void;
+  onMove: (from: number, to: number) => number | null;
   onAdd: () => void;
 }) {
   const list = useRef<HTMLDivElement>(null);
@@ -64,6 +66,14 @@ export function EditorSections({
       }
     });
     return target;
+  }
+
+  /** 在可排序的同一正文容器内寻找相邻章节，跳过导航中插入的其他栏位。 */
+  function adjacentSection(from: number, direction: -1 | 1) {
+    for (let to = from + direction; to >= 0 && to < sections.length; to += direction) {
+      if (canMoveSection(sections, from, to)) return to;
+    }
+    return -1;
   }
 
   function startDrag(event: PointerEvent<HTMLButtonElement>, index: number) {
@@ -103,13 +113,15 @@ export function EditorSections({
     setDrag({ ...next });
   }
 
+  /** 移动成功后把键盘焦点跟到该章节，顶层章节携带双栏时索引会改变。 */
   function move(from: number, to: number) {
     if (!canMoveSection(sections, from, to)) return;
-    onMove(from, to);
+    const index = onMove(from, to);
+    if (index === null) return;
     setAnnouncement("已移动“" + sections[from].title + "”");
     requestAnimationFrame(() => {
-      buttons.current[to]?.focus({ preventScroll: true });
-      buttons.current[to]?.scrollIntoView({
+      buttons.current[index]?.focus({ preventScroll: true });
+      buttons.current[index]?.scrollIntoView({
         block: "nearest",
         inline: "nearest",
       });
@@ -236,11 +248,7 @@ export function EditorSections({
                   )
                 ) {
                   event.preventDefault();
-                  move(
-                    index,
-                    index +
-                      (["ArrowLeft", "ArrowUp"].includes(event.key) ? -1 : 1),
-                  );
+                  move(index, adjacentSection(index, ["ArrowLeft", "ArrowUp"].includes(event.key) ? -1 : 1));
                 }
               }}
             >
@@ -272,8 +280,8 @@ export function EditorSections({
           type="button"
           aria-label="上移当前章节"
           title="上移当前章节 · Alt + ←"
-          disabled={!canMoveSection(sections, current, current - 1)}
-          onClick={() => move(current, current - 1)}
+          disabled={adjacentSection(current, -1) === -1}
+          onClick={() => move(current, adjacentSection(current, -1))}
         >
           <ArrowLeft size={14} />
         </button>
@@ -281,8 +289,8 @@ export function EditorSections({
           type="button"
           aria-label="下移当前章节"
           title="下移当前章节 · Alt + →"
-          disabled={!canMoveSection(sections, current, current + 1)}
-          onClick={() => move(current, current + 1)}
+          disabled={adjacentSection(current, 1) === -1}
+          onClick={() => move(current, adjacentSection(current, 1))}
         >
           <ArrowRight size={14} />
         </button>
@@ -302,7 +310,8 @@ export function EditorSections({
       <span className="sr-only" role="status" aria-live="polite">
         {announcement}
       </span>
-      {drag && (
+      {/* 导航拖影使用视口坐标，挂在页面顶层以避开编辑面板的裁切和粘性工具栏。 */}
+      {drag && createPortal(
         <div
           className="editor-section-drag-preview"
           style={{ left: drag.x + 12, top: drag.y + 14 }}
@@ -310,7 +319,8 @@ export function EditorSections({
         >
           <GripVertical size={12} />
           {getSectionTagTitle(sections[drag.from]?.title || "")}
-        </div>
+        </div>,
+        document.body,
       )}
     </nav>
   );

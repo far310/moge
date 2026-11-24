@@ -1,13 +1,14 @@
 "use client";
 
 import { Button } from "@heroui/react";
+import { readEditorHeadings } from "@/features/editor/content/tiptap-extensions";
 import { useEditorState, type Editor } from "@tiptap/react";
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties } from "react";
 
 /** 目录项使用当前 Tiptap 文档的块位置，不向保存的原稿添加锚点属性。 */
 type TocHeading = { position: number; level: number; title: string };
 
-/** 读取可导航的顶层标题；空标题不占目录位置。 */
+/** 读取正文和双栏内的各级标题；空标题不占目录位置。 */
 function useTocHeadings(editor: Editor) {
   const doc = useEditorState({
     editor,
@@ -16,13 +17,12 @@ function useTocHeadings(editor: Editor) {
   });
   return useMemo(() => {
     const headings: TocHeading[] = [];
-    doc.forEach((node, position) => {
-      if (node.type.name !== "heading") return;
+    for (const { node, position } of readEditorHeadings(doc, true)) {
       const title = node.textContent.trim();
       if (title) {
         headings.push({ position, level: Number(node.attrs.level), title });
       }
-    });
+    }
     return headings;
   }, [doc]);
 }
@@ -44,25 +44,25 @@ function useCurrentHeading(editor: Editor, headings: TocHeading[]) {
     if (!scroller || !headings.length) return;
 
     let frame: number | undefined;
-    /** 二分查找已经滚到工具栏下沿的最后一个顶层标题。 */
+    /** 找到工具栏上方最近的标题，双栏的视觉高度可能与源码顺序不同。 */
     function updateFromScroll() {
       if (!scroller) return;
       // 文末无法全部滚到工具栏下方时保留点选项，直到阅读位置再次变化。
       if (jump.current?.headings === headings && Math.abs(jump.current.scrollTop - scroller.scrollTop) < 1) return;
       jump.current = null;
       const top = getReadingTop(scroller);
-      let low = 0;
-      let high = headings.length;
-      while (low < high) {
-        const middle = (low + high) >>> 1;
-        const element = editor.view.nodeDOM(headings[middle].position);
-        if (element instanceof HTMLElement && element.getBoundingClientRect().top <= top + 1) {
-          low = middle + 1;
-        } else {
-          high = middle;
+      let nearest = -Infinity;
+      let current = 0;
+      headings.forEach(({ position }, index) => {
+        const element = editor.view.nodeDOM(position);
+        if (!(element instanceof HTMLElement)) return;
+        const y = element.getBoundingClientRect().top;
+        if (y > nearest && y <= top + 1) {
+          nearest = y;
+          current = index;
         }
-      }
-      setCurrent(Math.max(0, low - 1));
+      });
+      setCurrent(current);
     }
 
     /** 编辑时使用光标所属的标题；滚动发生后以阅读位置为准。 */

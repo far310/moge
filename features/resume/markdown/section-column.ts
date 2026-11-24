@@ -7,8 +7,11 @@ export const sidebarHeadingMarker = "<!--resume:sidebar-->";
 /** 兼容存储字段 sidebarWidth，值始终表示扣除栏距后的右栏百分比。 */
 export const sidebarWidth = { min: 20, max: 80, initial: 50 } as const;
 
-/** 纸面栏宽映射的键前缀，区分章节双栏和正文局部双栏。 */
-export const columnWidthKey = { section: "section:", row: "row:" } as const;
+/** 纸面栏宽映射的键前缀，区分旧章节栏、局部左右布局和独立双栏。 */
+export const columnWidthKey = { section: "section:", row: "row:", columns: "columns:" } as const;
+
+/** 保存旧稿中左右布局曾继承的比例，避免调整双栏时改变未单独调宽的布局。 */
+export const layoutRowFallbackKey = "row:default";
 
 /** 将布局源码起点转换成可持久化的独立栏宽键。 */
 export function getColumnWidthKey(kind: keyof typeof columnWidthKey, group: number) {

@@ -1,5 +1,6 @@
 import { themes } from "@/features/resume/config/themes";
 import type { ResumeTemplate } from "@/types/business/templates/catalog";
+import { referenceTemplates } from "./reference-templates";
 
 /** 模板库分类、示例内容和内置目录。 */
 export const categories = [
@@ -89,7 +90,8 @@ function roleContent(role: string, category: string) {
           : "需求分析、用户增长、数据分析、产品规划与跨团队协作";
   return `# 墨格\n${role}\n\n::: left\nicon:email moge@example.com\n\nicon:phone 138 0000 0000\n:::\n::: right\nicon:location 上海 · 3 年工作经验\n:::\n\n## 个人简介\n关注用户需求与业务价值，擅长用清晰的表达与扎实的专业能力，将想法变成可衡量的成果。\n\n## 工作经历\n### 星野科技 · ${role}\n2022.07 — 至今\n- 独立负责核心业务模块，推动跨团队协作，确保项目按计划交付。\n- 建立数据反馈机制，基于用户调研持续优化体验，满意度提升 **25%**。\n- 沉淀团队工作方法与规范，提升协作效率。\n\n## 项目经验\n### 用户体验升级计划\n2023.03 — 2023.09\n- 通过访谈与数据分析识别核心问题，制定分阶段实施计划。\n- 参与需求定义、方案设计与效果评估，核心流程完成率提升 **32%**。\n\n## 教育背景\n**上海大学 · 本科**\n\n2018.09 — 2022.06\n\n## 专业技能\n${skills}。\n`;
 }
-export const templates: ResumeTemplate[] = entries.map(
+/** 保留既有目录顺序，新纸样集中追加到平台精选。 */
+export const templates: ResumeTemplate[] = [...entries.map(
   ([id, role, category, style, theme]) => ({
     id,
     name: role,
@@ -101,4 +103,4 @@ export const templates: ResumeTemplate[] = entries.map(
     description: `为${role}准备的内容起点，清晰呈现你的经验与价值。`,
     markdown: roleContent(role, category),
   }),
-);
+), ...referenceTemplates];

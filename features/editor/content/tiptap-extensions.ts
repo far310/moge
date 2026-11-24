@@ -3,7 +3,9 @@ import Paragraph from "@tiptap/extension-paragraph";
 import Heading from "@tiptap/extension-heading";
 import HardBreak from "@tiptap/extension-hard-break";
 import Underline from "@tiptap/extension-underline";
+import { forEachEditorContent } from "./column-content";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
+import { formatColumnBlock, readLeadingColumnBlock } from "@/features/resume/markdown/columns";
 import { resumeHeaderMarker, sidebarHeadingMarker } from "@/features/resume/markdown/section-column";
 import {
   countMarkdownHardBreaks,
@@ -65,6 +67,110 @@ export const LayoutBlock = Node.create({
   },
   renderMarkdown(node, helpers) {
     return `::: ${node.attrs?.side || "left"}\n${helpers.renderChildren(node.content || [], "\n\n")}\n:::`;
+  },
+});
+
+/** 双栏中的独立可编辑栏位，不复用左右布局的拖动和调宽语义。 */
+export const TwoColumnLane = Node.create({
+  name: "twoColumnLane",
+  group: "block",
+  content: "block+",
+  defining: true,
+  addAttributes() {
+    return { side: { default: "left" } };
+  },
+  parseHTML() {
+    return [{ tag: "div[data-column]" }];
+  },
+  renderHTML({ node, HTMLAttributes }) {
+    return ["div", mergeAttributes(HTMLAttributes, { "data-column": node.attrs.side }), 0];
+  },
+});
+
+/** 左右内容彼此独立编辑，以专用 Markdown 围栏保存，不参与旧左右布局操作。 */
+export const TwoColumnBlock = Node.create({
+  name: "twoColumnBlock",
+  group: "block",
+  content: "twoColumnLane twoColumnLane",
+  defining: true,
+  parseHTML() {
+    return [{ tag: "div[data-columns]" }];
+  },
+  renderHTML({ HTMLAttributes }) {
+    return [
+      "div",
+      mergeAttributes(HTMLAttributes, {
+        "data-columns": "true",
+        class: "two-column-block",
+      }),
+      0,
+    ];
+  },
+  markdownTokenizer: {
+    name: "twoColumnBlock",
+    level: "block",
+    start: (src) => src.search(/^:::[ \t]*columns[ \t]*\r?$/m),
+    tokenize(src, _tokens, lexer) {
+      // 只消费当前行起始的完整围栏，避免跳过前文或误读代码块中的结束标记。
+      if (!/^:::[ \t]*columns[ \t]*\r?\n/.test(src)) return undefined;
+      const block = readLeadingColumnBlock(src);
+      if (block?.kind !== "two") return undefined;
+      return {
+        type: "twoColumnBlock",
+        raw: src.slice(0, block.end),
+        leftTokens: lexer.blockTokens(block.left.text),
+        rightTokens: lexer.blockTokens(block.right.text),
+      };
+    },
+  },
+  parseMarkdown(token, helpers) {
+    const left = helpers.parseChildren(token.leftTokens || []);
+    const right = helpers.parseChildren(token.rightTokens || []);
+    return {
+      type: "twoColumnBlock",
+      content: [
+        { type: "twoColumnLane", attrs: { side: "left" }, content: left.length ? left : [helpers.createNode("paragraph")] },
+        { type: "twoColumnLane", attrs: { side: "right" }, content: right.length ? right : [helpers.createNode("paragraph")] },
+      ],
+    };
+  },
+  renderMarkdown(node, helpers) {
+    const left = node.content?.find((lane) => lane.attrs?.side === "left");
+    const right = node.content?.find((lane) => lane.attrs?.side === "right");
+    return formatColumnBlock(helpers.renderChildren(left?.content || [], "\n\n"), helpers.renderChildren(right?.content || [], "\n\n"));
+  },
+});
+
+/** 保留连续内容自动换栏的模式，和左右栏独立编辑的“双栏”节点互不混用。 */
+export const FlowColumnBlock = Node.create({
+  name: "flowColumnBlock",
+  group: "block",
+  content: "block+",
+  defining: true,
+  parseHTML() {
+    return [{ tag: "div[data-columns-flow]" }];
+  },
+  renderHTML({ HTMLAttributes }) {
+    return ["div", mergeAttributes(HTMLAttributes, { "data-columns-flow": "true", class: "flow-column-block" }), 0];
+  },
+  markdownTokenizer: {
+    name: "flowColumnBlock",
+    level: "block",
+    start: (src) => src.search(/^:::[ \t]*columns-flow[ \t]*\r?$/m),
+    tokenize(src, _tokens, lexer) {
+      // 与纸面共用围栏边界，同时把旧左右布局留在各自正文中解析。
+      if (!/^:::[ \t]*columns-flow[ \t]*\r?\n/.test(src)) return undefined;
+      const block = readLeadingColumnBlock(src);
+      if (block?.kind !== "flow") return undefined;
+      return { type: "flowColumnBlock", raw: src.slice(0, block.end), tokens: lexer.blockTokens(block.content.text) };
+    },
+  },
+  parseMarkdown(token, helpers) {
+    const children = helpers.parseChildren(token.tokens || []);
+    return { type: "flowColumnBlock", content: children.length ? children : [helpers.createNode("paragraph")] };
+  },
+  renderMarkdown(node, helpers) {
+    return `::: columns-flow\n${helpers.renderChildren(node.content || [], "\n\n")}\n::: end-columns-flow`;
   },
 });
 
@@ -214,4 +320,16 @@ export const RawHtml = Node.create({
 export function isResumeOutlineNode(node: ProseMirrorNode) {
   return (node.type.name === "heading" && node.attrs.level <= 2) ||
     (node.type.name === "rawHtml" && String(node.attrs.raw).trim() === resumeHeaderMarker);
+}
+
+/** 按原稿顺序读取顶层和栏内标题的位置，浮动目录可额外包含三级及更低标题。 */
+export function readEditorHeadings(doc: ProseMirrorNode, includeSubheadings = false) {
+  const headings: { node: ProseMirrorNode; position: number }[] = [];
+  forEachEditorContent(doc, (parent, start) => {
+    parent.forEach((node, offset) => {
+      const include = includeSubheadings ? node.type.name === "heading" : isResumeOutlineNode(node);
+      if (include) headings.push({ node, position: start + offset });
+    });
+  });
+  return headings.sort((left, right) => left.position - right.position);
 }

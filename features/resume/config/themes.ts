@@ -52,7 +52,7 @@ export const themes = [
   {
     id: "columns",
     name: "双栏 · 简约",
-    subtitle: "模块并排，信息更高效",
+    subtitle: "正文按章节分入可编辑的左右栏",
     color: "#4f5ee8",
     style: "columns",
   },

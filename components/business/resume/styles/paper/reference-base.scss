@@ -1,0 +1,40 @@
+// 参考图 136–144 共用的基础纸面样式。
+// 正文、列表、左右布局、独立双栏和证件照沿用编辑器的数据模型。
+
+.resume-paper[data-paper-variant] {
+  color: #292c30;
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+
+  h1 { color: #1c252d; font-size: 2.65em; }
+  h2 { font-weight: 700; margin-block: 1.15em 0.6em; }
+  h3 { color: inherit; }
+  p { margin-block: 0.4em; }
+  li { margin-block: 0.18em; }
+  .resume-page-header { margin-bottom: 22px; }
+  .resume-page-header .resume-section { min-width: 0; }
+  .resume-page-header p { color: inherit; font-size: 1em; }
+  .resume-page-entry { margin-block: 0.65em 1em; }
+  .resume-page-entry > section > h3 { margin-top: 0; }
+  .resume-photo { background: #fff; object-fit: cover; }
+  .resume-icon { vertical-align: -0.13em; }
+
+  // 技能文字保留在左右布局内，条形图装饰跟随对应段落。
+  .resume-row p:has(> code:only-child) {
+    max-width: 174px;
+
+    &::after {
+      content: "";
+      display: block;
+      height: 5px;
+      margin-top: 0.32em;
+      border-radius: 9px;
+      background: linear-gradient(to right, var(--resume-color) 82%, #e6e9eb 82%);
+    }
+    code { padding: 0; background: transparent; color: inherit; font-family: inherit; }
+  }
+  .resume-row > div:nth-child(2):has(p > code:only-child) {
+    text-align: left;
+    p::after { background: linear-gradient(to right, var(--resume-color) 66%, #e6e9eb 66%); }
+  }
+}

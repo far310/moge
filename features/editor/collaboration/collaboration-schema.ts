@@ -11,6 +11,9 @@ import { Selection, TrailingNode } from "@tiptap/extensions";
 import { TaskItem, TaskList } from "@tiptap/extension-list";
 import {
   LayoutBlock,
+  FlowColumnBlock,
+  TwoColumnBlock,
+  TwoColumnLane,
   MarkdownHardBreak,
   MarkdownHeading,
   MarkdownParagraph,
@@ -36,6 +39,9 @@ export function contentExtensions() {
     MarkdownTextAlign,
     MarkdownUnderline,
     LayoutBlock,
+    FlowColumnBlock,
+    TwoColumnLane,
+    TwoColumnBlock,
     RawHtml,
     ResumeIconNode,
     MarkdownImage.configure({ allowBase64: true }),

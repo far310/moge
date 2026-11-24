@@ -1,10 +1,17 @@
 import { describe, it, expect } from "vitest";
 import { MarkdownManager } from "@tiptap/markdown";
 import StarterKit from "@tiptap/starter-kit";
+import { EditorState, TextSelection } from "@tiptap/pm/state";
+import { wrapSelectionInLayout } from "../features/editor/content/layout-selection";
+import { moveResumeLayoutItem, swapResumeLayout } from "../features/resume/markdown/markdown";
+import { getResumeSections } from "../features/resume/model/resume-sections";
 import {
   LayoutBlock,
+  FlowColumnBlock,
   MarkdownUnderline,
   RawHtml,
+  TwoColumnBlock,
+  TwoColumnLane,
 } from "../features/editor/content/tiptap-extensions";
 import { ResumeIconNode as EditorIconNode } from "../components/business/resume/resume-icon-node";
 import { ResumeIconNode as SharedIconNode } from "../features/editor/content/resume-icon-node";
@@ -89,6 +96,65 @@ it("相邻的空栏与非空栏可以往返", () => {
   const output = manager.serialize(parsed);
   expect(output).toBe(source);
   expect(manager.parse(output)).toEqual(parsed);
+});
+
+/** 独立可编辑双栏的左右内容分别往返，不应被解析成旧左右布局。 */
+it("双栏 Markdown 往返保持独立结构", () => {
+  const manager = new MarkdownManager({
+    extensions: [StarterKit.configure({ underline: false }), LayoutBlock, TwoColumnLane, TwoColumnBlock],
+  });
+  const source = "::: columns\n::: column-left\n左栏内容\n::: column-right\n右栏内容\n::: end-columns";
+  const parsed = manager.parse(source);
+  expect(parsed.content?.map((node) => node.type)).toEqual(["twoColumnBlock"]);
+  expect(parsed.content?.[0].content).toHaveLength(2);
+  expect(parsed.content?.[0].content?.map((lane) => [lane.type, lane.attrs?.side, lane.content?.[0].content?.[0].text])).toEqual([
+    ["twoColumnLane", "left", "左栏内容"],
+    ["twoColumnLane", "right", "右栏内容"],
+  ]);
+  expect(manager.serialize(parsed)).toBe(source);
+  expect(manager.parse(manager.serialize(parsed))).toEqual(parsed);
+});
+
+/** 自动流排继续以单一内容流往返，并与双栏独立栏位使用不同围栏。 */
+it("自动流排 Markdown 往返保持连续内容", () => {
+  const manager = new MarkdownManager({
+    extensions: [StarterKit.configure({ underline: false }), FlowColumnBlock],
+  });
+  const source = "::: columns-flow\n第一段\n\n第二段\n::: end-columns-flow";
+  const parsed = manager.parse(source);
+  expect(parsed.content?.map((node) => node.type)).toEqual(["flowColumnBlock"]);
+  expect(parsed.content?.[0].content).toHaveLength(2);
+  expect(manager.serialize(parsed)).toBe(source);
+  expect(manager.parse(manager.serialize(parsed))).toEqual(parsed);
+});
+
+/** 局部左右布局只替换当前栏内的选区，纸面偏移与顶层章节不会拆开双栏围栏。 */
+it("独立双栏内的左右布局支持选区、源码往返及纸面操作", () => {
+  const manager = markdownManager();
+  const schema = documentSchema();
+  const source = "## 栏外章\n\n::: columns\n::: column-left\n同名内容\n::: column-right\n## 栏内章\n\n**同名内容**\n\n次行\n::: end-columns";
+  const doc = schema.nodeFromJSON(manager.parse(source));
+  let from = 0;
+  let to = 0;
+  doc.descendants((node, pos) => {
+    if (node.type.name !== "paragraph") return;
+    if (node.firstChild?.marks.some((mark) => mark.type.name === "bold")) from = pos + 1;
+    if (node.textContent === "次行") to = pos + node.nodeSize - 1;
+  });
+  const tr = EditorState.create({ doc, selection: TextSelection.create(doc, from, to) }).tr;
+  expect(wrapSelectionInLayout(tr)).toBe(true);
+  expect(tr.doc.child(1).child(0).textContent).toBe("同名内容");
+  const output = manager.serialize(tr.doc.toJSON());
+  expect(schema.nodeFromJSON(manager.parse(output)).eq(tr.doc)).toBe(true);
+  expect(getResumeSections(output).map(({ title }) => title)).toEqual(["栏外章"]);
+
+  // 纸面拖动用绝对偏移，只改右栏里的那一组左右布局，不碰另一栏同名的段落。
+  const left = output.indexOf("**同名内容**");
+  const right = output.indexOf("次行");
+  expect(swapResumeLayout(output, left, right)).toContain("::: left\n次行\n:::\n\n::: right\n**同名内容**");
+  const moved = moveResumeLayoutItem(output, left, left, "right");
+  expect(moved).toContain("::: column-left\n同名内容\n::: column-right");
+  expect(moved).toContain("::: right\n次行\n\n**同名内容**");
 });
 
 /** 章节栏位附着于标题节点，协作投影中改名后仍保留栏位及对齐。 */

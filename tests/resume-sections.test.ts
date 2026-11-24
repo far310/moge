@@ -1,11 +1,48 @@
 import { describe, expect, it } from "vitest";
+import { applyMarkdownColumnStyle, remapColumnStyleWidths } from "../features/editor/content/markdown-layout-selection";
+import { findColumnBlocks } from "../features/resume/markdown/columns";
+import { getColumnWidthKey } from "../features/resume/markdown/section-column";
 import {
   getResumeSections,
+  getResumeOutline,
   moveResumeSection,
   addResumeSection,
   getSectionTagTitle,
   placeResumeSubsection,
+  placeResumeSection,
 } from "../features/resume/model/resume-sections";
+
+/** 应用基础样式时保留多页页眉、对齐围栏和旧侧栏位置，重复应用保持栏位。 */
+it("双栏基础样式按页眉分组并保留旧稿栏位", () => {
+  const centered = "::: align=center\n\n## 工作经历\n\n::: endalign\n\n工作正文\n\n::: left\n公司\n:::\n\n::: right\n日期\n:::";
+  const markdown = `# 姓名\n\n职位\n\n${centered}\n\n## 项目经验\n\n项目正文\n\n# 第二页\n\n## 技能<!--resume:sidebar-->\n\n技能正文\n\n## 教育\n\n教育正文`.replaceAll("\n", "\r\n");
+  const result = applyMarkdownColumnStyle(markdown);
+  const [first, second] = findColumnBlocks(result);
+  expect(first).toMatchObject({ left: { text: centered.replaceAll("\n", "\r\n") }, right: { text: "## 项目经验\r\n\r\n项目正文" } });
+  expect(second).toMatchObject({ left: { text: "## 教育\r\n\r\n教育正文" }, right: { text: "## 技能\r\n\r\n技能正文" } });
+  expect(result.slice(0, first.start)).toBe("# 姓名\r\n\r\n职位\r\n\r\n");
+  expect(result.slice(first.end, second.start)).toBe("\r\n# 第二页\r\n\r\n");
+  expect(applyMarkdownColumnStyle(result)).toBe(result);
+  // 原稿偏移改变后，左右布局和旧章节栏仍保留各自保存的宽度。
+  expect(remapColumnStyleWidths(markdown, result, {
+    [getColumnWidthKey("row", markdown.indexOf("公司"))]: 32,
+    [getColumnWidthKey("section", markdown.indexOf("# 第二页"))]: 64,
+  })).toEqual({
+    [getColumnWidthKey("row", result.indexOf("公司"))]: 32,
+    [getColumnWidthKey("columns", second.start)]: 64,
+  });
+});
+
+/** 从旧稿右栏拖回左栏时也生成真实双栏，保留页眉、整章和之后的独立双栏。 */
+it("纸面将旧侧栏章节放回左栏后保留可编辑双栏", () => {
+  const oldColumns = "::: columns\n::: column-left\n独立左栏\n::: column-right\n独立右栏\n::: end-columns";
+  const markdown = "# 姓名\n\n## 工作\n\n工作正文\n\n## 技能<!--resume:sidebar-->\n\n技能正文\n\n" + oldColumns;
+  const updated = placeResumeSection(markdown, markdown.indexOf("## 技能"), "left")!;
+  expect(updated).toBe("# 姓名\n\n::: columns\n::: column-left\n## 工作\n\n工作正文\n\n## 技能\n\n技能正文\n::: column-right\n\n::: end-columns\n\n" + oldColumns);
+  expect(getResumeOutline(updated).map((section) => [section.title, section.column?.side])).toEqual([
+    ["姓名", undefined], ["工作", "left"], ["技能", "left"],
+  ]);
+});
 
 describe("章节标签", () => {
   it("仅保留文字和数字，最多显示四个字符", () => {

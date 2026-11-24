@@ -2,6 +2,7 @@
 /* 把手浮在纸张内容旁，拖放反馈不占用任何纸面尺寸。 */
 .resume-design-block,
 .resume-section-flow,
+[data-paper-drop="column-frame"],
 [data-paper-drop="section"][data-resume-column] {
   position: relative;
 }
@@ -38,10 +39,31 @@
   transform: translateY(-70%);
 }
 
+/* 整组把手位于外框上方，避免与两侧把手和栏宽控制重叠。 */
+[data-paper-drop="layout-group"] > .resume-design-handle {
+  inset: -16px auto auto 50%;
+  transform: translateX(-50%);
+}
+
+/* 页眉顶部接收单项时，整组把手不能挡住临时通栏落点。 */
+[data-header-dragging] [data-paper-drop="layout-group"] > .resume-design-handle,
+[data-paper-drag-kind="column-item"] [data-paper-header] [data-paper-drop="layout-group"] > .resume-design-handle {
+  pointer-events: none;
+}
+
 /* 每栏至少留出一个可投放区域，移走最后一项后仍能放回。 */
 [data-paper-drop="row"] {
   min-width: min(32%, 6rem);
   min-height: 1.5rem;
+}
+
+/* 独立双栏的空栏保留投放区域，右栏把手朝纸张外侧。 */
+[data-paper-drop="column-lane"] {
+  min-height: 1.5rem;
+}
+
+[data-paper-drop="column-item"][data-drop-side="right"] > .resume-design-handle {
+  inset-inline: auto -22px;
 }
 
 /* 局部右栏的单项把手朝外，避开夹在两栏之间的空隙。 */
@@ -58,6 +80,15 @@
 [data-paper-dragging] {
   opacity: 0.42;
   outline: 1px dashed var(--resume-color);
+}
+
+/* 按住或聚焦整组把手时，一个轮廓同时覆盖左右两侧。 */
+[data-paper-drop="layout-group"]:is([data-paper-dragging], :has(> .resume-design-handle:focus)) {
+  opacity: 1;
+  outline: 2px solid var(--resume-color);
+  outline-offset: 2px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--resume-color) 9%, transparent);
 }
 
 /* 双栏拖拽源框跟随当前栏宽，并按自身内容高度绘制，避免被另一栏拉伸。 */
@@ -162,7 +193,9 @@
   margin-block: 4px;
 }
 
-[data-header-dragging] [data-header-lane-virtual] {
+/* 双栏单项拖出时也可落回空白的页眉顶部。 */
+[data-header-dragging] [data-header-lane-virtual],
+[data-paper-drag-kind="column-item"] [data-header-lane-virtual][data-drop-top] {
   display: grid;
   place-items: center;
   min-height: 2em;
