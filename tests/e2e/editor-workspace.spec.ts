@@ -2,11 +2,12 @@ import { expect, sourceSnapshot } from "./helpers/markdown-source";
 import { test, type Locator } from "@playwright/test";
 import { createResume } from "@/features/resume/model/model";
 
+/** 验证当前可见工具栏的模式开关固定在右侧并垂直居中。 */
 async function expectModeAtToolbarEnd(
   page: import("@playwright/test").Page,
   selector: string,
 ) {
-  const toolbar = page.locator(selector);
+  const toolbar = page.getByRole("toolbar", { name: selector }).locator("..");
   const modes = toolbar.locator(".editor-mode-tabs");
   await expect(modes).toBeVisible();
   await expect(
@@ -28,12 +29,11 @@ async function expectModeAtToolbarEnd(
   expect(Math.abs(placement.center)).toBeLessThanOrEqual(1);
 }
 
-/** 载入独立的本地简历，覆盖两代编辑器的真实路由。 */
+/** 通过编辑器路由载入独立的本地简历，覆盖工作区交互。 */
 async function openEditor(
   page: import("@playwright/test").Page,
-  route: "editor" | "editor-v2" = "editor",
 ) {
-  // Exercise the editor independently of the cloud account/create flow.
+  // 注入本地简历，单独验证编辑流程。
   const resume = createResume(
     "产品设计师 · 2026",
     "# 林墨\n\n## 工作经历\n负责产品体验设计。\n",
@@ -49,74 +49,71 @@ async function openEditor(
       }),
     );
   }, resume);
-  await page.goto(`/${route}/${resume.id}`);
+  await page.goto(`/editor-v2/${resume.id}`);
   await expect(page.getByTestId("markdown-source")).toBeVisible({
     timeout: 20000,
   });
 }
 
 /** 普通简历入口使用真实指针验证页眉换栏、正文跨栏和存储后的版式。 */
-for (const route of ["editor", "editor-v2"] as const) {
-  test(`${route} 页眉姓名和职位可拖放到左右栏，正文可以跨栏`, async ({ page }) => {
-    const resume = createResume(
-      "拖放验收",
-      "# 林墨\n\n全栈工程师\n\n## 工作经历\n\n**负责工程交付。**\n",
-    );
-    await page.addInitScript((document) => {
-      if (!localStorage.getItem("moge.library.v1")) {
-        localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [document] }));
-      }
-    }, resume);
-    await page.goto(`/${route}/${resume.id}`);
-    const visual = page.getByRole("radio", { name: "可视化", exact: true });
-    const paper = page.getByTestId("resume-paper");
-    const left = paper.locator('[data-paper-drop="row"][data-drop-side="left"]');
-    const right = paper.locator('[data-paper-drop="row"][data-drop-side="right"]');
-    const name = paper.getByRole("heading", { name: "林墨", level: 1 });
-    const job = paper.getByText("全栈工程师", { exact: true });
-
-    // V1 从源码模式写回，V2 从可视化模式写回。两个入口都可从无栏位的页眉开始。
-    if (route === "editor-v2") await visual.click();
-    await expect(name).toBeVisible();
-    await drag(name, paper, 0.025, 0.14, paper.locator('[data-drop-side="left"][data-drop-highlight="column"]'));
-    await expect(left.getByRole("heading", { name: "林墨", level: 1 })).toBeVisible();
-    // 同一行横向拖动职位，落点仍在通栏时应按纸张左右半边接收。
-    await drag(job, job, 0.93, 0.5, right.locator('xpath=self::*[@data-drop-highlight="column"]'));
-    await expect(right.getByText("全栈工程师", { exact: true })).toBeVisible();
-
-    if (route === "editor") await visual.click();
-    const editor = page.getByLabel("可视化简历编辑区");
-    const editorLeft = editor.locator('[data-layout="left"]');
-    const editorRight = editor.locator('[data-layout="right"]');
-    const handle = page.getByRole("button", { name: "块操作", exact: true });
-    const paragraph = editor.getByText("负责工程交付。", { exact: true });
-    await paragraph.hover();
-    await drag(handle, editorRight, 0.5, 0.08, page.locator('[data-editor-layout-drop="right"]'));
-    await expect(editorRight.locator("strong")).toHaveText("负责工程交付。");
-    await paragraph.hover();
-    await drag(handle, editorLeft, 0.5, 0.08, page.locator('[data-editor-layout-drop="left"]'));
-    await expect(left.locator("strong")).toHaveText("负责工程交付。");
-
-    await expect(page.locator(".editor-header").getByRole("status")).toHaveText("已保存");
-    await page.reload({ waitUntil: "domcontentloaded" });
-    await expect(left.getByRole("heading", { name: "林墨", level: 1 })).toBeVisible();
-    await expect(left.locator("strong")).toHaveText("负责工程交付。");
-    await expect(right.getByText("全栈工程师", { exact: true })).toBeVisible();
-
-    /** 使用屏幕上的真实坐标拖动，确认高亮后松手。 */
-    async function drag(source: Locator, target: Locator, x: number, y: number, highlight: Locator) {
-      await expect(source).toBeVisible();
-      const from = await source.boundingBox();
-      const to = await target.boundingBox();
-      if (!from || !to) throw new Error("拖动来源或落点未显示");
-      await page.mouse.move(from.x + Math.min(12, from.width / 2), from.y + from.height / 2);
-      await page.mouse.down();
-      await page.mouse.move(to.x + to.width * x, to.y + to.height * y, { steps: 12 });
-      await expect(highlight).toBeVisible({ timeout: 4000 });
-      await page.mouse.up();
+test("页眉姓名和职位可拖放到左右栏，正文可以跨栏", async ({ page }) => {
+  const resume = createResume(
+    "拖放验收",
+    "# 林墨\n\n全栈工程师\n\n## 工作经历\n\n**负责工程交付。**\n",
+  );
+  await page.addInitScript((document) => {
+    if (!localStorage.getItem("moge.library.v1")) {
+      localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [document] }));
     }
-  });
-}
+  }, resume);
+  await page.goto(`/editor-v2/${resume.id}`);
+  const visual = page.getByRole("radio", { name: "可视化", exact: true });
+  const paper = page.getByTestId("resume-paper");
+  const left = paper.locator('[data-paper-drop="row"][data-drop-side="left"]');
+  const right = paper.locator('[data-paper-drop="row"][data-drop-side="right"]');
+  const name = paper.getByRole("heading", { name: "林墨", level: 1 });
+  const job = paper.getByText("全栈工程师", { exact: true });
+
+  // 切到可视化模式，从无栏位的页眉开始拖放。
+  await visual.click();
+  await expect(name).toBeVisible();
+  await drag(name, paper, 0.025, 0.14, paper.locator('[data-drop-side="left"][data-drop-highlight="column"]'));
+  await expect(left.getByRole("heading", { name: "林墨", level: 1 })).toBeVisible();
+  // 同一行横向拖动职位，落点仍在通栏时应按纸张左右半边接收。
+  await drag(job, job, 0.93, 0.5, right.locator('xpath=self::*[@data-drop-highlight="column"]'));
+  await expect(right.getByText("全栈工程师", { exact: true })).toBeVisible();
+
+  const editor = page.getByLabel("可视化简历编辑区");
+  const editorLeft = editor.locator('[data-layout="left"]');
+  const editorRight = editor.locator('[data-layout="right"]');
+  const handle = page.getByRole("button", { name: "块操作", exact: true });
+  const paragraph = editor.getByText("负责工程交付。", { exact: true });
+  await paragraph.hover();
+  await drag(handle, editorRight, 0.5, 0.08, page.locator('[data-editor-layout-drop="right"]'));
+  await expect(editorRight.locator("strong")).toHaveText("负责工程交付。");
+  await paragraph.hover();
+  await drag(handle, editorLeft, 0.5, 0.08, page.locator('[data-editor-layout-drop="left"]'));
+  await expect(left.locator("strong")).toHaveText("负责工程交付。");
+
+  await expect(page.locator(".editor-header").getByRole("status")).toHaveText("已保存");
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await expect(left.getByRole("heading", { name: "林墨", level: 1 })).toBeVisible();
+  await expect(left.locator("strong")).toHaveText("负责工程交付。");
+  await expect(right.getByText("全栈工程师", { exact: true })).toBeVisible();
+
+  /** 使用屏幕上的真实坐标拖动，确认高亮后松手。 */
+  async function drag(source: Locator, target: Locator, x: number, y: number, highlight: Locator) {
+    await expect(source).toBeVisible();
+    const from = await source.boundingBox();
+    const to = await target.boundingBox();
+    if (!from || !to) throw new Error("拖动来源或落点未显示");
+    await page.mouse.move(from.x + Math.min(12, from.width / 2), from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(to.x + to.width * x, to.y + to.height * y, { steps: 12 });
+    await expect(highlight).toBeVisible({ timeout: 4000 });
+    await page.mouse.up();
+  }
+});
 
 async function expectPreviewFooter(page: import("@playwright/test").Page) {
   const preview = page.locator(".preview-panel");
@@ -364,7 +361,7 @@ test("预览拖到边缘会收进图标栏，展开恢复拖动前的比例", as
 
 test("V2 左侧预览也能折叠和拉开，切到手机布局仍可预览", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await openEditor(page, "editor-v2");
+  await openEditor(page);
   const body = page.locator(".editor-body");
   const preview = page.locator(".preview-panel");
   const separator = page.getByRole("separator", { name: "调整编辑区和预览区宽度" });
@@ -493,7 +490,7 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
 test("编辑工作室：章节定位、专注写作、缩放与模板切换", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await openEditor(page);
-  await expectModeAtToolbarEnd(page, ".source-toolbar");
+  await expectModeAtToolbarEnd(page, "Markdown 格式工具栏");
   await expectPreviewFooter(page);
   await page.getByRole("button", { name: "展开排版设置", exact: true }).click();
   await expect(page.getByRole("slider", { name: "正文大小" })).toBeVisible();
@@ -511,17 +508,19 @@ test("编辑工作室：章节定位、专注写作、缩放与模板切换", as
   await expect(
     page.getByRole("textbox", { name: "可视化简历编辑区" }),
   ).toBeVisible();
-  await expectModeAtToolbarEnd(page, ".rich-toolbar");
+  await expectModeAtToolbarEnd(page, "可视化格式工具栏");
   await page.screenshot({
     path: "outputs/ui-review/editor-toolbar-visual-desktop.png",
   });
+  // 滚动到 V2 工具栏的插入菜单，确认右侧模式开关仍固定。
   await page
-    .getByRole("button", { name: "插入图片", exact: true })
+    .getByRole("toolbar", { name: "可视化格式工具栏" })
+    .getByRole("button", { name: "插入", exact: true })
     .scrollIntoViewIfNeeded();
-  await expectModeAtToolbarEnd(page, ".rich-toolbar");
+  await expectModeAtToolbarEnd(page, "可视化格式工具栏");
   await page.getByRole("radio", { name: "Markdown", exact: true }).click();
   await expect(source).toHaveMarkdown(/设计简历编辑器/);
-  await expectModeAtToolbarEnd(page, ".source-toolbar");
+  await expectModeAtToolbarEnd(page, "Markdown 格式工具栏");
   await page.getByRole("button", { name: "专注写作", exact: true }).click();
   // 专注写作与拖动收起共用预览图标栏和分隔条。
   const separator = page.getByRole("separator", { name: "调整编辑区和预览区宽度" });
@@ -560,17 +559,17 @@ test.describe("手机触控", () => {
     await expect(
       page.getByRole("separator", { name: "调整编辑区和预览区宽度" }),
     ).toBeHidden();
-    await expectModeAtToolbarEnd(page, ".source-toolbar");
+    await expectModeAtToolbarEnd(page, "Markdown 格式工具栏");
     await page.getByRole("radio", { name: "可视化", exact: true }).click();
     await expect(
       page.getByRole("textbox", { name: "可视化简历编辑区" }),
     ).toBeVisible();
-    await expectModeAtToolbarEnd(page, ".rich-toolbar");
+    await expectModeAtToolbarEnd(page, "可视化格式工具栏");
     await page.screenshot({
       path: "outputs/ui-review/editor-toolbar-visual-mobile.png",
     });
     await page.getByRole("radio", { name: "Markdown", exact: true }).click();
-    await expectModeAtToolbarEnd(page, ".source-toolbar");
+    await expectModeAtToolbarEnd(page, "Markdown 格式工具栏");
     await page.screenshot({
       path: "outputs/ui-review/editor-toolbar-source-mobile.png",
     });

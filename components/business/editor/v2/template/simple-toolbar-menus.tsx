@@ -35,6 +35,7 @@ import { useBlockquote } from "./tiptap-ui/blockquote-button";
 import { useCodeBlock } from "./tiptap-ui/code-block-button";
 import { useMark } from "./tiptap-ui/mark-button";
 import { useImageUpload } from "./tiptap-ui/image-upload-button/use-image-upload";
+import { getLayoutTextAlignment, layoutSelectionKey, setLayoutTextAlignment } from "./simple-layout-rows";
 import {
   canSetTextAlign,
   setTextAlign,
@@ -49,6 +50,7 @@ function ToolbarMenu({
   icon,
   disabled,
   active = false,
+  keepLayoutSelection,
   children,
 }: {
   label: string;
@@ -56,6 +58,8 @@ function ToolbarMenu({
   disabled?: boolean;
   /** 菜单内的格式处于当前选区时，高亮工具栏入口。 */
   active?: boolean;
+  /** 分栏格式菜单的触发器和浮层都属于分栏选择。 */
+  keepLayoutSelection?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -66,6 +70,7 @@ function ToolbarMenu({
           variant="ghost"
           data-active-state={active ? "on" : "off"}
           aria-label={label}
+          data-keep-layout-selection={keepLayoutSelection || undefined}
           tooltip={label}
           disabled={disabled}
         >
@@ -73,7 +78,7 @@ function ToolbarMenu({
           <ChevronDownIcon className="tiptap-button-dropdown-small" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent>{children}</DropdownMenuContent>
+      <DropdownMenuContent data-keep-layout-selection={keepLayoutSelection || undefined}>{children}</DropdownMenuContent>
     </DropdownMenu>
   );
 }
@@ -102,28 +107,38 @@ function getSelectionAlignment(editor: Editor | null) {
   };
 }
 
-/** 将可视化选区和 Tiptap 命令接入两种模式共用的对齐菜单。 */
+/** 对齐优先作用于高亮分栏，普通正文仍使用 Tiptap 的光标或文字选区。 */
 export function AlignmentMenu({ editor }: { editor: Editor | null }) {
   const alignment = useEditorState({
     editor,
     selector: ({ editor }) => {
+      const layout = editor && layoutSelectionKey.getState(editor.state);
+      if (editor && layout) return getLayoutTextAlignment(editor, layout);
       const selection = getSelectionAlignment(editor);
       return { canAlign: selection.available && canSetTextAlign(editor, "left"), current: selection.current };
     },
   });
+  /** 在选择菜单项时重新读取范围，避免用过期的区间改写原稿。 */
+  function align(value: TextAlign) {
+    const layout = editor && layoutSelectionKey.getState(editor.state);
+    if (editor && layout) setLayoutTextAlignment(editor, layout, value);
+    else setTextAlign(editor, value);
+  }
   return (
     <TextAlignmentMenu
       selected={alignment?.current}
       disabled={!alignment?.canAlign}
-      onAlign={(value) => setTextAlign(editor, value)}
+      keepLayoutSelection
+      onAlign={align}
     />
   );
 }
 
 /** 复用四种对齐选项及图标，入口与菜单项同步显示当前对齐方式。 */
-export function TextAlignmentMenu({ selected, disabled, onAlign }: {
+export function TextAlignmentMenu({ selected, disabled, keepLayoutSelection, onAlign }: {
   selected?: TextAlign;
   disabled?: boolean;
+  keepLayoutSelection?: boolean;
   onAlign: (value: TextAlign) => void;
 }) {
   const Icon = textAlignIcons[selected ?? "left"];
@@ -132,6 +147,7 @@ export function TextAlignmentMenu({ selected, disabled, onAlign }: {
       label="对齐方式"
       icon={<Icon className="tiptap-button-icon" />}
       disabled={disabled}
+      keepLayoutSelection={keepLayoutSelection}
       choices={markdownAlignments.map((align) => ({
         label: textAlignLabels[align],
         Icon: textAlignIcons[align],
@@ -154,14 +170,15 @@ export type ToolbarChoice = {
 };
 
 /** 复用标题菜单的选中表现，工具栏图标由当前格式决定。 */
-export function ToolbarChoiceMenu({ label, icon, disabled, choices }: {
+export function ToolbarChoiceMenu({ label, icon, disabled, choices, keepLayoutSelection }: {
   label: string;
   icon: ReactNode;
   disabled?: boolean;
   choices: readonly ToolbarChoice[];
+  keepLayoutSelection?: boolean;
 }) {
   return (
-    <ToolbarMenu label={label} icon={icon} disabled={disabled} active={choices.some((choice) => choice.active)}>
+    <ToolbarMenu label={label} icon={icon} disabled={disabled} active={choices.some((choice) => choice.active)} keepLayoutSelection={keepLayoutSelection}>
       <DropdownMenuGroup>{choices.map((choice) => <FormatItem key={choice.label} choice={choice} />)}</DropdownMenuGroup>
     </ToolbarMenu>
   );
@@ -329,7 +346,7 @@ export function InsertMenu({ actions, onImage, onUploadImage, onInsertTable, onI
       <DropdownMenuSeparator />
       <DropdownMenuItem onSelect={actions.layout}>
         <Columns2 aria-hidden="true" />
-        双栏
+        左右布局
       </DropdownMenuItem>
       <DropdownMenuItem onSelect={actions.rule}>
         <Minus aria-hidden="true" />

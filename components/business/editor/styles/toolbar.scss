@@ -1,4 +1,4 @@
-/* 写作工具栏和源码操作布局。 */
+/* 编辑器工具栏、加载占位和源码面板的共用布局。 */
 .editor-page .editor-toolbar {
   display: flex;
   align-items: center;
@@ -14,8 +14,7 @@
 }
 
 .editor-page {
-
-  /* Markdown 和可视化模式共用旧版 V2 写作工具栏的颜色。 */
+  /* Markdown 和可视化模式共用工具栏颜色。 */
   --editor-simple-toolbar-surface: #fff;
   --editor-simple-toolbar-border: #e5e7eb;
   --editor-simple-toolbar-icon: #8d99b0;
@@ -23,35 +22,12 @@
   --editor-simple-toolbar-selected-text: #24272b;
 
   .editor-toolbar.editor-toolbar-simple {
-  --simple-toolbar-height: 44px;
-  min-height: var(--simple-toolbar-height);
-  padding: 5px 16px;
-  background: var(--editor-simple-toolbar-surface);
-  border-bottom-color: var(--editor-simple-toolbar-border);
+    --simple-toolbar-height: 44px;
+    min-height: var(--simple-toolbar-height);
+    padding: 5px 16px;
+    background: var(--editor-simple-toolbar-surface);
+    border-bottom-color: var(--editor-simple-toolbar-border);
   }
-
-  .editor-toolbar.editor-toolbar-simple .editor-toolbar-group {
-  gap: 2px;
-  }
-
-  .editor-toolbar.editor-toolbar-simple .editor-toolbar-group + .editor-toolbar-group {
-  margin-left: 6px;
-  padding-left: 9px;
-  border-left-color: var(--editor-simple-toolbar-border);
-  }
-
-  .editor-toolbar.editor-toolbar-simple .studio-tool-button {
-  width: 32px;
-  min-width: 32px;
-  height: 32px;
-  border-radius: 7px;
-  color: var(--editor-simple-toolbar-icon);
-  }
-}
-
-.editor-page .editor-toolbar.editor-toolbar-simple .studio-tool-button:hover, .editor-page .editor-toolbar.editor-toolbar-simple .studio-tool-button.active {
-  background: var(--editor-simple-toolbar-selected-surface);
-  color: var(--editor-simple-toolbar-selected-text);
 }
 
 .editor-source-pane {
@@ -64,58 +40,6 @@
 
 .editor-source-pane[hidden], .rich-scroll[hidden] {
   display: none;
-}
-
-.editor-page .source-toolbar-tools, .editor-page .rich-toolbar-tools {
-  display: flex;
-  align-items: center;
-  flex: 1;
-  min-width: 0;
-  gap: 3px;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
-.editor-page .source-toolbar-tools::-webkit-scrollbar, .editor-page .rich-toolbar-tools::-webkit-scrollbar {
-  display: none;
-}
-
-.editor-page .source-toolbar-tools > *, .editor-page .rich-toolbar-tools > * {
-  flex-shrink: 0;
-}
-
-.editor-page {
-
-  .editor-toolbar .studio-tool-button {
-  width: 30px;
-  min-width: 30px;
-  height: 30px;
-  padding: 0;
-  border-radius: 6px;
-  font-size: 13px;
-  color: #8d99b0;
-  }
-
-  .editor-toolbar .studio-tool-button:disabled {
-  opacity: 0.35;
-  }
-
-  .editor-toolbar-group {
-  display: flex;
-  align-items: center;
-  gap: 3px;
-  }
-
-  .editor-toolbar-group + .editor-toolbar-group {
-  border-left: 1px solid #e2e8f0;
-  padding-left: 7px;
-  margin-left: 4px;
-  }
-}
-
-.editor-page .editor-toolbar .studio-tool-button:hover, .editor-page .editor-toolbar .studio-tool-button.active {
-  background: #edf1ff;
-  color: #3955bc;
 }
 
 /* 编辑与预览在窄屏共用 32px 的基础控件尺寸。 */

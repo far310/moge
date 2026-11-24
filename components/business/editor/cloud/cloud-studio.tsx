@@ -14,6 +14,7 @@ import { useNotice } from "@/components/common/feedback/notice-provider";
 import type { Join, DocumentSyncReply } from "@/types/business/editor/sync";
 import { HttpDocumentProvider } from "@/features/editor/collaboration/http-document-provider";
 
+/** 云端工作区的原稿、连接凭证和访问状态。 */
 type Props = {
   id: string;
   share?: string;
@@ -22,7 +23,6 @@ type Props = {
   accessError?: string;
   onRefresh: () => void;
   httpState?: string;
-  variant?: "default" | "simple";
 };
 type VersionRow = {
   id: string;
@@ -92,6 +92,7 @@ export function CloudStudio(props: Props) {
   return <CloudStudioSession {...props} {...runtime} />;
 }
 
+/** 将已连接的云端原稿投影给编辑器，沿用当前文档实例保存。 */
 function CloudStudioSession({
   id,
   share,
@@ -99,7 +100,6 @@ function CloudStudioSession({
   join,
   accessError,
   onRefresh,
-  variant,
   doc,
   provider,
 }: Props & {
@@ -354,7 +354,7 @@ function CloudStudioSession({
           </button>
         </div>
       )}
-      <Editor id={id} cloud={cloud} variant={variant} />
+      <Editor id={id} cloud={cloud} />
       {busy && (
         <span className="sr-only" aria-live="polite">
           正在处理云端操作

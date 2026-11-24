@@ -6,7 +6,6 @@ import { splitMarkdownColumns } from "@/features/editor/content/markdown-layout-
 import { useMemo, useState, type RefObject, type ReactNode } from "react";
 import { Button, TextField, Label, Input, FieldError } from "@heroui/react";
 import { Dialog } from "@/components/ui/overlay/dialog";
-import { EditorToolbar, type EditorToolActions } from "./editor-toolbar";
 import type { MarkdownSourceHandle } from "./markdown-source";
 import { SimpleToolbar } from "../v2/template/simple-toolbar";
 import { ToolbarChoiceMenu, MoreFormattingMenu, InsertMenu, TextAlignmentMenu, type ToolbarChoice } from "../v2/template/simple-toolbar-menus";
@@ -45,9 +44,6 @@ export function MarkdownToolbar({
   canUndo,
   canRedo,
   editable = true,
-  variant = "default",
-  leading,
-  tools,
   end,
   cursor = 0,
   onInsertIcon,
@@ -59,9 +55,6 @@ export function MarkdownToolbar({
   canUndo: boolean;
   canRedo: boolean;
   editable?: boolean;
-  variant?: "default" | "simple";
-  leading?: ReactNode;
-  tools?: ReactNode;
   end?: ReactNode;
   cursor?: number;
   onInsertIcon?: () => void;
@@ -261,30 +254,20 @@ export function MarkdownToolbar({
     setUrl("");
     setError("");
   }
-  const actions: EditorToolActions = {
-    undo,
-    redo,
-    heading1: () => block("heading1"),
-    heading2: () => block("heading2"),
+  // 格式操作直接更新 CodeMirror 文档及选区。
+  const actions = {
     bold: () => mark("**", "重点内容"),
     italic: () => mark("*", "斜体内容"),
     underline: () => mark("++", "下划线内容"),
     strike: () => mark("~~", "删除线内容"),
     highlight: () => mark("==", "高亮内容"),
     code: () => mark("`", "代码"),
-    bulletList: () => block("bulletList"),
-    orderedList: () => block("orderedList"),
     blockquote: () => block("blockquote"),
     rule: () => snippet("---", true),
     // 与可视化模式写入相同的标记，连续插入也不会少换行。
     break: () => snippet(markdownHardBreak),
     link: () => openUrl("link"),
     image: () => openUrl("image"),
-    table: () =>
-      snippet(
-        "| 标题 1 | 标题 2 |\n| --- | --- |\n| 内容 | 内容 |\n| 内容 | 内容 |",
-        true,
-      ),
     /** 将选中的 Markdown 按实际换行分栏，复用块插入的换行与撤销行为。 */
     layout: () => {
       const { start, end } = selection();
@@ -309,7 +292,7 @@ export function MarkdownToolbar({
   ];
   const lineText = line.replace(/^#{1,6}\s+/, "");
   // 多块选区只有同为一种对齐时才显示选中态，与可视化工具栏一致。
-  const targets = variant === "simple" ? sourceRef.current?.alignmentTargets() ?? [] : [];
+  const targets = sourceRef.current?.alignmentTargets() ?? [];
   const selectedAlignments = new Set(targets.flatMap((target) => {
     const block = alignmentBlocks.find((block) => target.start < block.end && target.end > block.start);
     if (!block) return [undefined];
@@ -334,7 +317,7 @@ export function MarkdownToolbar({
   }), [lineText]);
   return (
     <>
-      {variant === "simple" ? <SimpleToolbar
+      <SimpleToolbar
         label="Markdown 格式工具栏" end={end}
         history={<><TemplateButton variant="ghost" aria-label="撤销" tooltip="撤销" disabled={!canUndo} onClick={undo}><Undo2Icon className="tiptap-button-icon" /></TemplateButton><TemplateButton variant="ghost" aria-label="重做" tooltip="重做" disabled={!canRedo} onClick={redo}><Redo2Icon className="tiptap-button-icon" /></TemplateButton></>}
         blocks={<><ToolbarChoiceMenu label="标题" icon={<HeadingIcon className="tiptap-button-icon" />} choices={blockChoices} /><ToolbarChoiceMenu label="列表" icon={<ListTypeIcon className="tiptap-button-icon" />} choices={listChoices} /><TextAlignmentMenu selected={isMarkdownAlignment(currentAlignment) ? currentAlignment : undefined} disabled={!editable || !selectedAlignments.size} onAlign={align} /></>}
@@ -349,16 +332,7 @@ export function MarkdownToolbar({
           </>
         )}
         menus={<><MoreFormattingMenu choices={markChoices} /><InsertMenu actions={{ layout: actions.layout, rule: actions.rule, break: actions.break }} onImage={actions.image} onInsertIcon={onInsertIcon} onInsertTable={(rows, cols) => snippet(`| ${Array.from({ length: cols }, (_, i) => `标题 ${i + 1}`).join(" | ")} |\n| ${Array.from({ length: cols }, () => "---").join(" | ")} |\n${Array.from({ length: rows - 1 }, () => `| ${Array.from({ length: cols }, () => "内容").join(" | ")} |`).join("\n")}`, true)} disabled={!editable} /></>}
-      /> : <EditorToolbar
-        mode="source"
-        variant={variant}
-        actions={actions}
-        disabled={{ undo: !canUndo, redo: !canRedo }}
-        editable={editable}
-        leading={leading}
-        tools={tools}
-        end={end}
-      />}
+      />
       <Dialog
         open={!!insert}
         onClose={() => setInsert(null)}
@@ -384,7 +358,7 @@ export function MarkdownToolbar({
                 (insert.type === "image" ? "简历图片" : "链接文字");
               const text = `${insert.type === "image" ? "!" : ""}[${label.replace(/[\[\]\\]/g, "\\$&")}](${target.replace(/ /g, "%20").replace(/\(/g, "%28").replace(/\)/g, "%29")})`;
               // 图片独占一个 Markdown 块，可视化编辑器会将它还原成图片节点。
-              if (insert.type === "image" && variant === "simple") {
+              if (insert.type === "image") {
                 // 使用当前块的末尾，协作更新后也能跟随 CodeMirror 映射后的选区。
                 const blockEnd = sourceRef.current?.blockEnd() ?? markdown.length;
                 const aligned = alignmentBlocks.find((block) => block.start <= blockEnd && blockEnd < block.end);

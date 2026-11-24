@@ -34,7 +34,7 @@ async function openEditor(page: Page) {
     },
     { appearance: defaultAppearance, markdown: original },
   );
-  await page.goto("/editor/preview-actions");
+  await page.goto("/editor-v2/preview-actions");
   await expect(page.getByTestId("markdown-source")).toBeVisible({
     timeout: 30000,
   });
@@ -90,18 +90,13 @@ test("Markdown 与可视化共用工具栏，格式、撤销和模式切换一�
 }) => {
   await openEditor(page);
   const source = page.getByTestId("markdown-source");
-  const toolbar = page.locator(".source-toolbar");
-  const labels = await toolbar
-    .locator(".studio-tool-button")
-    .evaluateAll((buttons) =>
-      buttons.map((button) => button.getAttribute("aria-label")),
-    );
+  const toolbar = page.getByRole("toolbar", { name: "Markdown 格式工具栏" });
   async function select(text: string) {
     await selectSource(source, text);
   }
   await source.fill("# 林墨\n\n设计能力\n项目管理\n第二个项目\n");
   await select("设计能力");
-  await toolbar.getByRole("button", { name: "加粗", exact: true }).click();
+  await toolbar.getByRole("button", { name: "粗体", exact: true }).click();
   await expect(source).toHaveMarkdown(/\*\*设计能力\*\*/);
   await toolbar.getByRole("button", { name: "撤销", exact: true }).click();
   await expect(source).not.toHaveMarkdown(/\*\*/);
@@ -114,12 +109,14 @@ test("Markdown 与可视化共用工具栏，格式、撤销和模式切换一�
   await toolbar.getByRole("button", { name: "高亮", exact: true }).click();
   await expect(source).toHaveMarkdown(/==设计能力==/);
   await select("项目管理\n第二个项目");
-  await toolbar.getByRole("button", { name: "有序列表", exact: true }).click();
+  await toolbar.getByRole("button", { name: "列表", exact: true }).click();
+  await page.getByRole("menuitem", { name: "有序列表", exact: true }).click();
   await expect(source).toHaveMarkdown(/1\. 项目管理\n2\. 第二个项目/);
-  await toolbar.getByRole("button", { name: "有序列表", exact: true }).click();
+  await toolbar.getByRole("button", { name: "列表", exact: true }).click();
+  await page.getByRole("menuitem", { name: "有序列表", exact: true }).click();
   await expect(source).toHaveMarkdown(/\n项目管理\n第二个项目/);
   await select("项目管理");
-  await toolbar.getByRole("button", { name: "插入链接", exact: true }).click();
+  await toolbar.getByRole("button", { name: "链接", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "插入链接" });
   await dialog
     .getByRole("textbox", { name: "链接地址" })
@@ -129,13 +126,6 @@ test("Markdown 与可视化共用工具栏，格式、撤销和模式切换一�
     /\[项目管理\]\(https:\/\/example.com\/portfolio\)/,
   );
   const formatted = await sourceValue(source);
-  const sourceStyle = await toolbar
-    .locator(".studio-tool-button")
-    .first()
-    .evaluate((button) => {
-      const style = getComputedStyle(button);
-      return [style.width, style.height, style.borderRadius, style.color];
-    });
   await page.getByRole("radio", { name: "可视化", exact: true }).click();
   const rich = page.locator(".rich-content");
   await expect(rich.locator("strong u mark")).toHaveText("设计能力");
@@ -143,23 +133,6 @@ test("Markdown 与可视化共用工具栏，格式、撤销和模式切换一�
     "href",
     "https://example.com/portfolio",
   );
-  const richToolbar = page.locator(".rich-toolbar");
-  expect(
-    await richToolbar
-      .locator(".studio-tool-button")
-      .evaluateAll((buttons) =>
-        buttons.map((button) => button.getAttribute("aria-label")),
-      ),
-  ).toEqual(labels);
-  expect(
-    await richToolbar
-      .locator(".studio-tool-button")
-      .first()
-      .evaluate((button) => {
-        const style = getComputedStyle(button);
-        return [style.width, style.height, style.borderRadius, style.color];
-      }),
-  ).toEqual(sourceStyle);
   await page.getByRole("radio", { name: "Markdown", exact: true }).click();
   await expect
     .poll(async () => (await sourceValue(source)).trim())
@@ -219,10 +192,10 @@ test("预览入口有悬停反馈，排版、图标、CSS 与字体设置可用"
   await expect(
     toolbar.getByRole("button", { name: "插入图标", exact: true }),
   ).toHaveCount(0);
-  await page
-    .locator(".source-toolbar")
-    .getByRole("button", { name: "插入图标", exact: true })
-    .click();
+  // 两种编辑模式都从插入菜单打开图标库。
+  await page.getByRole("toolbar", { name: "Markdown 格式工具栏" })
+    .getByRole("button", { name: "插入", exact: true }).click();
+  await page.getByRole("menuitem", { name: "插入图标", exact: true }).click();
   const iconDialog = page.getByRole("dialog", { name: "插入图标" });
   await expect(
     iconDialog.getByRole("searchbox", { name: "搜索图标" }),
@@ -249,11 +222,10 @@ test("预览入口有悬停反馈，排版、图标、CSS 与字体设置可用"
     /icon:email/,
   );
   await page.getByRole("radio", { name: "可视化", exact: true }).click();
-  await expect(
-    page
-      .locator(".rich-toolbar")
-      .getByRole("button", { name: "插入图标", exact: true }),
-  ).toBeVisible();
+  await page.getByRole("toolbar", { name: "可视化格式工具栏" })
+    .getByRole("button", { name: "插入", exact: true }).click();
+  await expect(page.getByRole("menuitem", { name: "插入图标", exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
   await expect(page.locator(".rich-resume-icon svg")).toBeVisible();
   await expect(page.locator(".resume-icon-inline svg")).toBeVisible();
   await page.getByRole("radio", { name: "Markdown", exact: true }).click();
@@ -361,7 +333,7 @@ test("翻译失败和原稿变更不会覆盖原文，未登录时无法发送",
   await expect(dialog.getByRole("button", { name: "应用译文" })).toBeVisible();
   const changed = original + "\n新的经历\n";
   const otherTab = await page.context().newPage();
-  await otherTab.goto("/editor/preview-actions");
+  await otherTab.goto("/editor-v2/preview-actions");
   await otherTab.getByTestId("markdown-source").fill(changed);
   await expect(page.getByTestId("markdown-source")).toHaveMarkdown(changed);
   await otherTab.close();
@@ -446,7 +418,9 @@ test("手机预览入口可用，专注写作可以返回预览", async ({ page 
   await page.getByRole("radio", { name: "预览", exact: true }).click();
   await expect(page.getByTestId("resume-paper")).toBeVisible();
   await page.getByRole("radio", { name: "编辑", exact: true }).click();
-  await page.getByRole("button", { name: "插入图标", exact: true }).click();
+  await page.getByRole("toolbar", { name: "Markdown 格式工具栏" })
+    .getByRole("button", { name: "插入", exact: true }).click();
+  await page.getByRole("menuitem", { name: "插入图标", exact: true }).click();
   await page
     .getByRole("dialog")
     .getByRole("button", { name: "插入 phone", exact: true })

@@ -1,7 +1,6 @@
 "use client";
 import {
   useEditor,
-  EditorContent,
   useEditorState,
   type Editor,
 } from "@tiptap/react";
@@ -20,7 +19,6 @@ import Collaboration from "@tiptap/extension-collaboration";
 import CollaborationCaret from "@tiptap/extension-collaboration-caret";
 import type * as Y from "yjs";
 import type { HocuspocusProvider } from "@hocuspocus/provider";
-import { EditorToolbar, type EditorToolActions } from "./editor-toolbar";
 import { useEffect, useState, type ReactNode, type ComponentType } from "react";
 import {
   LayoutBlock,
@@ -41,7 +39,7 @@ import { syncMarkdown } from "@/features/editor/content/markdown-sync";
 import { MarkdownHighlight, MarkdownTextColor } from "@/features/editor/content/markdown-text-colors";
 import { MarkdownTextFont } from "@/features/editor/content/markdown-text-font";
 import { MarkdownListItem, MarkdownOrderedList } from "@/features/editor/content/markdown-ordered-list";
-import { SimpleBlockMenu } from "../v2/template/simple-block-menu";
+import { SimpleLayoutRows } from "../v2/template/simple-layout-rows";
 import { ImageUploadNode } from "../v2/template/tiptap-node/image-upload-node";
 
 /** 读取本地位图。大图压缩成适合存入 Markdown 的图片，尽量保留透明背景。 */
@@ -81,17 +79,20 @@ export type VisualSurfaceProps = {
   editor: Editor | null;
   /** 可视化面板可见时启用面板快捷键。 */
   active: boolean;
-  actions: EditorToolActions;
-  tools?: ReactNode;
+  actions: Record<
+    "heading1" | "heading2" | "bulletList" | "orderedList" | "blockquote" |
+    "rule" | "break" | "table" | "image" | "layout",
+    () => void
+  >;
   end?: ReactNode;
 };
+/** 用于初始化正文的 Markdown 和可选协作会话，以及工作区回调。 */
 export type RichEditorProps = {
   markdown: string;
   onChange: (value: string) => void;
   onReady?: (editor: Editor | null) => void;
   onActiveSectionChange?: (index: number) => void;
   toolbarEnd?: ReactNode;
-  toolbarTools?: ReactNode;
   collaboration?: {
     doc: Y.Doc;
     provider?: HocuspocusProvider;
@@ -100,8 +101,7 @@ export type RichEditorProps = {
   editable?: boolean;
   active?: boolean;
   onSourceSync?: (value: string) => void;
-  Surface?: ComponentType<VisualSurfaceProps>;
-  toolbarVariant?: "default" | "simple";
+  Surface: ComponentType<VisualSurfaceProps>;
 };
 
 /** 挂载可视化编辑器并接入本地 Markdown 或云端协作原稿。 */
@@ -111,25 +111,21 @@ export function RichEditor({
   onReady,
   onActiveSectionChange,
   toolbarEnd,
-  toolbarTools,
   collaboration,
   editable = true,
   active = true,
   onSourceSync,
   Surface,
-  toolbarVariant = "default",
 }: RichEditorProps) {
   const notice = useNotice();
-  // V1 的块手柄定位到含粘性工具栏的画布，与 V2 共用跨栏落点。
-  const [legacySurface, setLegacySurface] = useState<HTMLDivElement | null>(null);
-  const [insert, setInsert] = useState<"link" | "image" | null>(null);
+  const [insert, setInsert] = useState(false);
   const [url, setUrl] = useState("");
   const [urlError, setUrlError] = useState("");
   const editor = useEditor({
     extensions: [
       StarterKit.configure({
-        // 原生拖放由插件计算落点，V2 的外观交给块手柄共用的主题样式。
-        ...(toolbarVariant === "simple" ? { dropcursor: { color: false as const, width: 2, class: "simple-native-drop" } } : {}),
+        // 原生拖放由插件计算落点，指示线沿用块手柄的主题样式。
+        dropcursor: { color: false, width: 2, class: "simple-native-drop" },
         underline: false,
         heading: false,
         paragraph: false,
@@ -148,18 +144,20 @@ export function RichEditor({
       MarkdownTextAlign,
       MarkdownUnderline,
       LayoutBlock,
+      // 可视化分栏共用一行，原稿仍保留独立的 Markdown 围栏。
+      SimpleLayoutRows,
       RawHtml,
       ResumeIconNode,
-      // V2 给官方图片节点配触屏缩放把手，其他入口仍可读写相同布局。
+      // 图片节点提供触屏缩放把手，尺寸写入共用原稿。
       MarkdownImage.configure({
         allowBase64: true,
-        resize: toolbarVariant === "simple" && {
+        resize: {
           enabled: true,
           directions: ["bottom-left", "bottom-right"],
           minWidth: 32,
         },
       }),
-      // 官方 Simple Editor 所需扩展共用同一份文档 schema，V1 隐藏按钮但仍可安全加载。
+      // 官方 Simple Editor 工具栏和正文使用同一份文档 schema。
       TextAlign.configure({ types: ["heading", "paragraph"] }),
       TaskList,
       TaskItem.configure({ nested: true }),
@@ -175,7 +173,7 @@ export function RichEditor({
         onError: (error) => notice(error.message),
       }),
       ...resumeTableExtensions(true),
-      // 共用原稿格式，配色和局部字体在 V1 打开和保存时也会保留。
+      // 配色和局部字体随 Markdown 保存，与协作和预览使用相同格式。
       MarkdownTextColor,
       MarkdownHighlight,
       MarkdownTextFont,
@@ -208,7 +206,7 @@ export function RichEditor({
         return !!panel?.contains(document.activeElement);
       },
       attributes: {
-        class: `rich-content${toolbarVariant === "simple" ? " simple-editor" : ""}`,
+        class: "rich-content simple-editor",
         "aria-label": "可视化简历编辑区",
         autocomplete: "off",
         autocorrect: "off",
@@ -251,33 +249,13 @@ export function RichEditor({
     onReady?.(editor);
     return () => onReady?.(null);
   }, [editor, onReady]);
-  const actions: EditorToolActions = {
-    undo: () => {
-      editor?.chain().focus().undo().run();
-    },
-    redo: () => {
-      editor?.chain().focus().redo().run();
-    },
+  // 模板的块菜单和插入菜单共用这些正文操作。
+  const actions: VisualSurfaceProps["actions"] = {
     heading1: () => {
       editor?.chain().focus().toggleHeading({ level: 1 }).run();
     },
     heading2: () => {
       editor?.chain().focus().toggleHeading({ level: 2 }).run();
-    },
-    bold: () => {
-      editor?.chain().focus().toggleBold().run();
-    },
-    italic: () => {
-      editor?.chain().focus().toggleItalic().run();
-    },
-    underline: () => {
-      editor?.chain().focus().toggleUnderline().run();
-    },
-    strike: () => {
-      editor?.chain().focus().toggleStrike().run();
-    },
-    highlight: () => {
-      editor?.chain().focus().toggleHighlight().run();
     },
     bulletList: () => {
       editor?.chain().focus().toggleBulletList().run();
@@ -287,9 +265,6 @@ export function RichEditor({
     },
     blockquote: () => {
       editor?.chain().focus().toggleBlockquote().run();
-    },
-    code: () => {
-      editor?.chain().focus().toggleCode().run();
     },
     rule: () => {
       editor?.chain().focus().setHorizontalRule().run();
@@ -304,15 +279,10 @@ export function RichEditor({
         .insertTable({ rows: 3, cols: 2, withHeaderRow: true })
         .run();
     },
-    link: () => {
-      setUrl(editor?.getAttributes("link").href || "");
-      setUrlError("");
-      setInsert("link");
-    },
     image: () => {
       setUrl("");
       setUrlError("");
-      setInsert("image");
+      setInsert(true);
     },
     /** 有选区时按正文行分配左右栏，空选区沿用普通双栏插入。 */
     layout: () => {
@@ -333,136 +303,37 @@ export function RichEditor({
         .run();
     },
   };
-  const content = (
+  return (
     <>
-      {Surface ? (
-        <Surface
-          editor={editor}
-          active={active}
-          actions={actions}
-          tools={toolbarTools}
-          end={toolbarEnd}
-        />
-      ) : (
-        <div ref={setLegacySurface} className="rich-editor-surface" data-block-tools={editable || undefined}>
-          <EditorToolbar
-            mode="rich"
-            variant={toolbarVariant}
-            actions={actions}
-            editable={editable && !!editor}
-            active={
-              editor
-                ? {
-                    heading1: editor.isActive("heading", { level: 1 }),
-                    heading2: editor.isActive("heading", { level: 2 }),
-                    ...Object.fromEntries(
-                      [
-                        "bold",
-                        "italic",
-                        "underline",
-                        "strike",
-                        "highlight",
-                        "bulletList",
-                        "orderedList",
-                        "blockquote",
-                        "code",
-                      ].map((mark) => [mark, editor.isActive(mark)]),
-                    ),
-                  }
-                : {}
-            }
-            disabled={{
-              undo: !editor?.can().undo(),
-              redo: !editor?.can().redo(),
-            }}
-            tools={toolbarTools}
-            end={toolbarEnd}
-          />
-          <EditorContent editor={editor} />
-          {active && editable && editor && legacySurface && (
-            <SimpleBlockMenu editor={editor} surface={legacySurface} paused={!!insert} />
-          )}
-        </div>
-      )}
-      {/* 自定义模板在插入菜单里管理表格，旧版工具栏保留原有入口。 */}
-      {!Surface && editor?.isActive("table") && (
-        <div className="table-actions">
-          <Button
-            size="sm"
-            variant="ghost"
-            onPress={() => editor.chain().focus().addRowAfter().run()}
-          >
-            添加行
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            onPress={() => editor.chain().focus().addColumnAfter().run()}
-          >
-            添加列
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            onPress={() => editor.chain().focus().deleteRow().run()}
-          >
-            删除行
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            onPress={() => editor.chain().focus().deleteColumn().run()}
-          >
-            删除列
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            onPress={() => editor.chain().focus().deleteTable().run()}
-          >
-            删除表格
-          </Button>
-        </div>
-      )}
+      <Surface editor={editor} active={active} actions={actions} end={toolbarEnd} />
       <Dialog
         open={!!insert}
-        onClose={() => setInsert(null)}
-        title={insert === "link" ? "插入链接" : "插入图片"}
-        description={
-          insert === "image"
-            ? "填写图片的 HTTP 或 HTTPS 地址。"
-            : undefined
-        }
+        onClose={() => setInsert(false)}
+        title="插入图片"
+        description="填写图片的 HTTP 或 HTTPS 地址。"
       >
         <form
           className="form-stack"
           onSubmit={(e) => {
             e.preventDefault();
-            if (!editor) return;
+            if (!editor?.isEditable) return;
             try {
-              if (insert === "link") {
-                const href = url.trim();
-                if (!["http:", "https:", "mailto:", "tel:"].includes(new URL(href).protocol)) throw Error();
-                editor.chain().focus().setLink({ href }).run();
-              } else {
-                const src = normalizeResumeImageUrl(url);
-                if (editor.getMarkdown().length + src.length + 20 > resumeMarkdownLimit) {
-                  setUrlError("插入图片后会超过简历内容上限");
-                  return;
-                }
-                const { $to, to } = editor.state.selection;
-                const attrs = { src, alt: "简历图片" };
-                const chain = editor.chain().focus();
-                // V2 与源码模式一致，在完整块之后插图并保留选中的文字。
-                const inserted = toolbarVariant === "simple"
-                  ? chain.insertContentAt($to.depth ? $to.after(1) : to, { type: "image", attrs }).run()
-                  : chain.setImage(attrs).run();
-                if (!inserted) {
-                  setUrlError("当前选区无法插入图片");
-                  return;
-                }
+              const src = normalizeResumeImageUrl(url);
+              if (editor.getMarkdown().length + src.length + 20 > resumeMarkdownLimit) {
+                setUrlError("插入图片后会超过简历内容上限");
+                return;
               }
-              setInsert(null);
+              // 与源码模式一致，在完整块之后插图并保留选中的文字。
+              const { $to, to } = editor.state.selection;
+              const inserted = editor.chain().focus().insertContentAt($to.depth ? $to.after(1) : to, {
+                type: "image",
+                attrs: { src, alt: "简历图片" },
+              }).run();
+              if (!inserted) {
+                setUrlError("当前选区无法插入图片");
+                return;
+              }
+              setInsert(false);
             } catch {
               setUrlError("请输入有效且安全的链接地址");
             }
@@ -476,7 +347,7 @@ export function RichEditor({
             }}
             isInvalid={!!urlError}
           >
-            <Label>{insert === "image" ? "图片地址" : "链接地址"}</Label>
+            <Label>图片地址</Label>
             <Input autoFocus placeholder="https://…" />
             <FieldError>{urlError}</FieldError>
           </TextField>
@@ -487,6 +358,4 @@ export function RichEditor({
       </Dialog>
     </>
   );
-
-  return content;
 }

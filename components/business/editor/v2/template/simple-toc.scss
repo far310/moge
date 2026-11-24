@@ -133,6 +133,11 @@
 
 /* 手机目录叠放在编辑区边缘，短线贴右以减少对正文的遮挡。 */
 @media screen and (max-width: 850px) {
+  /* 有分栏把手时保留右侧点按区，滚动后粘性目录也不会遮住右栏入口。 */
+  .simple-editor-wrapper[data-block-tools]:has(.simple-toc-anchor) .simple-editor-content .simple-editor:has(> .layout-block) {
+    padding-inline-end: calc(var(--editor-mobile-control-size, 32px) + 6px);
+  }
+
   .simple-toc-anchor {
     inline-size: 0;
     margin-inline-end: 2px;

@@ -7,7 +7,7 @@
 | 使用指南 | [指南入口](../components/business/help/styles/help.scss)，包括页头导航、正文卡片和页脚 |
 | 已登录账号入口 | [账号按钮](../components/business/account/wallet/wallet-account.module.scss)和[钱包头像](../components/business/account/wallet/wallet-identity.module.scss)，包括网络标识、积分和菜单 |
 | 首页 | [首页入口](../components/business/home/styles/home.scss)，包括品牌动效、导航与纸张预览 |
-| 编辑器 V1、V2、协作链接 | [编辑器入口](../components/business/editor/styles/editor.scss)，包括工具栏、云端访问提示、设置、导出、弹窗和[可编辑纸面的拖放反馈](../components/business/editor/styles/paper-drag.scss) |
+| 简历编辑器、协作链接 | [编辑器入口](../components/business/editor/styles/editor.scss)，包括工具栏、云端访问提示、设置、导出、弹窗和[可编辑纸面的拖放反馈](../components/business/editor/styles/paper-drag.scss) |
 | 路由等待和工作台 loading | [路由过渡](../components/common/navigation/styles/navigation.scss)、[工作台骨架](../components/business/workspace/loading/workspace-loading.scss)、[导航等待图标](../components/business/workspace/loading/nav-spinner.scss) |
 | 组件 loading | [模板卡片](../components/business/templates/community/loading/skeleton.scss)、[账号占位](../components/business/account/wallet/loading.module.scss) |
 | 通用数据表格 | HeroUI Table 提供默认外观，DataGrid 仅补充分页、滚动和窄容器切换等布局。 |

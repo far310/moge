@@ -25,13 +25,13 @@ test("Markdown 工具栏格式操作保留光标、滚动和插入位置", async
       JSON.stringify({ version: 1, history: {}, resumes: [resume] }),
     );
   }, resume);
-  await page.goto("/editor/" + resume.id);
+  await page.goto("/editor-v2/" + resume.id);
   const source = page.getByTestId("markdown-source");
   await expect(source).toBeVisible();
   const before = await selectSource(source, "第21项经历", 800);
   await page
-    .locator(".source-toolbar")
-    .getByRole("button", { name: "加粗", exact: true })
+    .getByRole("toolbar", { name: "Markdown 格式工具栏" })
+    .getByRole("button", { name: "粗体", exact: true })
     .click();
   await expect(source).toHaveMarkdown(/\*\*第21项经历\*\*/);
   await expect
@@ -74,7 +74,7 @@ test("CodeMirror 中文输入、列表续写和 Tab 缩进使用原生编辑事�
       JSON.stringify({ version: 1, history: {}, resumes: [resume] }),
     );
   }, resume);
-  await page.goto("/editor/" + resume.id);
+  await page.goto("/editor-v2/" + resume.id);
   const source = page.getByTestId("markdown-source");
   await expect(source).toBeVisible();
   await source.press("ControlOrMeta+End");
@@ -161,7 +161,7 @@ test("模式切换保留同一可视化实例，不等待云端备份或独占�
   try {
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
-    await page.goto("/editor/" + resume.id);
+    await page.goto("/editor-v2/" + resume.id);
     const rich = page.getByRole("textbox", { name: "可视化简历编辑区" });
     await expect(rich).toBeVisible({ timeout: 30000 });
     const original = await rich.elementHandle();
@@ -184,7 +184,7 @@ test("模式切换保留同一可视化实例，不等待云端备份或独占�
     await expect
       .poll(() => document && project(document, resume).markdown)
       .toContain("源码实时修改");
-    const sourceToolbar = page.locator(".source-toolbar");
+    const sourceToolbar = page.getByRole("toolbar", { name: "Markdown 格式工具栏" });
     await sourceToolbar
       .getByRole("button", { name: "撤销", exact: true })
       .click();

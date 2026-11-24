@@ -47,7 +47,6 @@ import {
   SlidersHorizontal,
   Puzzle,
   Plus,
-  Shapes,
   Upload,
   FileText,
   ShieldCheck,
@@ -110,11 +109,7 @@ import {
 } from "@/features/resume/model/resume-sections";
 import { useNotice } from "@/components/common/feedback/notice-provider";
 import { CssSource } from "./css-source";
-// 两个异步入口共用编辑面板内的占位，直到 Tiptap 实例就绪。
-const RichEditor = dynamic(
-  () => import("./rich-editor").then((m) => m.RichEditor),
-  { ssr: false },
-);
+// 异步加载可视化编辑器，保持源码模式可先使用。
 const SimpleEditor = dynamic(
   () => import("../v2/template/simple-editor").then((m) => m.SimpleEditor),
   { ssr: false },
@@ -176,25 +171,23 @@ export type TemplateEditorDocument = {
 };
 
 /** 本地与云端简历沿用现有保存会话。 */
-export function Editor({ id, cloud, variant = "default" }: {
+export function Editor({ id, cloud }: {
   id: string;
   cloud?: EditorCloudSession;
-  variant?: "default" | "simple";
 }) {
   const local = useLibrary();
-  return <EditorWorkspace id={id} cloud={cloud} variant={variant} local={local} />;
+  return <EditorWorkspace id={id} cloud={cloud} local={local} />;
 }
 
 /** 模板复用 V2 工作区，草稿状态由模板表单提供。 */
 export function TemplateEditor({ document }: { document: TemplateEditorDocument }) {
-  return <EditorWorkspace id={document.resume.id} template={document} variant="simple" />;
+  return <EditorWorkspace id={document.resume.id} template={document} />;
 }
 
 /** 共用正文、版式、分栏和预览，按文档来源接入各自的保存操作。 */
-function EditorWorkspace({ id, cloud, variant, local, template }: {
+function EditorWorkspace({ id, cloud, local, template }: {
   id: string;
   cloud?: EditorCloudSession;
-  variant: "default" | "simple";
   local?: ReturnType<typeof useLibrary>;
   template?: TemplateEditorDocument;
 }) {
@@ -824,8 +817,8 @@ function EditorWorkspace({ id, cloud, variant, local, template }: {
     } else if (rich.current) {
       syncMarkdown(rich.current, markdown, !!cloud);
     }
-    focusSourceOnSwitch.current = variant === "simple" && next === "source";
-    focusVisualOnSwitch.current = variant === "simple" && next === "visual";
+    focusSourceOnSwitch.current = next === "source";
+    focusVisualOnSwitch.current = next === "visual";
     setMode(next);
   }
   function insertText(text: string) {
@@ -1199,15 +1192,6 @@ function EditorWorkspace({ id, cloud, variant, local, template }: {
     setIconCategory("全部");
     setModal("icons");
   };
-  const insertIconTool = (
-    <ToolButton
-      label="插入图标"
-      disabled={!editable}
-      onPress={openIconPicker}
-    >
-      <Shapes size={15} />
-    </ToolButton>
-  );
   const modeControl = (
     <StudioSegments
       label="编辑模式"
@@ -1390,7 +1374,7 @@ function EditorWorkspace({ id, cloud, variant, local, template }: {
           value={mobile}
           onChange={(view) => {
             // 恢复当前写作模式的原选区，等待编辑面板显示后再交还焦点。
-            if (view === "edit" && variant === "simple" && editable) {
+            if (view === "edit" && editable) {
               focusVisualOnSwitch.current = mode === "visual";
               focusSourceOnSwitch.current = mode === "source";
             }
@@ -1458,8 +1442,6 @@ function EditorWorkspace({ id, cloud, variant, local, template }: {
                 cloud ? !!rich.current?.can().redo() : sourceHistory.redo
               }
               editable={editable}
-              variant={variant}
-              tools={variant === "simple" ? undefined : insertIconTool}
               end={modeControl}
               cursor={sourceSelection.head}
               onInsertIcon={openIconPicker}
@@ -1507,9 +1489,7 @@ function EditorWorkspace({ id, cloud, variant, local, template }: {
           >
             {!visualReady && mode === "visual" && (
               <div className="flex min-h-full flex-col">
-                <div className={cn("editor-toolbar", {
-                  "editor-toolbar-simple": variant === "simple",
-                })}>
+                <div className="editor-toolbar editor-toolbar-simple">
                   <div className="flex-1" aria-hidden="true" />
                   {modeControl}
                 </div>
@@ -1521,34 +1501,18 @@ function EditorWorkspace({ id, cloud, variant, local, template }: {
             )}
             {/* Markdown 模式下也预加载正文。就绪后移除占位，不重挂载现有实例。 */}
             <div className={visualReady ? "contents" : "hidden"}>
-              {variant === "simple" ? (
-                <SimpleEditor
-                  markdown={markdown}
-                  onChange={change}
-                  onReady={onRichReady}
-                  onActiveSectionChange={setCurrentSection}
-                  onInsertIcon={openIconPicker}
-                  toolbarEnd={modeControl}
-                  collaboration={cloud?.collaboration}
-                  editable={editable}
-                  active={mode === "visual"}
-                  onSourceSync={cloud?.setSourceDraft}
-                />
-              ) : (
-                <RichEditor
-                  markdown={markdown}
-                  onChange={change}
-                  onReady={onRichReady}
-                  onActiveSectionChange={setCurrentSection}
-                  toolbarTools={insertIconTool}
-                  toolbarEnd={modeControl}
-                  collaboration={cloud?.collaboration}
-                  editable={editable}
-                  active={mode === "visual"}
-                  onSourceSync={cloud?.setSourceDraft}
-                  toolbarVariant={variant}
-                />
-              )}
+              <SimpleEditor
+                markdown={markdown}
+                onChange={change}
+                onReady={onRichReady}
+                onActiveSectionChange={setCurrentSection}
+                onInsertIcon={openIconPicker}
+                toolbarEnd={modeControl}
+                collaboration={cloud?.collaboration}
+                editable={editable}
+                active={mode === "visual"}
+                onSourceSync={cloud?.setSourceDraft}
+              />
             </div>
           </div>
           <div className="editor-pane-footer">

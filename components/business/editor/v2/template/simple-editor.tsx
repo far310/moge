@@ -184,14 +184,14 @@ function SimpleSurface({ editor, actions, end, active }: VisualSurfaceProps) {
   );
 }
 
-/** 将本地、云端和模板草稿接入 V2 正文，使用与 V1 一致的跨栏拖放。 */
+/** 将本地、云端和模板草稿接入同一可视化界面，并保留跨栏拖放。 */
 export function SimpleEditor({
   onInsertIcon,
   ...props
-}: RichEditorProps & { onInsertIcon?: () => void }) {
+}: Omit<RichEditorProps, "Surface"> & { onInsertIcon?: () => void }) {
   return (
     <InsertIconContext.Provider value={onInsertIcon}>
-      <RichEditor {...props} toolbarVariant="simple" Surface={SimpleSurface} />
+      <RichEditor {...props} Surface={SimpleSurface} />
     </InsertIconContext.Provider>
   );
 }

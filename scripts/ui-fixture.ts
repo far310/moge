@@ -177,7 +177,8 @@ async function main() {
   console.log("LOCAL UI TEST FIXTURE READY");
   console.log(`Owner/admin: http://localhost:${authPort}/owner`);
   console.log(`Peer: http://localhost:${authPort}/peer`);
-  console.log("Cloud editor: " + origin + "/cloud/" + created.id);
+  // 输出云端原稿的当前编辑地址。
+  console.log("Cloud editor: " + origin + "/editor-v2/" + created.id);
   console.log(
     "No real wallet or AI/payment credentials. Stop with Ctrl+C to remove only this temporary database.",
   );

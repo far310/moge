@@ -108,10 +108,10 @@
 .resume-paper strong {
   font-weight: 650;
 }
-/* 样式组： .resume-paper .resume-row；业务：工作区与编辑器 */
+/* 左右栏各占一半可用宽度，栏内文字对齐和长短都不改变分栏边界。 */
 .resume-paper .resume-row {
-  display: flex;
-  justify-content: space-between;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 20px;
   margin: 0.3em 0;
 }

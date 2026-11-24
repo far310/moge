@@ -367,8 +367,21 @@
   }
 }
 
-:is(.simple-editor-wrapper, .rich-editor-surface):focus-within .simple-block-handle,
-.simple-block-handle:is([data-hovered], [data-color-picker-open], :focus-within, :has([aria-expanded="true"])) {
+/* 章节选择和手柄沿用正文的主题选中态，滚动时随正文移动。 */
+.simple-editor > .simple-chapter-selected {
+  outline: 2px solid var(--tt-selection-color);
+  background-color: var(--tt-selection-color);
+  border-radius: var(--tt-radius-sm);
+}
+
+.simple-block-handle[data-chapter-selected] .tiptap-button[aria-haspopup="menu"] {
+  background: var(--tt-selection-color);
+  color: var(--editor-simple-toolbar-selected-text);
+}
+
+/* 鼠标进入编辑画布时也显示左侧块操作，避免指针事件短暂丢失后入口不可见。 */
+.simple-editor-wrapper:is(:hover, :focus-within) .simple-block-handle,
+.simple-block-handle:is([data-hovered], [data-color-picker-open], [data-chapter-selected], :focus-within, :has([aria-expanded="true"])) {
   opacity: 1;
   pointer-events: auto;
 }
@@ -943,4 +956,73 @@
     text-decoration-thickness: 2px;
     text-underline-offset: 2px;
   }
+}
+
+/* 相邻的左右栏在可视化正文同排，其他块仍占满正文宽度。 */
+.simple-editor:has(> .simple-layout-left) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 8px;
+  align-content: start;
+
+  > * { grid-column: 1 / -1; min-width: 0; }
+  > .simple-layout-left { grid-column: 1; }
+  > .simple-layout-right { grid-column: 2; }
+}
+
+/* 两侧把手固定在各栏上角，不占正文空间，也不会被保存到原稿。 */
+.simple-editor > .layout-block {
+  > .simple-layout-grip {
+    position: absolute;
+    display: none;
+    z-index: 1;
+    inset-block-start: 2px;
+    inset-inline-start: 2px;
+    width: 26px;
+    height: 26px;
+    border: 0;
+    border-radius: var(--tt-radius-sm);
+    color: var(--editor-simple-toolbar-icon);
+    background: var(--editor-simple-toolbar-surface);
+    cursor: grab;
+    touch-action: none;
+
+    &::before {
+      content: "";
+      display: block;
+      width: 8px;
+      height: 12px;
+      background: radial-gradient(circle, currentColor 1px, transparent 1.4px) 0 0 / 4px 4px;
+    }
+
+    &:is(:hover, :focus-visible, [aria-pressed="true"]) {
+      color: var(--editor-simple-toolbar-selected-text);
+      background: var(--editor-simple-toolbar-selected-surface);
+    }
+    &:active { cursor: grabbing; }
+  }
+
+  &::before { padding-inline-start: 22px; }
+  &[data-layout="right"] {
+    > .simple-layout-grip { inset-inline: auto 2px; }
+    &::before { padding-inline: 0 22px; }
+  }
+
+  &.simple-layout-selected {
+    outline: 2px solid var(--tt-selection-color);
+    background: var(--tt-selection-color);
+  }
+}
+
+.simple-editor-wrapper[data-block-tools] .simple-editor > .layout-block > .simple-layout-grip {
+  display: grid;
+  place-items: center;
+}
+
+/* 整行的跟手预览保留两个栏位，不把它们画成上下两块。 */
+.simple-block-drag-preview.simple-layout-drag-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  > * { min-width: 0; }
 }

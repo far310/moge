@@ -9,6 +9,6 @@ export function EditorV2Route({ id }: { id: string }) {
   const { library, ready } = useLibrary();
   if (!ready) return <div className="empty-state">正在载入简历…</div>;
   if (library.resumes.some((resume) => resume.id === id))
-    return <Editor id={id} variant="simple" />;
-  return <CloudEditor id={id} variant="simple" />;
+    return <Editor id={id} />;
+  return <CloudEditor id={id} />;
 }

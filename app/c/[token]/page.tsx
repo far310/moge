@@ -1,4 +1,6 @@
 import "@/components/business/editor/styles/editor.scss";
+// 协作链接与普通编辑入口共用目录样式，避免等待编辑器异步加载。
+import "@/components/business/editor/v2/template/simple-toc.scss";
 import { CollaborativeLink } from "@/components/business/editor/cloud/cloud-editor";
 export const metadata = {
   title: "共同编辑简历",

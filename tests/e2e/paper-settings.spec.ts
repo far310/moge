@@ -28,7 +28,7 @@ async function openEditor(page: Page) {
       }),
     );
   }, defaultAppearance);
-  await page.goto("/editor/paper-settings");
+  await page.goto("/editor-v2/paper-settings");
   await expect(page.getByTestId("markdown-source")).toBeVisible({
     timeout: 30000,
   });

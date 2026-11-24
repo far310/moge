@@ -1,33 +1,9 @@
-/* 可视化编辑器、表格操作和图标选择弹窗；由简历编辑器与后台内容编辑器共用。 */
+/* 可视化正文和图标选择弹窗；由简历编辑器与后台内容编辑器共用。 */
 .rich-scroll {
   flex: 1;
   overflow: auto;
   min-height: 0;
   scrollbar-width: thin;
-}
-.rich-toolbar {
-  padding: 10px 13px;
-  display: flex;
-  gap: 3px;
-  flex-wrap: wrap;
-  border-bottom: 1px solid var(--line);
-  background: #fbfcff;
-  position: sticky;
-  top: 0;
-  z-index: 2;
-}
-.rich-toolbar button {
-  height: 27px;
-  width: 27px;
-  display: grid;
-  place-items: center;
-  border-radius: 4px;
-  color: #8d99b0;
-}
-.rich-toolbar button:hover,
-.rich-toolbar .active {
-  background: #e9edff;
-  color: #6373de;
 }
 .rich-content {
   padding: 23px 28px;
@@ -132,16 +108,6 @@
   background: #fcfaf4;
   color: #9b906d;
 }
-.table-actions {
-  display: flex;
-  gap: 10px;
-  flex-wrap: wrap;
-  padding: 10px 25px;
-  font-size: 10px;
-  color: #7284c2;
-  border-top: 1px solid var(--line);
-  background: #fafbff;
-}
 .icon-library {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
@@ -238,11 +204,4 @@
   .rich-content {
     padding: 18px 23px;
   }
-  .rich-toolbar {
-    padding: 7px 10px;
-  }
 }
-
-/* 为 V1 的块手柄保留独立边距，并以当前编辑画布为拖影的定位基准。 */
-.rich-editor-surface { position: relative; }
-.rich-editor-surface[data-block-tools] .rich-content { padding-inline-start: 36px; }

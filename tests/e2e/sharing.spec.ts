@@ -90,7 +90,7 @@ async function setup(page: Page, loggedIn = true, available = true) {
     if (path.startsWith("share/")) return route.fulfill({ json: { ok: true } });
     return route.fulfill({ status: 404, json: { message: "Not found" } });
   });
-  await page.goto("/editor/" + resume.id);
+  await page.goto("/editor-v2/" + resume.id);
   await expect(page.getByTestId("markdown-source")).toBeVisible({
     timeout: 30000,
   });

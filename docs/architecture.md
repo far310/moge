@@ -14,7 +14,7 @@
 | 跨业务配置、技术适配、纯工具 | `config/`、`lib/`、`utils/` | [站点导航](../config/navigation.ts)、`lib/http` 请求、`lib/query` 缓存、`lib/browser` 下载、[日期工具](../utils/shanghai-day.ts) |
 | HTTP 与数据服务 | `server/` | `http/routes` 按业务分发；`auth` 管理会话、钱包和权限；`security` 加密；`config` 部署来源；`services` 按业务分组；`db` 数据库与迁移；`collaboration` 实时协作服务 |
 
-**编辑器与简历。** V1 和 V2 保留各自的路由和界面入口。两者使用 [Editor](../components/business/editor/shared/editor.tsx)，云端模式对接同一 [CloudStudio](../components/business/editor/cloud/cloud-studio.tsx)。编辑器自己的偏好、Tiptap 文档转换和 Yjs 同步属于 `features/editor/`；首页、编辑器、后台和分享页都需要的纸张与排版属于 `resume/`。
+**编辑器与简历。** 简历编辑统一使用 `/editor-v2/[id]`，原有 `/editor/[id]` 和 `/cloud/[id]` 地址会自动跳转。普通简历、协作链接和后台模板复用 [编辑工作区](../components/business/editor/shared/editor.tsx)，云端原稿由 [CloudStudio](../components/business/editor/cloud/cloud-studio.tsx) 同步。编辑器自己的偏好、Tiptap 文档转换和 Yjs 同步属于 `features/editor/`；首页、编辑器、后台和分享页都需要的纸张与排版属于 `resume/`。
 
 **配置与类型。** 首页和工作台的菜单可以分别变更，因此工作台菜单放在 `features/workspace/config/`。只有全站通用的导航放在 `config/`。后台可以修改并发布的运营配置属于 `server/services/settings/`。由 Zod 校验的类型从同一份 schema 推导，跨模块使用 `import type`，避免类型导入引入客户端组件或服务端运行时代码。
 

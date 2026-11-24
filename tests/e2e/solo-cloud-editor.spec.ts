@@ -121,19 +121,22 @@ async function soloFixture(page: Page, realtime = false) {
   return fixture;
 }
 
-for (const version of ["editor", "editor-v2"]) test(`${version} 单人云稿在两种编辑模式保存后刷新仍保留`, async ({
-  page,
-}) => {
+test("单人云稿在两种编辑模式保存后刷新仍保留", async ({ page }) => {
   const fixture = await soloFixture(page);
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  if (version === "editor-v2") {
-    // 通过工作台的继续编辑链接打开同一份云端原稿。
-    await page.route("**/api/platform/resumes", (route) => route.fulfill({json:[{id:fixture.resume.id, resume:fixture.resume, revision:1, updatedAt:fixture.resume.updatedAt}]}));
-    await page.goto("/resumes");
-    await page.getByRole("link", {name:/接着上次的灵感/}).click();
-    await expect(page).toHaveURL(`/editor-v2/${fixture.resume.id}`);
-  } else await page.goto("/editor/" + fixture.resume.id);
+  // 通过工作台的继续编辑链接打开同一份云端原稿。
+  await page.route("**/api/platform/resumes", (route) => route.fulfill({
+    json: [{
+      id: fixture.resume.id,
+      resume: fixture.resume,
+      revision: 1,
+      updatedAt: fixture.resume.updatedAt,
+    }],
+  }));
+  await page.goto("/resumes");
+  await page.getByRole("link", { name: /接着上次的灵感/ }).click();
+  await expect(page).toHaveURL(`/editor-v2/${fixture.resume.id}`);
   const rich = page.getByRole("textbox", { name: "可视化简历编辑区" });
   await expect(rich).toBeVisible();
   await rich.click();
@@ -161,7 +164,7 @@ for (const version of ["editor", "editor-v2"]) test(`${version} 单人云稿在�
 
 test("保存失败保留可编辑原稿，重试成功后才显示已保存", async ({ page }) => {
   const fixture = await soloFixture(page);
-  await page.goto("/editor/" + fixture.resume.id);
+  await page.goto("/editor-v2/" + fixture.resume.id);
   const rich = page.getByRole("textbox", { name: "可视化简历编辑区" });
   await expect(rich).toBeVisible();
   const editor = await rich.elementHandle();
@@ -217,7 +220,7 @@ test("公开预览继续单人保存，开启共同编辑前保存改动再切�
   await server.listen();
   fixture.websocketURL = server.webSocketURL;
   try {
-    await page.goto("/editor/" + fixture.resume.id);
+    await page.goto("/editor-v2/" + fixture.resume.id);
     const rich = page.getByRole("textbox", { name: "可视化简历编辑区" });
     await expect(rich).toBeVisible();
     await page.getByRole("button", { name: "分享简历", exact: true }).click();

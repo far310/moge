@@ -12,14 +12,13 @@ import { CloudStudio } from "./cloud-studio";
 import type { Join } from "@/types/business/editor/sync";
 
 /** 根据文档状态选择单人 HTTP 同步或实时协作，并保持会话标识稳定。 */
+/** 根据访问凭证加载云端原稿，再交给共用编辑工作区。 */
 export function CloudEditor({
   id,
   share,
-  variant = "default",
 }: {
   id: string;
   share?: string;
-  variant?: "default" | "simple";
 }) {
   const session = useSession(),
     status = useStatus(),
@@ -99,7 +98,6 @@ export function CloudEditor({
         onRefresh={() => {
           void document.refetch();
         }}
-        variant={variant}
       />
     );
   }
@@ -128,7 +126,6 @@ export function CloudEditor({
         void document.refetch();
         void join.refetch();
       }}
-      variant={variant}
     />
   );
 }

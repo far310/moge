@@ -59,6 +59,9 @@ test("协作令牌轮换保留编辑器、光标和抽屉，断线重连使用�
           config: {},
         },
       });
+    // 让该用例从真实协作链接入口加载云端编辑器。
+    if (path.endsWith("/collaborate/stability-token"))
+      return route.fulfill({ json: { id: resume.id } });
     if (path.endsWith("/join"))
       return route.fulfill({
         json: {
@@ -78,7 +81,8 @@ test("协作令牌轮换保留编辑器、光标和抽屉，断线重连使用�
   });
 
   try {
-    await page.goto("/editor/" + resume.id);
+    await page.goto("/c/stability-token");
+    await expect(page.getByRole("toolbar", { name: "可视化格式工具栏" })).toBeVisible({ timeout: 30000 });
     const rich = page.getByRole("textbox", { name: "可视化简历编辑区" });
     await expect(rich).toBeVisible({ timeout: 30000 });
     await rich.click();
