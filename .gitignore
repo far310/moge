@@ -8,3 +8,5 @@ playwright-report/
 .env*
 !.env.example
 work/
+ResumeCollection-main/
+简历模版/

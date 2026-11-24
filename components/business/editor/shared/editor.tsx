@@ -723,6 +723,13 @@ function EditorWorkspace({ id, cloud, local, template }: {
     if (!editable) return;
     persistResume({ appearance: { ...appearance, ...patch } });
   }
+  /** 全局内容布局调整时同步已有布局实例，保留旧模板工具栏的一致行为。 */
+  function setSidebarWidth(sidebarWidth: number) {
+    const columnWidths = appearance.columnWidths
+      ? Object.fromEntries(Object.keys(appearance.columnWidths).map((key) => [key, 100 - sidebarWidth]))
+      : undefined;
+    setAppearance({ sidebarWidth, ...(columnWidths ? { columnWidths } : {}) });
+  }
   function setPluginEnabled(
     plugin: (typeof pluginIds)[number],
     enabled: boolean,
@@ -775,7 +782,7 @@ function EditorWorkspace({ id, cloud, local, template }: {
     });
     resize.observe(paperElement);
     return () => resize.disconnect();
-  }, [ready, resume?.id, appearance.fit, fitScale, paper.height, appearance.sidebarWidth]);
+  }, [ready, resume?.id, appearance.fit, fitScale, paper.height, appearance.sidebarWidth, appearance.columnWidths]);
   useEffect(() => {
     if (!resume) return;
     if (cloud || template) return;
@@ -1569,7 +1576,7 @@ function EditorWorkspace({ id, cloud, local, template }: {
               sections: outline,
               appearance,
               onPlace: (start, side) => applyPaperPlacement({ kind: "section", group: 0, side, start }, { kind: "section", group: 0, side }),
-              onSidebarWidthChange: (sidebarWidth) => setAppearance({ sidebarWidth }),
+              onSidebarWidthChange: setSidebarWidth,
             })}
             {template && (
               <Button size="sm" variant="ghost" isIconOnly className="preview-action-trigger shrink-0" aria-label="模板 CSS" onPress={openCssEditor}>
@@ -1949,7 +1956,8 @@ function EditorWorkspace({ id, cloud, local, template }: {
                     setAppearance({ photoScale, photoPosition, photoScaleY })
                   }
                   onPhotoEdit={() => setPhotoOpen(true)}
-                  onSidebarWidthChange={template && editable ? (sidebarWidth) => setAppearance({ sidebarWidth }) : undefined}
+                  onSidebarWidthChange={template && editable ? setSidebarWidth : undefined}
+                  onColumnWidthChange={editable ? (key, left) => setAppearance({ columnWidths: { ...appearance.columnWidths, [key]: left } }) : undefined}
                   onDesignDrop={editable ? applyPaperPlacement : undefined}
                 />
               </div>

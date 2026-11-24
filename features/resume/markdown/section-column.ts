@@ -5,11 +5,25 @@ export const resumeHeaderMarker = "<!--resume:header-->";
 export const sidebarHeadingMarker = "<!--resume:sidebar-->";
 
 /** 兼容存储字段 sidebarWidth，值始终表示扣除栏距后的右栏百分比。 */
-export const sidebarWidth = { min: 20, max: 80, initial: 32 } as const;
+export const sidebarWidth = { min: 20, max: 80, initial: 50 } as const;
+
+/** 纸面栏宽映射的键前缀，区分章节双栏和正文局部双栏。 */
+export const columnWidthKey = { section: "section:", row: "row:" } as const;
+
+/** 将布局源码起点转换成可持久化的独立栏宽键。 */
+export function getColumnWidthKey(kind: keyof typeof columnWidthKey, group: number) {
+  return `${columnWidthKey[kind]}${group}`;
+}
 
 /** 将拖动的左栏比例限制为可布局的整数百分比。 */
 export function clampLeftColumn(value: number) {
   return Math.max(100 - sidebarWidth.max, Math.min(100 - sidebarWidth.min, Math.round(value)));
+}
+
+/** 读取独立布局宽度；旧简历没有对应键时使用传入的兼容比例。 */
+export function readColumnLeft(columnWidths: Record<string, number> | undefined, key: string, fallback: number) {
+  const value = columnWidths?.[key];
+  return value === undefined ? fallback : clampLeftColumn(value);
 }
 
 /** 同时显示两个物理栏位的占比，避免把较窄的一边固定为侧栏。 */

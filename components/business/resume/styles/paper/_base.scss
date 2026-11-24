@@ -110,13 +110,15 @@
 }
 /* 左右栏各占一半可用宽度，栏内文字对齐和长短都不改变分栏边界。 */
 .resume-paper .resume-row {
+  position: relative;
+  --resume-column-gap: 20px;
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 20px;
+  grid-template-columns: minmax(0, calc((100% - var(--resume-column-gap)) * var(--resume-left-ratio, 0.5))) minmax(0, 1fr);
+  gap: var(--resume-column-gap);
   margin: 0.3em 0;
 }
-/* 样式组： .resume-row > div:last-child；业务：工作区与编辑器 */
-.resume-row > div:last-child {
+/* 样式组： .resume-row > div:nth-child(2)；业务：工作区与编辑器 */
+.resume-row > div:nth-child(2) {
   text-align: right;
 }
 /* 样式组： .resume-paper .resume-right；业务：工作区与编辑器 */
@@ -390,7 +392,7 @@
   position: relative;
   --resume-column-gap: 24px;
   display: grid;
-  grid-template-columns: minmax(0, calc((100% - var(--resume-column-gap)) * var(--resume-left-ratio))) minmax(0, 1fr);
+  grid-template-columns: minmax(0, calc((100% - var(--resume-column-gap)) * var(--resume-left-ratio, 0.5))) minmax(0, 1fr);
   column-gap: var(--resume-column-gap);
   align-items: stretch;
 }
@@ -412,7 +414,7 @@
   top: 50%;
   left: 50%;
   width: 3px;
-  height: 32px;
+  height: 20px;
   border-radius: 2px;
   background: color-mix(in srgb, var(--resume-color) 60%, transparent);
   content: "";

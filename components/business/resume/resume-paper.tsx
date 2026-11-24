@@ -20,7 +20,13 @@ import { resumeListHint, resumeNumbering } from "@/features/resume/markdown/list
 import { getLayoutItems, getResumeHeaderLayout, scopeCss, splitLayout } from "@/features/resume/markdown/markdown";
 import { themes } from "@/features/resume/config/themes";
 import { getPaperSize } from "@/features/resume/rendering/paper";
-import { resumeHeaderMarker, sidebarHeadingMarker, sidebarWidth } from "@/features/resume/markdown/section-column";
+import {
+  getColumnWidthKey,
+  readColumnLeft,
+  resumeHeaderMarker,
+  sidebarHeadingMarker,
+  sidebarWidth,
+} from "@/features/resume/markdown/section-column";
 import { ResumeIcon } from "@/components/business/resume/resume-icons";
 import { resumeIconMap } from "@/components/business/resume/resume-icons";
 import { ResumePhoto } from "./resume-photo";
@@ -408,11 +414,14 @@ function Markdown({
   );
 }
 /** 渲染正文和局部双栏，并在设计态提供页眉的顶部与左右落点。 */
-function PaperContent({ markdown, interactive, start = 0, header = false }: {
+function PaperContent({ markdown, interactive, start = 0, header = false, fallbackLeft = 50, columnWidths, onColumnWidthChange }: {
   markdown: string;
   interactive: boolean;
   start?: number;
   header?: boolean;
+  fallbackLeft?: number;
+  columnWidths?: Record<string, number>;
+  onColumnWidthChange?: (key: string, left: number) => void;
 }) {
   const design = useContext(PaperDesignContext);
   const parts = splitLayout(markdown);
@@ -426,14 +435,27 @@ function PaperContent({ markdown, interactive, start = 0, header = false }: {
       const group = start + part.contentStart;
       const rightStart = start + next.contentStart;
       const header = headerLayout?.pair?.left === part ? start : undefined;
+      const widthKey = getColumnWidthKey("row", group);
+      const left = readColumnLeft(columnWidths, widthKey, fallbackLeft);
       return (
-        <div className="resume-row" key={i}>
+        <div
+          className="resume-row resume-resizable-columns"
+          key={i}
+          style={{ "--resume-left-ratio": left / 100 } as CSSProperties}
+        >
           <PaperDragBlock item={{ kind: "row", group, side: "left", start: group, header }} label="局部左栏内容">
             <Markdown text={part.content} interactive={interactive} layout={design ? { group, side: "left", start: group, header } : undefined} />
           </PaperDragBlock>
           <PaperDragBlock item={{ kind: "row", group, side: "right", start: rightStart, header }} label="局部右栏内容">
             <Markdown text={next.content} interactive={interactive} layout={design ? { group, side: "right", start: rightStart, header } : undefined} />
           </PaperDragBlock>
+          {onColumnWidthChange && (
+            <PaperColumnResizer
+              left={left}
+              label={`左右栏比例 ${widthKey}`}
+              onChange={(value) => onColumnWidthChange(widthKey, value)}
+            />
+          )}
         </div>
       );
     }
@@ -476,13 +498,14 @@ function PaperContent({ markdown, interactive, start = 0, header = false }: {
 }
 
 /** 各页先排页眉，再按左右栏流动。设计态提供章节把手和栏宽分隔条。 */
-function PaperColumns({ markdown, sections, interactive, left, design, onLeftChange }: {
+function PaperColumns({ markdown, sections, interactive, left, design, columnWidths, onColumnWidthChange }: {
   markdown: string;
   sections: ReturnType<typeof getResumeSections>;
   interactive: boolean;
   left: number;
   design: boolean;
-  onLeftChange?: (left: number) => void;
+  columnWidths?: Record<string, number>;
+  onColumnWidthChange?: (key: string, left: number) => void;
 }) {
   const groups = new Map<number, typeof sections>();
   for (const section of sections) {
@@ -492,11 +515,19 @@ function PaperColumns({ markdown, sections, interactive, left, design, onLeftCha
   }
   return (
     <>
-      <PaperContent markdown={markdown.slice(0, sections[0].start)} interactive={interactive} />
+      <PaperContent
+        markdown={markdown.slice(0, sections[0].start)}
+        interactive={interactive}
+        fallbackLeft={left}
+        columnWidths={columnWidths}
+        onColumnWidthChange={onColumnWidthChange}
+      />
       {[...groups].map(([groupId, group]) => {
         const header = group[0].level === 1 ? group[0] : undefined;
         const body = header ? group.slice(1) : group;
         const hasRight = body.some((section) => section.sidebar);
+        const widthKey = getColumnWidthKey("section", groupId);
+        const sectionLeft = readColumnLeft(columnWidths, widthKey, left);
         /** 保留原稿偏移，设计态把三级标题及其正文包装成独立的可拖动块。 */
         function renderSection(section: (typeof sections)[number], side: "left" | "right" = "left") {
           const heading = markdown.slice(section.start, section.headingEnd);
@@ -506,14 +537,38 @@ function PaperColumns({ markdown, sections, interactive, left, design, onLeftCha
           const content = text + markdown.slice(section.headingEnd, section.end);
           const entries = design && section.level === 2 ? getResumeSubsections(content) : [];
           if (!entries.length)
-            return <PaperContent start={section.start} markdown={content} interactive={interactive} header={section.level === 1} />;
+            return (
+              <PaperContent
+                start={section.start}
+                markdown={content}
+                interactive={interactive}
+                header={section.level === 1}
+                fallbackLeft={left}
+                columnWidths={columnWidths}
+                onColumnWidthChange={onColumnWidthChange}
+              />
+            );
 
           return (
             <>
-              <PaperContent start={section.start} markdown={content.slice(0, entries[0].start)} interactive={interactive} />
+              <PaperContent
+                start={section.start}
+                markdown={content.slice(0, entries[0].start)}
+                interactive={interactive}
+                fallbackLeft={left}
+                columnWidths={columnWidths}
+                onColumnWidthChange={onColumnWidthChange}
+              />
               {entries.map((entry) => (
                 <PaperDragBlock key={entry.start} item={{ kind: "subsection", group: groupId, side, start: section.start + entry.start }} label={entry.title}>
-                  <PaperContent start={section.start + entry.start} markdown={content.slice(entry.start, entry.end)} interactive={interactive} />
+                  <PaperContent
+                    start={section.start + entry.start}
+                    markdown={content.slice(entry.start, entry.end)}
+                    interactive={interactive}
+                    fallbackLeft={left}
+                    columnWidths={columnWidths}
+                    onColumnWidthChange={onColumnWidthChange}
+                  />
                 </PaperDragBlock>
               ))}
             </>
@@ -531,10 +586,20 @@ function PaperColumns({ markdown, sections, interactive, left, design, onLeftCha
           <Fragment key={groupId}>
             {header && renderSection(header)}
             {body.length > 0 && (
-              <div className={hasRight ? "resume-section-columns" : "resume-section-flow"}>
+              <div
+                className={hasRight ? "resume-section-columns" : "resume-section-flow"}
+                // 单栏组也需要该比例，供拖动时出现的虚拟右栏读取。
+                style={{ "--resume-left-ratio": sectionLeft / 100 } as CSSProperties}
+              >
                 <PaperDropColumn group={groupId} side="left">{renderColumn("left")}</PaperDropColumn>
                 <PaperDropColumn group={groupId} side="right" virtual={!hasRight}>{renderColumn("right")}</PaperDropColumn>
-                {hasRight && onLeftChange && <PaperColumnResizer left={left} onChange={onLeftChange} />}
+                {hasRight && onColumnWidthChange && (
+                  <PaperColumnResizer
+                    left={sectionLeft}
+                    label="左右栏比例"
+                    onChange={(value) => onColumnWidthChange(widthKey, value)}
+                  />
+                )}
               </div>
             )}
           </Fragment>
@@ -555,6 +620,7 @@ export function ResumePaper({
   onPhotoScaleChange,
   onPhotoEdit,
   onSidebarWidthChange,
+  onColumnWidthChange,
   onDesignDrop,
 }: {
   markdown: string;
@@ -571,6 +637,8 @@ export function ResumePaper({
   onPhotoEdit?: () => void;
   /** 仅在模板设计工作台传入，避免普通简历预览误触修改栏宽。 */
   onSidebarWidthChange?: (width: number) => void;
+  /** 编辑态按布局实例保存独立的左栏比例。 */
+  onColumnWidthChange?: (key: string, left: number) => void;
   /** 正文可编辑时接收纸面落点，偏移以当前 Markdown 为准。 */
   onDesignDrop?: (source: PaperDrop, target: PaperDrop) => void;
 }) {
@@ -578,7 +646,7 @@ export function ResumePaper({
   const sections = getResumeSections(markdown);
   const hasSidebar = sections.some((section) => section.sidebar);
   const design = !compact && onDesignDrop ? { markdown, onDrop: onDesignDrop } : undefined;
-  const left = 100 - (appearance.sidebarWidth ?? sidebarWidth.initial);
+  const left = appearance.sidebarWidth === undefined ? 50 : 100 - appearance.sidebarWidth;
   const theme = themes.find((t) => t.id === appearance.theme) || themes[0];
   const paper = getPaperSize(appearance.paperSize);
   return (
@@ -626,9 +694,18 @@ export function ResumePaper({
             interactive={!compact}
             left={left}
             design={!!design}
-            onLeftChange={!compact && onSidebarWidthChange ? (value) => onSidebarWidthChange(100 - value) : undefined}
+            columnWidths={appearance.columnWidths}
+            onColumnWidthChange={!compact ? onColumnWidthChange : undefined}
           />
-        ) : <PaperContent markdown={markdown} interactive={!compact} />}
+        ) : (
+          <PaperContent
+            markdown={markdown}
+            interactive={!compact}
+            fallbackLeft={left}
+            columnWidths={appearance.columnWidths}
+            onColumnWidthChange={!compact ? onColumnWidthChange : undefined}
+          />
+        )}
       </PaperDesignContext.Provider>
       {appearance.css && <style>{scopeCss(appearance.css, `.resume-paper[data-resume-style="${instance}"]`)}</style>}
     </article>

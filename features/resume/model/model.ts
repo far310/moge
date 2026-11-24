@@ -22,6 +22,10 @@ export const appearanceSchema = z.object({
     .optional(),
   // 旧字段仍表示右栏占比，放宽取值后可让左右任一栏较宽。
   sidebarWidth: z.number().int().min(sidebarWidth.min).max(sidebarWidth.max).optional(),
+  // 按纸面布局实例保存左栏比例；旧文档回退到 sidebarWidth。
+  columnWidths: z
+    .record(z.string(), z.number().int().min(100 - sidebarWidth.max).max(100 - sidebarWidth.min))
+    .optional(),
   color: z
     .string()
     .regex(/^#[0-9a-f]{6}$/i)

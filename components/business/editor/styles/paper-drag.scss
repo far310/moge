@@ -60,11 +60,23 @@
   outline: 1px dashed var(--resume-color);
 }
 
+/* 双栏拖拽源框跟随当前栏宽，并按自身内容高度绘制，避免被另一栏拉伸。 */
+.resume-row > .resume-design-block {
+  align-self: start;
+  width: 100%;
+  min-width: 0;
+}
+
+/* 虚拟右栏按纸面当前栏宽和间距定位，避免调整分栏后虚线落点仍停在旧位置。 */
 [data-paper-drop-virtual] {
   display: none;
   position: absolute;
   z-index: 1;
-  inset: 0 0 0 64%;
+  inset-block: 0;
+  inset-inline: calc(
+    (100% - var(--resume-column-gap, 24px)) * var(--resume-left-ratio, 0.5) +
+    var(--resume-column-gap, 24px)
+  ) 0;
   min-height: 46px;
   border: 1px dashed color-mix(in srgb, var(--resume-color) 50%, transparent);
   border-radius: 6px;
@@ -162,10 +174,11 @@
 /* 通栏内容本身也能高亮，空白区域代表放回已有内容的末尾。 */
 [data-paper-drop="header-lane"] { position: relative; }
 
-/* 页眉拖动时，两侧从纸面中线起各占一半，短文本和空栏也有完整的接收区。 */
+/* 页眉拖动时保留当前栏宽；短文本和空栏仍有完整的接收区。 */
 [data-header-dragging] > .resume-row:has(> [data-drop-header]) {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: minmax(0, calc((100% - var(--resume-column-gap, 20px)) * var(--resume-left-ratio, 0.5))) minmax(0, 1fr);
+  column-gap: var(--resume-column-gap, 20px);
 }
 
 [data-header-dragging] > .resume-row > [data-drop-header] {

@@ -340,8 +340,8 @@ export function PaperDropColumn({ group, side, virtual = false, children }: {
   );
 }
 
-/** 根据变换后的实际栏距换算指针位移，触屏和缩放预览使用同一比例。 */
-export function PaperColumnResizer({ left, onChange }: { left: number; onChange: (left: number) => void }) {
+/** 使用鼠标、触控或键盘独立调整纸面双栏，并按变换后的实际栏距换算指针位移。 */
+export function PaperColumnResizer({ left, onChange, label = "左右栏比例" }: { left: number; onChange: (left: number) => void; label?: string }) {
   const gesture = useRef<{ pointer: number; x: number; width: number; left: number } | null>(null);
   /** 以起始宽度换算位移，避免重排后分隔条位置反馈到下一次计算。 */
   function resize(event: PointerEvent<HTMLDivElement>) {
@@ -354,7 +354,7 @@ export function PaperColumnResizer({ left, onChange }: { left: number; onChange:
       className="resume-column-resizer"
       data-export-ignore
       role="separator"
-      aria-label="左右栏比例"
+      aria-label={label}
       aria-orientation="vertical"
       aria-valuemin={20}
       aria-valuemax={80}

@@ -909,3 +909,61 @@ test("V2 继承模板分栏并自动分页", async ({ page }) => {
   await expect(sidebar).toHaveText(/专业技能\s*技能清单/);
   await expect(pageCount).toContainText(/· [2-9] 页/);
 });
+
+/** 验证纸面每组章节双栏和局部双栏独立调整，并将比例保存到简历外观。 */
+test("V2 纸面每组左右栏宽度独立保存", async ({ page }) => {
+  const resume = createResume(
+    "独立栏宽验收",
+    [
+      "# 姓名",
+      "",
+      "## 第一组经历",
+      "第一组左栏内容。",
+      "## 第一组技能<!--resume:sidebar-->",
+      "第一组右栏内容。",
+      "",
+      "::: left",
+      "局部布局一左栏。",
+      ":::",
+      "::: right",
+      "局部布局一右栏。",
+      ":::",
+      "",
+      "## 第二组经历",
+      "第二组左栏内容。",
+      "## 第二组技能<!--resume:sidebar-->",
+      "第二组右栏内容。",
+      "",
+      "::: left",
+      "局部布局二左栏。",
+      ":::",
+      "::: right",
+      "局部布局二右栏。",
+      ":::",
+    ].join("\n"),
+  );
+  await page.addInitScript((value) => {
+    localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [value] }));
+  }, resume);
+  await page.goto("/editor-v2/" + resume.id);
+
+  const separators = page.locator(".resume-column-resizer");
+  await expect(separators).toHaveCount(3);
+  await expect.poll(() => separators.evaluateAll((items) => items.map((item) => Number(item.getAttribute("aria-valuenow"))))).toEqual([50, 50, 50]);
+  await expect.poll(() => page.locator(".resume-row > div:nth-child(2)").first().evaluate((column) => getComputedStyle(column).textAlign)).toBe("right");
+  const before = await separators.evaluateAll((items) => items.map((item) => Number(item.getAttribute("aria-valuenow"))));
+  const first = (await separators.nth(0).boundingBox())!;
+  const firstX = first.x + first.width / 2;
+  const firstY = first.y + first.height / 2;
+  await page.mouse.move(firstX, firstY);
+  await page.mouse.down();
+  await page.mouse.move(firstX + 35, firstY, { steps: 5 });
+  await page.mouse.up();
+  await expect.poll(async () => Number(await separators.nth(0).getAttribute("aria-valuenow"))).not.toBe(before[0]);
+  const after = await separators.evaluateAll((items) => items.map((item) => Number(item.getAttribute("aria-valuenow"))));
+  expect(after.slice(1)).toEqual(before.slice(1));
+
+  await page.reload();
+  const restored = await page.locator(".resume-column-resizer").evaluateAll((items) => items.map((item) => Number(item.getAttribute("aria-valuenow"))));
+  expect(restored).toEqual(after);
+});

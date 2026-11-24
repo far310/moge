@@ -685,7 +685,7 @@ test("模板管理：V2 设计工作区直接分栏并保存", async ({ page }) 
   await expect(projectHandle).toBeFocused();
   await projectHandle.press("ArrowUp");
   await expect(main.locator("h3")).toHaveText(["项目乙", "项目甲"]);
-  const separator = page.getByRole("separator", { name: "左右栏比例" });
+  const separator = page.getByRole("separator", { name: "左右栏比例", exact: true });
   const initialWidth = await sidebar.evaluate((column) => column.clientWidth);
   const initialRatio = Number(await separator.getAttribute("aria-valuenow"));
   const separatorBox = await separator.boundingBox();
