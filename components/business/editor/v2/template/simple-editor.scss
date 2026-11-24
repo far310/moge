@@ -379,8 +379,8 @@
   color: var(--editor-simple-toolbar-selected-text);
 }
 
-/* 鼠标进入编辑画布时也显示左侧块操作，避免指针事件短暂丢失后入口不可见。 */
-.simple-editor-wrapper:is(:hover, :focus-within) .simple-block-handle,
+/* 当前块获得焦点或指针悬停时显示块级拖拽与插入入口。 */
+.simple-editor-wrapper:focus-within .simple-block-handle,
 .simple-block-handle:is([data-hovered], [data-color-picker-open], [data-chapter-selected], :focus-within, :has([aria-expanded="true"])) {
   opacity: 1;
   pointer-events: auto;
@@ -970,7 +970,7 @@
   > .simple-layout-right { grid-column: 2; }
 }
 
-/* 两侧把手固定在各栏上角，不占正文空间，也不会被保存到原稿。 */
+/* 栏内手柄保持固定在各栏上角；外侧入口直接复用普通块菜单。 */
 .simple-editor > .layout-block {
   > .simple-layout-grip {
     position: absolute;
@@ -1012,6 +1012,7 @@
     outline: 2px solid var(--tt-selection-color);
     background: var(--tt-selection-color);
   }
+
 }
 
 .simple-editor-wrapper[data-block-tools] .simple-editor > .layout-block > .simple-layout-grip {
@@ -1019,6 +1020,7 @@
   place-items: center;
 }
 
+/* 整组入口只在左栏 hover 或键盘聚焦时出现，避免常驻遮挡正文。 */
 /* 整行的跟手预览保留两个栏位，不把它们画成上下两块。 */
 .simple-block-drag-preview.simple-layout-drag-row {
   display: grid;

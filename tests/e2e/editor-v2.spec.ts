@@ -52,9 +52,6 @@ test("V2 从选区创建双栏并保留原文", async ({ page }) => {
   });
   await expect.poll(() => page.evaluate(() => getSelection()?.toString())).toMatch(/第一行\s*第二行/);
   const richToolbar = page.getByRole("toolbar", { name: "可视化格式工具栏" });
-  await firstParagraph.hover();
-  await expect(page.getByRole("button", { name: "块操作", exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "在此插入内容", exact: true })).toBeVisible();
   await richToolbar.getByRole("button", { name: "插入", exact: true }).click();
   await page.getByRole("menuitem", { name: "左右布局", exact: true }).click();
 
@@ -82,9 +79,9 @@ test("V2 从选区创建双栏并保留原文", async ({ page }) => {
   );
 });
 
-/** 在窄屏验证双栏同排、两侧手柄选中范围和整行拖动后的原稿。 */
-test("左右栏同排，单击选一栏，双击拖动整行", async ({ page }) => {
-  const resume = createResume("布局拖动", "# 林墨\n\n::: left\n**左栏内容**\n:::\n::: right\n右栏内容\n:::\n\n最后一段");
+/** 验证窄屏整行拖动和桌面整组插入，两个 Markdown 围栏始终相邻。 */
+test("左右栏同排，栏内正文工具和整组操作互不覆盖", async ({ page }) => {
+  const resume = createResume("布局拖动", "# 林墨\n\n::: left\n**左栏内容**\n:::\n::: right\n电话号码\n:::\n\n最后一段");
   await page.addInitScript((value) => {
     localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [value] }));
   }, resume);
@@ -96,36 +93,72 @@ test("左右栏同排，单击选一栏，双击拖动整行", async ({ page }) 
   const right = rich.locator(':scope > [data-layout="right"]');
   const leftGrip = left.getByRole("button", { name: "拖动左栏" });
   const rightGrip = right.getByRole("button", { name: "拖动右栏" });
+  const outer = page.locator('.simple-block-handle[data-block-type="layoutBlock"]');
+  const outerGrip = page.getByRole("button", { name: "拖动左右布局" });
+  const insert = page.getByRole("button", { name: "在此插入内容" });
+  const phone = right.getByText("电话号码", { exact: true });
+  const phoneHandle = page.locator('.simple-block-handle[data-block-type="paragraph"]');
+  await expect(leftGrip).toBeVisible();
   await expect(rightGrip).toBeVisible();
+  await expect(outerGrip).toHaveCount(0);
+  await phone.hover();
+  await expect(phoneHandle).toHaveAttribute("data-hovered", "true");
+  await expect(phoneHandle.getByRole("button", { name: "块操作" })).toBeVisible();
+  await expect(phoneHandle.getByRole("button", { name: "在此插入内容" })).toBeVisible();
+  await expect(outerGrip).toHaveCount(0);
+  await phoneHandle.getByRole("button", { name: "块操作" }).click();
+  await expect(phoneHandle.locator(".simple-block-selection")).toBeVisible();
+  await expect(phoneHandle).toHaveAttribute("data-block-type", "paragraph");
+  await page.keyboard.press("Escape");
   const leftBox = (await left.boundingBox())!;
+  await page.mouse.move(leftBox.x + leftBox.width - 2, leftBox.y + 1);
+  await expect(outer).toHaveCSS("opacity", "1");
+  await expect(leftGrip).toBeVisible();
+  await expect(outerGrip).toBeVisible();
+  await expect(insert).toBeVisible();
+  await expect(outerGrip.locator(".tiptap-button-icon")).toHaveAttribute("viewBox", "0 0 24 24");
+  await expect(insert.locator(".tiptap-button-icon")).toHaveAttribute("viewBox", "0 0 24 24");
   const rightBox = (await right.boundingBox())!;
   expect(rightBox.y).toBeCloseTo(leftBox.y, 0);
   expect(rightBox.x).toBeGreaterThan(leftBox.x + leftBox.width);
-  const gripBox = (await rightGrip.boundingBox())!;
-  expect(rightBox.x + rightBox.width - gripBox.x - gripBox.width).toBeLessThan(8);
+  const leftGripBox = (await leftGrip.boundingBox())!;
+  const outerGripBox = (await outerGrip.boundingBox())!;
+  expect(leftGripBox.x).toBeGreaterThan(leftBox.x);
+  expect(outerGripBox.x + outerGripBox.width).toBeLessThan(leftBox.x);
   await leftGrip.click();
   await expect(left).toHaveClass(/simple-layout-selected/);
   await expect(right).not.toHaveClass(/simple-layout-selected/);
-  // 两侧可独立点按；再从左侧双击，换到右侧手柄拖动整行。
+  // 两侧栏内手柄仍可独立点选；外侧手柄则始终选中并拖动整组。
+  await right.hover();
+  await expect(rightGrip).toBeVisible();
+  const gripBox = (await rightGrip.boundingBox())!;
+  expect(rightBox.x + rightBox.width - gripBox.x - gripBox.width).toBeLessThan(8);
   await rightGrip.click();
   await expect(rightGrip).toHaveAttribute("aria-pressed", "true");
+  await page.mouse.move(leftBox.x + leftBox.width - 2, leftBox.y + 1);
   await expect(leftGrip).toHaveAttribute("aria-pressed", "false");
-  await leftGrip.dblclick();
-  await expect(rich.locator(".simple-layout-selected")).toHaveText(["左栏内容", "右栏内容"]);
-  const from = (await rightGrip.boundingBox())!;
+  await outerGrip.click();
+  await expect(rich.locator(".simple-layout-selected")).toHaveText(["左栏内容", "电话号码"]);
+  const from = (await outerGrip.boundingBox())!;
   const to = (await rich.getByText("最后一段", { exact: true }).boundingBox())!;
   await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
   await page.mouse.down();
   await page.mouse.move(to.x + 15, to.y + to.height - 2, { steps: 8 });
-  await expect(page.locator(".simple-layout-drag-row")).toHaveText(/左栏内容.*右栏内容/s);
+  await expect(page.locator(".simple-layout-drag-row")).toHaveText(/左栏内容.*电话号码/s);
   await expect(page.locator(".simple-block-drop-line")).toBeVisible();
   await page.mouse.up();
   await expect(rich.locator(":scope > p + .simple-layout-selected").first()).toHaveText("左栏内容");
   await expect(right).toHaveClass(/simple-layout-selected/);
+
+  // 桌面用整组外侧的加号插入分割线，不能落在左右栏之间或栏内。
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.mouse.move(leftBox.x + leftBox.width - 2, leftBox.y + 1);
+  await insert.click();
+  await page.getByRole("option", { name: "分割线", exact: true }).click();
+  await expect(rich.locator(':scope > [data-layout="right"] + hr')).toHaveCount(1);
   await page.getByRole("radio", { name: "Markdown", exact: true }).click();
-  // 两个围栏作为一组移动，选中高亮和手柄不进入正文。
   await expect.poll(() => sourceValue(page.getByTestId("markdown-source"))).toMatch(
-    /最后一段\s+::: left\n\*\*左栏内容\*\*\n:::\s+::: right\n右栏内容\n:::/,
+    /最后一段\s+::: left\n\*\*左栏内容\*\*\n:::\s+::: right\n电话号码\n:::\s+---/,
   );
 });
 
@@ -171,6 +204,7 @@ test("双栏对齐作用于单栏或整行，并同步到预览", async ({ page 
   const beforePaper = await readLaneAlignment(paperRight, paperLane);
   // 光标在页眉时单击右栏，命令不能误改页眉或左栏。
   await rich.getByRole("heading", { name: "林墨" }).click();
+  await richRight.hover();
   await rightGrip.click();
   await alignment.click();
   await page.getByRole("menuitem", { name: "左对齐", exact: true }).click();
@@ -201,6 +235,7 @@ test("双栏对齐作用于单栏或整行，并同步到预览", async ({ page 
 
   // 窄屏工具栏仍能读取双击选中的整行，所有栏内段落一起对齐。
   await page.setViewportSize({ width: 390, height: 844 });
+  await rich.getByText("左栏履历", { exact: true }).hover();
   await leftGrip.dblclick();
   await alignment.click();
   await page.getByRole("menuitem", { name: "居中对齐", exact: true }).click();

@@ -68,7 +68,7 @@ export function readLayoutRows(doc: ProseMirrorNode): LayoutRow[] {
   return rows;
 }
 
-/** 左栏左上、右栏右上各放一个非正文按钮；编辑器关闭块工具时由样式隐藏。 */
+/** 保留左右栏顶部的固定手柄；外侧整组入口由普通块菜单统一渲染。 */
 function decorateLane(doc: ProseMirrorNode, position: number, paired: boolean, selected: LayoutSelection | null) {
   const node = doc.nodeAt(position);
   if (node?.type.name !== "layoutBlock") return [];
@@ -79,13 +79,13 @@ function decorateLane(doc: ProseMirrorNode, position: number, paired: boolean, s
   return [
     ...(classes ? [Decoration.node(position, position + node.nodeSize, { class: classes })] : []),
     Decoration.widget(position + 1, (view) => {
-      const button = view.dom.ownerDocument.createElement("button");
-      button.type = "button";
-      button.className = "simple-layout-grip";
-      button.setAttribute("aria-label", `拖动${label}`);
-      button.setAttribute("aria-pressed", "false");
-      button.title = paired ? `单击选中${label}，双击选中整行` : `单击选中${label}`;
-      return button;
+      const grip = view.dom.ownerDocument.createElement("button");
+      grip.type = "button";
+      grip.className = "simple-layout-grip";
+      grip.setAttribute("aria-label", `拖动${label}`);
+      grip.setAttribute("aria-pressed", "false");
+      grip.title = paired ? `单击选中${label}，双击选中整行` : `单击选中${label}`;
+      return grip;
     }, { side: -1, key: `layout-${side}-${paired}`, ignoreSelection: true, stopEvent: () => true }),
   ];
 }
