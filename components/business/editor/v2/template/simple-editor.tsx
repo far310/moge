@@ -10,6 +10,7 @@ import { Button } from "./tiptap-ui-primitive/button";
 import { SimpleToolbar } from "./simple-toolbar";
 import { SimpleToc } from "./simple-toc";
 import { SimpleBlockMenu } from "./simple-block-menu";
+import { SimpleLayoutResizers, type SimpleLayoutSizing } from "./simple-layout-resizers";
 import { SimpleSlashMenu } from "./simple-slash-menu";
 import { SimpleSlashTrigger } from "./simple-slash-trigger";
 import { SimpleImageTools } from "./simple-context-tools";
@@ -34,10 +35,14 @@ import {
   AlignmentMenu,
   VisualInsertMenu,
   VisualMoreFormattingMenu,
+  VisualFontSizeMenu,
 } from "./simple-toolbar-menus";
 
 /** 可视化工具栏复用页面上的图标选择入口。 */
 const InsertIconContext = createContext<(() => void) | undefined>(undefined);
+
+/** 栏宽仍由简历外观存储，布局工具读取和写入同一份设置。 */
+const LayoutSizingContext = createContext<SimpleLayoutSizing | undefined>(undefined);
 
 /** 官方模板右侧的搜索和主题按钮，主题只影响编辑器工具栏。 */
 function TemplateUtilityButtons({
@@ -108,6 +113,7 @@ function SimpleSurface({ editor, actions, end, active }: VisualSurfaceProps) {
   }
   const [dark, setDark] = useState(false);
   const onInsertIcon = useContext(InsertIconContext);
+  const columnSizing = useContext(LayoutSizingContext);
   return (
     <div ref={setSurface} className="simple-editor-wrapper" data-block-tools={canShowBlockMenu || undefined}>
       <EditorContext.Provider value={{ editor }}>
@@ -129,6 +135,7 @@ function SimpleSurface({ editor, actions, end, active }: VisualSurfaceProps) {
               <MarkButton type="bold" />
               <MarkButton type="italic" />
               <MarkButton type="underline" />
+              <VisualFontSizeMenu editor={editor} />
               <ColorHighlightPopover />
               <LinkPopover />
             </>
@@ -163,6 +170,7 @@ function SimpleSurface({ editor, actions, end, active }: VisualSurfaceProps) {
         {/* 仅可编辑的可视化正文挂载浮层；查找面板展开期间暂停正文菜单。 */}
         {canShowBlockMenu && surface && editor && (
           <>
+            {!!columnSizing && <SimpleLayoutResizers editor={editor} sizing={columnSizing} />}
             <SimpleBlockMenu editor={editor} surface={surface} paused={pauseTools} onInsert={setInsertPosition} />
             {/* 列宽参考线跟随表格插件，独立于操作菜单的显示状态。 */}
             <SimpleTableResizeGuide editor={editor} surface={surface} />
@@ -187,11 +195,14 @@ function SimpleSurface({ editor, actions, end, active }: VisualSurfaceProps) {
 /** 将本地、云端和模板草稿接入同一可视化界面，并保留跨栏拖放。 */
 export function SimpleEditor({
   onInsertIcon,
+  columnSizing,
   ...props
-}: Omit<RichEditorProps, "Surface"> & { onInsertIcon?: () => void }) {
+}: Omit<RichEditorProps, "Surface"> & { onInsertIcon?: () => void; columnSizing?: SimpleLayoutSizing }) {
   return (
     <InsertIconContext.Provider value={onInsertIcon}>
-      <RichEditor {...props} Surface={SimpleSurface} />
+      <LayoutSizingContext.Provider value={columnSizing}>
+        <RichEditor {...props} Surface={SimpleSurface} />
+      </LayoutSizingContext.Provider>
     </InsertIconContext.Provider>
   );
 }

@@ -307,8 +307,8 @@
 
 .simple-block-selection {
   position: absolute;
-  /* 仅短块的手柄会上移；多行块保持从块顶开始覆盖，避免高亮错位。 */
-  inset-block-start: max(0px, calc((32px - var(--simple-block-height)) / 2));
+  /* 技能手柄跟随轨道，使用计算出的块顶偏移；其他块沿用原有短块偏移。 */
+  inset-block-start: var(--simple-block-selection-top, max(0px, calc((32px - var(--simple-block-height)) / 2)));
   inset-inline-start: 100%;
   width: var(--simple-block-width);
   height: var(--simple-block-height);
@@ -388,7 +388,7 @@
 
 /* 当前块获得焦点或指针悬停时显示块级拖拽与插入入口。 */
 .simple-editor-wrapper:focus-within .simple-block-handle,
-.simple-block-handle:is([data-hovered], [data-color-picker-open], [data-chapter-selected], :focus-within, :has([aria-expanded="true"])) {
+.simple-block-handle:is([data-hovered], [data-color-picker-open], [data-chapter-selected], [data-skill-current], :focus-within, :has([aria-expanded="true"])) {
   opacity: 1;
   pointer-events: auto;
 }
@@ -552,12 +552,20 @@
 }
 
 /* 选区浮条的所有下拉使用清晰边界，避免浅色主题下与正文混在一起。 */
-.simple-selection-dropdown.tiptap-dropdown-menu-content {
+:is(.simple-selection-dropdown, .simple-image-transform-menu).tiptap-dropdown-menu-content {
   z-index: 60;
   border: 1px solid var(--editor-simple-toolbar-border);
   border-radius: 8px;
   background: var(--editor-simple-toolbar-surface, var(--tt-dropdown-menu-bg-color));
   box-shadow: var(--tt-shadow-elevated-md);
+}
+
+/* 方向菜单限制在左侧编辑面板内，空间不足时可在菜单中滚动。 */
+.simple-image-transform-menu.tiptap-dropdown-menu-content {
+  width: max-content;
+  min-width: min(10rem, var(--radix-dropdown-menu-content-available-width, 100vw));
+  max-width: var(--radix-dropdown-menu-content-available-width);
+  overscroll-behavior: contain;
 }
 
 /* 空行提示贴近文字基线，像占位文字而不是额外一颗工具按钮。 */
@@ -725,12 +733,12 @@
 }
 @keyframes simple-inline-ai-pulse { to { opacity: 1; transform: translateY(-2px); } }
 
-/* 图片动作条贴近实图，按对齐、尺寸与文件操作分组。 */
-.simple-context-tools:has(.simple-image-toolbar) {
+/* 图片和技能条共用贴近对象的浮动工具条外观。 */
+.simple-context-tools:has(.simple-object-toolbar) {
   border-radius: 12px;
   box-shadow: var(--tt-shadow-elevated-md);
-  .simple-image-toolbar { align-items: center; gap: 2px; padding: 3px; }
-  .simple-image-divider { width: 1px; height: 18px; margin-inline: 2px; background: var(--editor-simple-toolbar-border); }
+  .simple-object-toolbar { align-items: center; gap: 2px; padding: 3px; }
+  .simple-object-divider { width: 1px; height: 18px; margin-inline: 2px; background: var(--editor-simple-toolbar-border); }
   .tiptap-button { border-radius: 8px; }
   /* 对齐按钮与主工具栏共用选中文字色和底色。 */
   .tiptap-button[aria-pressed="true"] { color: var(--editor-simple-toolbar-selected-text); background: var(--editor-simple-toolbar-selected-surface); }
@@ -752,6 +760,38 @@
   &.ProseMirror-selectednode { outline: none; }
   [data-resize-wrapper] { border-radius: 6px; }
   [data-resize-media] { position: relative; }
+  /* 图片浮于正文时以原块位置为锚，不再推开下一段。 */
+  &[data-image-above-text] {
+    position: relative;
+    min-height: 1px;
+    margin-block: 0;
+    z-index: 2;
+
+    [data-resize-wrapper] {
+      position: absolute;
+      inset-block-start: 0;
+      inset-inline: 0;
+      width: fit-content;
+      margin-inline-end: auto;
+    }
+    &[data-resume-image-align="center"] [data-resize-wrapper] { margin-inline: auto; }
+    &[data-resume-image-align="right"] [data-resize-wrapper] { margin-inline: auto 0; }
+    /* 浮在文字前的图片可直接抓住，触屏拖动时不启动滚屏。 */
+    img { cursor: grab; touch-action: none; }
+    &[data-resize-state="true"] img { cursor: grabbing; }
+    &:is(.ProseMirror-selectednode, [data-resize-state="true"]) { z-index: 3; }
+  }
+  /* 侧转后用可见框缩放，图片本身在框内居中。 */
+  [data-resize-media][data-quarter-turn] {
+    aspect-ratio: 1 / var(--image-source-ratio);
+    > img {
+      position: absolute;
+      inset: 50% auto auto 50%;
+      width: calc(100% * var(--image-source-ratio));
+      max-width: none;
+      translate: -50% -50%;
+    }
+  }
   img { border-radius: 5px; }
   [data-image-caption] {
     /* 输入的默认固有宽度不能撑开已缩小的图片。 */
@@ -759,7 +799,10 @@
     border: 0; outline: 0; background: transparent; color: inherit; font: inherit; text-align: center;
     &[hidden] { display: none; }
   }
-  &:is(.ProseMirror-selectednode, [data-resize-state="true"]) [data-resize-wrapper] { outline: 2px solid var(--tt-cursor-color); }
+  /* 选框和两种手柄跟着图一起旋转，图注保留水平方向。 */
+  &:is(.ProseMirror-selectednode, [data-resize-state="true"]) [data-resize-media] { outline: 2px solid var(--tt-cursor-color); border-radius: 5px; }
+  .paper-image-rotate-handle { visibility: hidden; }
+  &:is(.ProseMirror-selectednode, [data-resize-state="true"]) .paper-image-rotate-handle { visibility: visible; }
   [data-resize-handle] {
     visibility: hidden;
     position: absolute;
@@ -965,16 +1008,33 @@
   }
 }
 
-/* 只有顶层左右布局同排；双栏内的布局块各占一整行。 */
+/* 顶层左右布局同排，双栏内的左右布局以下方的单栏规则排列。 */
 .simple-editor:has(> .simple-layout-left) {
+  --simple-layout-gap: 8px;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  column-gap: 8px;
+  column-gap: var(--simple-layout-gap);
   align-content: start;
 
-  > * { grid-column: 1 / -1; min-width: 0; }
-  > .simple-layout-left { grid-column: 1; }
-  > .simple-layout-right { grid-column: 2; }
+  > * { grid-column: 1 / -1; min-width: 0; overflow-wrap: anywhere; }
+  /* 每组占满一行，由自己的比例分配两段等宽网格轨道的总宽。 */
+  > .simple-layout-left {
+    grid-column: 1;
+    width: calc(200% * var(--simple-left-ratio, 0.5));
+  }
+  > .simple-layout-right {
+    grid-column: 2;
+    width: calc(200% * (1 - var(--simple-left-ratio, 0.5)));
+    justify-self: end;
+  }
+}
+
+/* 双栏内的左右布局固定上下排列，各自占满所属栏，长文字按栏宽折行。 */
+.simple-editor > [data-columns="true"] > [data-column] > .layout-block {
+  display: block;
+  min-width: 0;
+  padding-inline: 5px;
+  overflow-wrap: anywhere;
 }
 
 /* 栏内手柄保持固定在各栏上角；外侧入口直接复用普通块菜单。 */
@@ -1034,24 +1094,45 @@
   font-size: 10px;
 }
 
-/* 双栏拥有两个独立编辑栏位，不复用左右布局的拖动手柄和宽度状态。 */
+/* 双栏用中间网格轨道承载分隔线和短手柄，两侧正文随栏宽重排。 */
 .simple-editor > [data-columns="true"] {
+  --simple-column-gap: var(--simple-block-gutter, 16px);
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns:
+    minmax(0, calc((100% - var(--simple-column-gap)) * var(--simple-left-ratio, 0.5)))
+    var(--simple-column-gap)
+    minmax(0, 1fr);
   min-height: 72px;
   margin-block: 10px;
   padding: 28px 10px 8px;
   border: 1px dashed var(--editor-simple-toolbar-border);
   border-radius: 4px;
-  gap: var(--simple-block-gutter, 16px);
+
+  // 绝对定位以中间轨道为基准，常驻虚线和可交互手柄共享同一个中心。
+  &::after,
+  > .simple-layout-resize-host > .simple-layout-column-resizer {
+    grid-area: 1 / 2 / 2 / 3;
+    inset-inline-start: 50%;
+  }
+
+  &::after {
+    position: absolute;
+    inset-block: 0;
+    margin-inline-start: -0.5px;
+    border-inline-start: 1px dashed var(--editor-simple-toolbar-border);
+    content: "";
+    pointer-events: none;
+  }
 
   > [data-column] {
+    grid-row: 1;
     min-width: 0;
     min-height: 32px;
+    overflow-wrap: anywhere;
   }
-  > [data-column="left"] { border-inline-end: 1px dashed var(--editor-simple-toolbar-border); padding-inline-end: 8px; }
-  > [data-column="right"] { padding-inline-start: 8px; }
+  > [data-column="left"] { grid-column: 1; padding-inline-end: 8px; }
+  > [data-column="right"] { grid-column: 3; padding-inline-start: 8px; }
 }
 
 /* 旧稿的连续双栏仍以两列显示。 */
@@ -1091,4 +1172,100 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
   > * { min-width: 0; }
+}
+
+/* 空格提示只用于正文编辑；纸面复用网格和列宽。 */
+.simple-editor .resume-parallel-container {
+  position: relative;
+  margin-block: 0.45rem;
+}
+
+.simple-editor [data-parallel] {
+  > * { margin-block: 0; }
+
+  > [data-parallel-empty] {
+    position: relative;
+    min-height: 40px;
+    padding: 9px 10px;
+    border: 1px dashed var(--editor-simple-toolbar-border);
+    border-radius: var(--tt-radius-sm);
+    background: color-mix(in srgb, var(--editor-simple-toolbar-selected-surface) 32%, transparent);
+
+    &::before {
+      position: absolute;
+      inset-inline: 10px;
+      inset-block-start: 50%;
+      transform: translateY(-50%);
+      color: var(--editor-simple-toolbar-icon);
+      font-size: 11px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      pointer-events: none;
+      content: attr(aria-description);
+    }
+  }
+}
+
+.simple-editor.ProseMirror-focused [data-parallel-empty="active"] {
+  border-color: color-mix(in srgb, var(--tt-cursor-color) 55%, transparent);
+  &::before { opacity: 0.64; }
+}
+
+/* 正文与纸面共用分隔线，编辑器继续沿用自己的主题色。 */
+.simple-editor {
+  --parallel-resizer-color: var(--editor-simple-toolbar-icon);
+  --parallel-resizer-active: var(--tt-cursor-color);
+  --parallel-resizer-hover: var(--editor-simple-toolbar-selected-surface);
+}
+
+/* 锚点挂在文档视图中，手柄自身使用同一短圆角标记。 */
+.simple-layout-resize-host { display: contents; }
+
+.simple-layout-column-resizer { z-index: 2; }
+
+/* 手柄位于栏缝，透明命中区需先接收悬停才能显出短标记并开始拖动。 */
+.rich-content[contenteditable="true"] .simple-layout-column-resizer {
+  pointer-events: auto;
+
+  &:is(:hover, :focus-visible, :active) {
+    opacity: 1;
+  }
+}
+
+.simple-layout-left > .simple-layout-resize-host > .simple-layout-column-resizer {
+  inset-inline-start: calc(100% + var(--simple-layout-gap) / 2);
+}
+
+.rich-content[contenteditable="true"] {
+  .resume-parallel-container:is(:hover, :focus-within, :has([data-parallel-empty])) .parallel-resizer,
+  [data-columns="true"]:is(:hover, :focus-within) > .simple-layout-resize-host > .simple-layout-column-resizer,
+  .simple-layout-left:is(:hover, :focus-within, :has(+ .simple-layout-right:hover, + .simple-layout-right:focus-within)) > .simple-layout-resize-host > .simple-layout-column-resizer {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  @media (pointer: coarse) {
+    .paper-column-handle {
+      width: 24px;
+      opacity: 1;
+      pointer-events: auto;
+    }
+  }
+}
+
+.rich-content[contenteditable="false"] :is(.parallel-resizers, .simple-layout-resize-host) { display: none; }
+
+/* 横向吸附使用垂直插入线，和正常上下重排的水平线区分。 */
+.simple-block-drop-line[data-parallel-drop] {
+  background: var(--tt-cursor-color);
+  box-shadow: 0 0 8px var(--tt-selection-color);
+}
+
+/* 空格整块接收放置，使用与栏位相同的高亮。 */
+.simple-block-drop-line[data-parallel-drop="cell"] {
+  background: var(--tt-selection-color);
+  outline: 1px solid var(--tt-cursor-color);
+  outline-offset: -1px;
+  box-shadow: none;
 }

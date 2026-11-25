@@ -1,15 +1,18 @@
 // 136 · 朱金设计 · 双栏
-// 页眉加金色短条，侧栏中的学校与技能保持独立栏位。
+// 姓名与职业置于页首，黄色网址条和教育、技能侧栏对应参考图 136。
 
 .resume-paper[data-paper-variant="gold-studio"] {
   color: #252423;
   --studio-gold: #f9ca4e;
 
   .resume-page-header {
-    min-height: 128px;
-    padding-top: 21px;
+    min-height: 112px;
+    padding: 7px 126px 14px 15px;
     border-top: 1px solid #e9e8e3;
+    h1 { font-size: 2.35em; font-weight: 500; }
     p { font-weight: 650; color: #55514a; }
+    .resume-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+    a { display: inline-block; padding: 5px 12px; background: var(--studio-gold); color: #171717; font-weight: 700; text-decoration: none; }
   }
   .resume-two-column {
     --resume-column-gap: 41px;
@@ -17,7 +20,8 @@
     > [data-column="left"] {
       h1 { width: fit-content; padding: 8px 13px; background: var(--studio-gold); color: #2b2416; font-size: 0.95em; letter-spacing: 0.08em; }
       h2 { border-top: 1px solid #594f3e; padding-top: 0.65em; }
-      p { margin-block: 0.9em; }
+      h3 { margin-top: 1.2em; }
+      p { margin-block: 0.55em; }
     }
   }
   h2 { border-bottom: 0; color: #23211d; font-size: 1.4em; }

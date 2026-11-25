@@ -385,8 +385,21 @@ export function PaperDropColumn({ group, side, virtual = false, children }: {
   );
 }
 
-/** 按布局实例处理鼠标、触控和键盘调宽，默认无障碍名称对应独立双栏。 */
-export function PaperColumnResizer({ left, onChange, label = "双栏比例" }: { left: number; onChange: (left: number) => void; label?: string }) {
+/** 纸面栏宽换算扣除网格间距，适配预览缩放。 */
+function measurePaperColumns(columns: HTMLElement) {
+  const gap = Number.parseFloat(getComputedStyle(columns).columnGap) || 0;
+  const layoutWidth = columns.offsetWidth;
+  return layoutWidth > 0 ? columns.getBoundingClientRect().width * (1 - gap / layoutWidth) : 0;
+}
+
+/** 纸面和可视化正文共用调宽控件；编辑区可直接提供当前两栏的实际屏幕宽度。 */
+export function PaperColumnResizer({ left, onChange, label = "双栏比例", className = "resume-column-resizer", measureWidth }: {
+  left: number;
+  onChange: (left: number) => void;
+  label?: string;
+  className?: string;
+  measureWidth?: () => number;
+}) {
   const gesture = useRef<{ pointer: number; x: number; width: number; left: number } | null>(null);
   /** 以起始宽度换算位移，避免重排后分隔条位置反馈到下一次计算。 */
   function resize(event: PointerEvent<HTMLDivElement>) {
@@ -396,7 +409,7 @@ export function PaperColumnResizer({ left, onChange, label = "双栏比例" }: {
   }
   return (
     <div
-      className="resume-column-resizer"
+      className={cn("paper-resize-handle paper-column-handle", className)}
       data-export-ignore
       role="separator"
       aria-label={label}
@@ -411,7 +424,8 @@ export function PaperColumnResizer({ left, onChange, label = "双栏比例" }: {
         const handle = event.currentTarget;
         const columns = handle.parentElement;
         if (!columns) return;
-        const width = columns.getBoundingClientRect().width - handle.getBoundingClientRect().width;
+        // 手柄宽度与栏缝无关，拖动换算使用真实栏缝和缩放后的列宽总和。
+        const width = measureWidth?.() ?? measurePaperColumns(columns);
         if (width <= 0) return;
         handle.setPointerCapture(event.pointerId);
         gesture.current = { pointer: event.pointerId, x: event.clientX, width, left };

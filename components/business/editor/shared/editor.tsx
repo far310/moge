@@ -3,6 +3,7 @@ import { useState, useRef, useEffect, useCallback, useMemo, type ReactNode } fro
 import { flushSync } from "react-dom";
 import { cn } from "cn";
 import { ThemeColorPicker } from "./appearance/theme-color-picker";
+import { PreviewColumns } from "./appearance/preview-columns";
 import { CollapsedPaneRail } from "./collapsed-pane-rail";
 import Link from "next/link";
 import dynamic from "next/dynamic";
@@ -82,6 +83,9 @@ import type { PaperDrop } from "@/components/business/resume/paper-design";
 import { moveResumeColumnItem, moveResumeColumnItemOutside, moveResumeHeaderItem, moveResumeLayoutGroup, moveResumeLayoutItem, moveResumeRowItemIntoColumn, scopeCss, swapResumeLayout } from "@/features/resume/markdown/markdown";
 import { columnWidthKey, layoutRowFallbackKey, sidebarWidth as sidebarWidthLimits } from "@/features/resume/markdown/section-column";
 import { readPaperStyles } from "@/features/resume/rendering/paper-styles";
+import { initialPhotoScale } from "@/features/resume/rendering/photo";
+import { replaceParallelWidths } from "@/features/resume/markdown/parallel-layout";
+import type { PaperParallelResize } from "@/components/business/resume/paper-parallel-grid";
 import { applyMarkdownColumnStyle, remapColumnStyleWidths } from "@/features/editor/content/markdown-layout-selection";
 import { resumeMarkdownLimit } from "@/features/resume/markdown/image";
 import { MarkdownToolbar } from "./markdown-toolbar";
@@ -104,7 +108,6 @@ import type { ResumeIconCategory } from "@/types/business/resume/icons";
 import { getPaperSize, paperSizes, paperColors } from "@/features/resume/rendering/paper";
 import { getPaperPages } from "@/features/resume/rendering/paper-layout";
 import {
-  type ResumeSection,
   getResumeOutline,
   moveResumeSection,
   placeResumeSection,
@@ -119,7 +122,7 @@ const SimpleEditor = dynamic(
   () => import("../v2/template/simple-editor").then((m) => m.SimpleEditor),
   { ssr: false },
 );
-/** 普通简历与模板各自沿用已有的 CSS 字符上限。 */
+/** 普通简历与模板共用 CSS 编辑界面，各自沿用已有的字符上限。 */
 const resumeCssLimit = 5_000;
 const templateCssLimit = 12_000;
 type ModalName =
@@ -167,12 +170,6 @@ export type TemplateEditorDocument = {
   status: string;
   busy: boolean;
   actions: ReactNode;
-  previewTools: (context: {
-    sections: ResumeSection[];
-    appearance: Appearance;
-    onPlace: (start: number, side: "left" | "right") => void;
-    onSidebarWidthChange: (width: number) => void;
-  }) => ReactNode;
 };
 
 /** 本地与云端简历沿用现有保存会话。 */
@@ -707,10 +704,23 @@ function EditorWorkspace({ id, cloud, local, template }: {
     else sourceChange(text);
   }
 
+  /** 纸面列宽写入对应原稿围栏，沿用两种正文模式的事务与保存。 */
+  function applyPaperParallelResize(change: PaperParallelResize) {
+    if (!editable) return;
+    const text = replaceParallelWidths(markdown, change);
+    if (!text || text === markdown) return;
+    if (text.length > resumeMarkdownLimit) {
+      notice("简历内容最多 150,000 字符");
+      return;
+    }
+    if (mode === "visual" && rich.current) syncMarkdown(rich.current, text);
+    else sourceChange(text);
+  }
+
   /** 打开带用途注释的纸面基础 CSS 和可随草稿保存的覆盖规则。 */
   function openCssEditor() {
     setCssDraft(appearance.css);
-    if (template) setPaperStyles(readPaperStyles(paperZone.current?.querySelector(".resume-paper")));
+    setPaperStyles(readPaperStyles(paperZone.current?.querySelector(".resume-paper")));
     setModal("css");
   }
 
@@ -749,6 +759,12 @@ function EditorWorkspace({ id, cloud, local, template }: {
     if (!editable) return;
     persistResume({ appearance: { ...appearance, ...patch } });
   }
+  /** 纸面和可视化编辑区以相同的实例键更新、保存传统布局的比例。 */
+  const resizeLayoutColumn = useCallback((key: string, left: number) => {
+    if (!editable || appearance.columnWidths?.[key] === left) return;
+    persistResume({ appearance: { ...appearance, columnWidths: { ...appearance.columnWidths, [key]: left } } });
+  }, [appearance, editable, persistResume]);
+
   /** 双栏基础样式和工具栏「双栏」写入同一套可编辑栏位；其他样式只更新外观。 */
   function applyTheme(theme: (typeof themes)[number]) {
     if (!editable) return;
@@ -1164,6 +1180,7 @@ function EditorWorkspace({ id, cloud, local, template }: {
                           photoPosition: null,
                           photoScale: 1,
                           photoScaleY: null,
+                          photoTransform: undefined,
                         })
                       }
                     >
@@ -1564,6 +1581,7 @@ function EditorWorkspace({ id, cloud, local, template }: {
                 onChange={change}
                 onReady={onRichReady}
                 onActiveSectionChange={setCurrentSection}
+                columnSizing={editable ? { markdown, defaultLeft: 100 - (appearance.sidebarWidth ?? 50), widths: appearance.columnWidths, onResize: resizeLayoutColumn } : undefined}
                 onInsertIcon={openIconPicker}
                 toolbarEnd={modeControl}
                 collaboration={cloud?.collaboration}
@@ -1623,19 +1641,15 @@ function EditorWorkspace({ id, cloud, local, template }: {
             />
           )}
           <div className="preview-tools" inert={template?.busy}>
-            {template?.previewTools({
-              // 栏位菜单和拖放读取独立双栏中的实际栏位。
-              sections: outline.filter((section) => !section.column || section.column.side).map((section) =>
-                section.column ? { ...section, sidebar: section.column.side === "right" ? true : undefined } : section),
-              appearance,
-              onPlace: (start, side) => applyPaperPlacement({ kind: "section", group: 0, side, start }, { kind: "section", group: 0, side }),
-              onSidebarWidthChange: setSidebarWidth,
-            })}
-            {template && (
-              <Button size="sm" variant="ghost" isIconOnly className="preview-action-trigger shrink-0" aria-label="模板 CSS" onPress={openCssEditor}>
-                <SquareCode size={15} aria-hidden="true" />
-              </Button>
-            )}
+            {/* 栏位菜单和纸面拖放共用原稿中的章节位置。 */}
+            <PreviewColumns
+              sections={outline.filter((section) => !section.column || section.column.side).map((section) =>
+                section.column ? { ...section, sidebar: section.column.side === "right" ? true : undefined } : section)}
+              width={appearance.sidebarWidth}
+              disabled={!editable}
+              onWidthChange={setSidebarWidth}
+              onPlace={(start, side) => applyPaperPlacement({ kind: "section", group: 0, side, start }, { kind: "section", group: 0, side })}
+            />
             {resume.plugins.includes("check") && (
               <Button
                 aria-label="规则纠错"
@@ -1708,34 +1722,39 @@ function EditorWorkspace({ id, cloud, local, template }: {
               value={appearance.color}
               onChange={(color) => setAppearance({ color })}
             />
-            {!template && [
-              {
-                label: "翻译简历",
-                Icon: Languages,
-                onPress: () => setModal("translate"),
-              },
-              {
-                label: "设置 CSS",
-                Icon: SquareCode,
-                onPress: openCssEditor,
-              },
-            ].map(({ label, Icon, onPress }) => (
-              <Tooltip key={label} delay={450} closeDelay={80}>
+            {!template && (
+              <Tooltip delay={450} closeDelay={80}>
                 <Button
-                  aria-label={label}
+                  aria-label="翻译简历"
                   variant="ghost"
                   size="sm"
                   isIconOnly
                   className="preview-action-trigger"
-                  onPress={onPress}
+                  onPress={() => setModal("translate")}
                 >
-                  <Icon size={16} />
+                  <Languages size={16} />
                 </Button>
                 <Tooltip.Content className="studio-tooltip">
-                  {label}
+                  翻译简历
                 </Tooltip.Content>
               </Tooltip>
-            ))}
+            )}
+            {/* 两个工作区使用同一 CSS 编辑入口，保留各页面的操作名称。 */}
+            <Tooltip delay={450} closeDelay={80}>
+              <Button
+                aria-label={template ? "模板 CSS" : "设置 CSS"}
+                variant="ghost"
+                size="sm"
+                isIconOnly
+                className="preview-action-trigger"
+                onPress={openCssEditor}
+              >
+                <SquareCode size={16} aria-hidden="true" />
+              </Button>
+              <Tooltip.Content className="studio-tooltip">
+                {template ? "模板 CSS" : "设置 CSS"}
+              </Tooltip.Content>
+            </Tooltip>
             <Popover>
               <Tooltip delay={450} closeDelay={80}>
                 <Button
@@ -2009,8 +2028,10 @@ function EditorWorkspace({ id, cloud, local, template }: {
                     setAppearance({ photoScale, photoPosition, photoScaleY })
                   }
                   onPhotoEdit={() => setPhotoOpen(true)}
-                  onColumnWidthChange={editable ? (key, left) => setAppearance({ columnWidths: { ...appearance.columnWidths, [key]: left } }) : undefined}
+                  onPhotoTransformChange={editable ? (photoTransform) => setAppearance({ photoTransform }) : undefined}
+                  onColumnWidthChange={editable ? resizeLayoutColumn : undefined}
                   onDesignDrop={editable ? applyPaperPlacement : undefined}
+                  onParallelResize={editable ? applyPaperParallelResize : undefined}
                 />
               </div>
             </div>
@@ -2216,15 +2237,19 @@ function EditorWorkspace({ id, cloud, local, template }: {
           value={appearance.photo}
           onClose={() => setPhotoOpen(false)}
           onConfirm={(photo) => {
-            setAppearance({
-              photo,
-              photoScale:
-                photo === appearance.photo ? appearance.photoScale : 1,
-              photoScaleY:
-                photo === appearance.photo ? appearance.photoScaleY : null,
-              photoPosition:
-                photo === appearance.photo ? appearance.photoPosition : null,
-            });
+            if (photo !== appearance.photo) {
+              // 保留模板或手动设置的布局；旧默认尺寸在换图时也更新。
+              const keepLayout = photo && (appearance.photoPosition !== null ||
+                appearance.photoScale !== defaultAppearance.photoScale || appearance.photoScaleY !== null);
+              setAppearance({
+                photo,
+                photoScale: keepLayout ? appearance.photoScale : photo ? initialPhotoScale : defaultAppearance.photoScale,
+                photoScaleY: keepLayout ? appearance.photoScaleY : null,
+                photoPosition: keepLayout ? appearance.photoPosition : null,
+                // 换图从新文件的原始方向开始，确认同一张图时保留方向。
+                photoTransform: undefined,
+              });
+            }
             setPhotoOpen(false);
           }}
         />
@@ -2438,50 +2463,39 @@ function EditorWorkspace({ id, cloud, local, template }: {
         open={modal === "css"}
         onClose={() => setModal(null)}
         title={template ? "模板 CSS" : "设置 CSS"}
-        description={template ? undefined : "自定义简历样式，应用后可在预览中查看。"}
-        wide={!!template}
+        wide
       >
         <div className="form-stack">
-          {template ? (
-            <Tabs defaultSelectedKey="custom">
-              <Tabs.ListContainer>
-                <Tabs.List aria-label="模板 CSS 视图">
-                  <Tabs.Tab id="custom">自定义 CSS<Tabs.Indicator /></Tabs.Tab>
-                  <Tabs.Tab id="base">基础样式<Tabs.Indicator /></Tabs.Tab>
-                </Tabs.List>
-              </Tabs.ListContainer>
-              {/* 查看基础样式时保留编辑实例、光标与撤销历史。 */}
-              <Tabs.Panel id="custom" shouldForceMount className="pt-3 data-[inert=true]:hidden">
-                <CssSource
-                  value={cssDraft}
-                  onChange={setCssDraft}
-                  readOnly={!editable}
-                  maxLength={templateCssLimit}
-                  onLimit={() => notice("模板 CSS 最多 12,000 字符")}
-                />
-                <small className="mt-2 block text-muted">支持纸面文字、颜色、间距、边框等样式。应用后可在纸面预览，保存草稿后保留修改。</small>
-              </Tabs.Panel>
-              <Tabs.Panel id="base" className="pt-3">
-                {/* 栏宽由纸面布局设置负责，自定义 CSS 示例只调整栏间距。 */}
-                <p className="mb-2 text-xs leading-relaxed text-muted">
-                  「双栏比例」控制左右宽度，也可拖动栏间短把手。要修改双栏间距，可在「自定义 CSS」中写 <code className="text-foreground">{".resume-two-column { --resume-column-gap: 20px; }"}</code>。
-                </p>
-                <pre aria-label="当前纸张基础 CSS" tabIndex={0} className="max-h-80 overflow-auto whitespace-pre-wrap wrap-anywhere rounded-lg bg-default/40 p-3 font-mono text-xs leading-relaxed">{paperStyles}</pre>
-              </Tabs.Panel>
-            </Tabs>
-          ) : (
-            <div className="grid gap-2">
-              {/* 点击应用后才写入简历，关闭弹窗会舍弃本次输入。 */}
+          <Tabs defaultSelectedKey="custom">
+            <Tabs.ListContainer>
+              <Tabs.List aria-label="纸面 CSS 视图">
+                <Tabs.Tab id="custom">自定义 CSS<Tabs.Indicator /></Tabs.Tab>
+                <Tabs.Tab id="base">基础样式<Tabs.Indicator /></Tabs.Tab>
+              </Tabs.List>
+            </Tabs.ListContainer>
+            {/* 查看基础样式时保留编辑实例、光标与撤销历史。 */}
+            <Tabs.Panel id="custom" shouldForceMount className="pt-3 data-[inert=true]:hidden">
               <CssSource
                 value={cssDraft}
                 onChange={setCssDraft}
                 readOnly={!editable}
-                maxLength={resumeCssLimit}
-                onLimit={() => notice("简历 CSS 最多 5,000 字符")}
+                maxLength={template ? templateCssLimit : resumeCssLimit}
+                onLimit={() => notice(template ? "模板 CSS 最多 12,000 字符" : "简历 CSS 最多 5,000 字符")}
               />
-              <small>最多 5,000 字符，样式仅作用于简历正文。</small>
-            </div>
-          )}
+              <small className="mt-2 block text-muted">
+                {template
+                  ? "支持纸面文字、颜色、间距、边框等样式。应用后可在纸面预览，保存草稿后保留修改。"
+                  : "最多 5,000 字符。应用后在纸面预览，并随简历保存。"}
+              </small>
+            </Tabs.Panel>
+            <Tabs.Panel id="base" className="pt-3">
+              {/* 栏宽由纸面布局设置负责，自定义 CSS 示例只调整栏间距。 */}
+              <p className="mb-2 text-xs leading-relaxed text-muted">
+                「双栏比例」控制左右宽度，也可拖动栏间短把手。要修改双栏间距，可在「自定义 CSS」中写 <code className="text-foreground">{".resume-two-column { --resume-column-gap: 20px; }"}</code>。
+              </p>
+              <pre aria-label="当前纸张基础 CSS" tabIndex={0} className="max-h-80 overflow-auto whitespace-pre-wrap wrap-anywhere rounded-lg bg-default/40 p-3 font-mono text-xs leading-relaxed">{paperStyles}</pre>
+            </Tabs.Panel>
+          </Tabs>
           <div className="dialog-actions">
             <Button variant="ghost" onPress={() => setModal(null)}>
               取消
@@ -2491,11 +2505,12 @@ function EditorWorkspace({ id, cloud, local, template }: {
               isDisabled={!editable}
               onPress={async () => {
                 if (!editable) return;
+                // 规则通过纸面作用域过滤后仍有内容，才写入草稿或简历。
+                if (cssDraft.trim() && !scopeCss(cssDraft)) {
+                  notice("未发现可应用的 CSS 规则，请检查选择器和属性");
+                  return;
+                }
                 if (template) {
-                  if (cssDraft.trim() && !scopeCss(cssDraft)) {
-                    notice("未发现可应用的 CSS 规则，请检查选择器和属性");
-                    return;
-                  }
                   setAppearance({ css: cssDraft });
                   setModal(null);
                   return;

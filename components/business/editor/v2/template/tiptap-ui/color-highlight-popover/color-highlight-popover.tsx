@@ -1,15 +1,8 @@
 "use client";
 
+import { CustomColorPanel } from "@/components/business/editor/shared/appearance/custom-color-controls";
 import { forwardRef, useCallback, useEffect, useMemo, useState } from "react";
-import {
-  Button as HeroButton,
-  ColorArea,
-  ColorField,
-  ColorPicker,
-  ColorSlider,
-  ColorSwatch,
-  parseColor,
-} from "@heroui/react";
+import { parseColor } from "@heroui/react";
 import { ChevronDown } from "lucide-react";
 import { cn } from "cn";
 import { useEditorState, type Editor } from "@tiptap/react";
@@ -243,17 +236,15 @@ export function ColorHighlightPopoverContent({
   );
 
   /** 在行内取色器确认颜色，仅把校验过的十六进制值写入标记。 */
-  const applyCustomColor = useCallback(() => {
+  const applyCustomColor = useCallback((color: string) => {
     if (!customKind) return;
-    const color = normalizeResumeTextColor(customColor.toString("hex"));
-    if (!color) return;
     applyColor({
       kind: customKind,
       color,
       label: customKind === "text" ? "自定义文字颜色" : "自定义高亮颜色",
     });
     setCustomKind(null);
-  }, [applyColor, customColor, customKind]);
+  }, [applyColor, customKind]);
 
   /** 统一生成两类颜色按钮，区分文字样式和高亮底色的呈现。 */
   const renderChoice = (choice: ColorChoice, selected = false) => (
@@ -361,48 +352,7 @@ export function ColorHighlightPopoverContent({
               </Button>
             </div>
             {isCustom ? (
-              <div className="simple-color-custom-picker">
-                <ColorPicker value={customColor} onChange={setCustomColor}>
-                  <ColorArea
-                    aria-label="颜色区域"
-                    colorSpace="hsb"
-                    xChannel="saturation"
-                    yChannel="brightness"
-                    className="studio-theme-area"
-                  >
-                    <ColorArea.Thumb />
-                  </ColorArea>
-                  <ColorSlider
-                    aria-label="色相"
-                    channel="hue"
-                    colorSpace="hsb"
-                    className="studio-theme-slider"
-                  >
-                    <ColorSlider.Track>
-                      <ColorSlider.Thumb />
-                    </ColorSlider.Track>
-                  </ColorSlider>
-                  <ColorField
-                    aria-label="十六进制色值"
-                    className="studio-theme-field"
-                  >
-                    <ColorField.Group variant="secondary">
-                      <ColorField.Prefix>
-                        <ColorSwatch size="xs" />
-                      </ColorField.Prefix>
-                      <ColorField.Input />
-                    </ColorField.Group>
-                  </ColorField>
-                </ColorPicker>
-                <HeroButton
-                  className="simple-color-apply"
-                  size="sm"
-                  variant="primary"
-                  onPress={applyCustomColor}
-                >
-                  应用
-                </HeroButton>
-              </div>
+              <CustomColorPanel color={customColor} onChange={setCustomColor} onApply={applyCustomColor} />
             ) : (
               <div className="simple-color-grid">
                 {renderClear(kind, !hasColor)}

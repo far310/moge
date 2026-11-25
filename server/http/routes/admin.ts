@@ -40,6 +40,10 @@ import {
 } from "@/server/services/templates/templates";
 import {
   getSystemDictionary,
+  getSystemDictionaryTree,
+  createSystemDictionaryGroup,
+  saveSystemDictionaryNode,
+  reorderSystemDictionaryNodes,
   getTemplateDictionary,
   updateSystemDictionary,
   updateTemplateDictionary,
@@ -141,6 +145,21 @@ export async function adminRoute({
     // 通用字典供模板、状态和后续业务复用，沿用后台登录和审计链路。
     if (route === "admin/dictionary" && method === "GET")
       return json(await getSystemDictionary());
+    if (route === "admin/dictionary/tree" && method === "GET")
+      return json(await getSystemDictionaryTree());
+    if (route === "admin/dictionary/tree" && method === "POST") {
+      const input = await body(request);
+      if (input && typeof input === "object" && "ids" in input) {
+        await reorderSystemDictionaryNodes(input, admin.wallet);
+        return json({ ok: true });
+      }
+      if (input && typeof input === "object" && "parentId" in input) {
+        await saveSystemDictionaryNode(input, admin.wallet);
+        return json({ ok: true });
+      }
+      await createSystemDictionaryGroup(input, admin.wallet);
+      return json({ ok: true }, 201);
+    }
     if (route === "admin/dictionary" && method === "POST") {
       await updateSystemDictionary(await body(request), admin.wallet);
       return json({ ok: true });
@@ -184,10 +203,11 @@ export async function adminRoute({
         await db().select().from(templateRows).orderBy(templateRows.position),
       );
     if (route === "admin/templates" && method === "POST") {
+      // 同一次请求可保存并发布，避免发布旧草稿。
       const b = z
-        .object({ template: z.unknown(), position: z.number().int().min(0).optional() })
+        .object({ template: z.unknown(), position: z.number().int().min(0).optional(), publish: z.boolean().optional() })
         .parse(await body(request));
-      return json(await saveTemplate(b.template, b.position, admin.wallet));
+      return json(await saveTemplate(b.template, b.position, admin.wallet, b.publish));
     }
     if (path[1] === "templates" && path[2] && method === "POST") {
       const b = z.object({ active: z.boolean() }).parse(await body(request));

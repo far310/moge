@@ -1,3 +1,4 @@
+import { readResumeTextSizeTag } from "@/features/resume/markdown/text-size";
 import { Mark, type Attributes, type MarkdownTokenizer } from "@tiptap/core";
 import Highlight from "@tiptap/extension-highlight";
 import {
@@ -15,7 +16,7 @@ export function findInlineFormatEnd(content: string, tag: "span" | "mark") {
   for (const match of content.matchAll(boundaries)) {
     const value = match[0];
     if (value === `</${tag}>` && --depth === 0) return match.index;
-    if (readResumeColorTag(value)?.tag === tag || (tag === "span" && readResumeFontTag(value))) depth++;
+    if (readResumeColorTag(value)?.tag === tag || (tag === "span" && (readResumeFontTag(value) || readResumeTextSizeTag(value)))) depth++;
   }
   return -1;
 }

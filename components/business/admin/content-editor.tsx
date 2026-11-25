@@ -14,7 +14,6 @@ import {
   TemplateEditor,
   type TemplateEditorDocument,
 } from "../editor/shared/editor";
-import { TemplateColumns } from "./template-design";
 import { TemplateDictionaryField, TemplateDictionaryLink, useTemplateDictionary } from "./template-dictionary";
 import "./styles/template-design.scss";
 import {
@@ -184,9 +183,9 @@ export function ContentEditor({ id }: { id: string }) {
       form.setValue("appearance", appearance, { shouldDirty: true });
   };
 
-  /** 从 V2 的完整外观同步已有目录字段，兼容旧版模板数据。 */
-  async function save(values: Values) {
-    if (action.busy || !form.formState.isDirty) return;
+  /** 保存当前选项和外观，发布设置可直接提交为发布版本。 */
+  async function save(values: Values, publishNow = false) {
+    if (action.busy || (!publishNow && !form.formState.isDirty)) return;
     if (!values.markdown.trim()) {
       form.setError("markdown", { message: "请先填写示例正文" });
       return;
@@ -202,19 +201,22 @@ export function ContentEditor({ id }: { id: string }) {
         sidebarWidth: appearance.sidebarWidth,
         css: appearance.css,
       };
-      await api("admin/templates", "POST", { template });
-      form.reset(template);
+      const saved = await api<Pick<Values, "role" | "category">>("admin/templates", "POST", { template, publish: publishNow });
+      // 回填服务端规范化的词条，并由当前版式继续推导风格。
+      form.reset({ ...template, role: saved.role ?? template.role, category: saved.category ?? template.category });
       setSettings(false);
       if (isNew)
         router.replace(`/admin/templates/${encodeURIComponent(template.id)}`);
-    }, "模板草稿已保存");
+    }, publishNow ? "模板已发布" : "模板草稿已保存");
   }
 
   // 发布表单可能还没打开，提前注册必填项供顶部保存按钮校验。
   form.register("name", { required: true });
   form.register("id", { required: true, pattern: /^(?!new$)[a-z0-9-]{1,60}$/ });
   form.register("category", { required: true });
-  const saveDraft = form.handleSubmit(save, () => setSettings(true));
+  form.register("role");
+  const saveDraft = form.handleSubmit((current) => save(current), () => setSettings(true));
+  const saveAndPublish = form.handleSubmit((current) => save(current, true));
   const dirty = form.formState.isDirty;
   const status = action.busy
     ? "处理中…"
@@ -296,15 +298,6 @@ export function ContentEditor({ id }: { id: string }) {
                   </Button>
                 </div>
               ),
-              previewTools: ({ sections, appearance, onSidebarWidthChange, onPlace }) => (
-                <TemplateColumns
-                  sections={sections}
-                  width={appearance.sidebarWidth}
-                  disabled={action.busy}
-                  onWidthChange={onSidebarWidthChange}
-                  onPlace={onPlace}
-                />
-              ),
             }}
           />
         </>
@@ -353,8 +346,11 @@ export function ContentEditor({ id }: { id: string }) {
             <Button variant="ghost" onPress={() => setSettings(false)}>
               关闭
             </Button>
-            <Button type="submit" isDisabled={!dirty} isPending={action.busy}>
+            <Button type="submit" variant="outline" isDisabled={!dirty || action.busy}>
               保存草稿
+            </Button>
+            <Button type="button" onPress={() => void saveAndPublish()} isPending={action.busy}>
+              保存并发布
             </Button>
           </div>
         </form>

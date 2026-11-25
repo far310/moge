@@ -35,6 +35,8 @@
     p:not(:first-child):not(td p):not(th p) {
       margin-block-start: var(--simple-editor-paragraph-gap);
     }
+    /* 同一行各格不继承上下段落的间距，空格也从同一条基线开始。 */
+    [data-parallel] > p:not(td p):not(th p) { margin-block: 0; }
     :is(ol, ul) {
       margin-block: 1.1em;
       padding-inline-start: 1.35em;

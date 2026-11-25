@@ -93,7 +93,8 @@ export function readPaperStyles(paper?: HTMLElement | null) {
     }
     for (const rule of entries) {
       if (!(rule instanceof CSSStyleRule) || !/\.(?:resume-|theme-)/.test(rule.selectorText)) continue;
-      if (/resume-design|paper-drop|resume-column-resizer|resume-photo-(?:resize|control)/.test(rule.selectorText)) continue;
+      // 编辑手柄只属于交互纸面，不纳入模板可覆盖的基础样式。
+      if (/resume-design|paper-drop|paper-(?:resize|column)-handle|resume-column-resizer|parallel-resizer|resume-photo-(?:resize|control)/.test(rule.selectorText)) continue;
       if (paper.matches(rule.selectorText) || paper.querySelector(rule.selectorText)) {
         rules.push(annotatePaperRule(rule));
       }

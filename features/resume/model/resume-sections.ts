@@ -1,7 +1,9 @@
+import { isResumeIconName } from "../config/icon-names";
 import { resumeHeaderMarker, sidebarHeadingMarker } from "../markdown/section-column";
 import { findColumnBlocks, formatColumnBlock } from "../markdown/columns";
 import { markdownAlignmentBlock } from "../markdown/alignment";
 import { readResumeColorTag } from "../markdown/text-colors";
+import { readResumeTextSizeTag } from "../markdown/text-size";
 import { readResumeFontTag } from "../markdown/text-fonts";
 
 /** 章节的源码范围与版式信息。栏内章节记录所属栏的正文边界。 */
@@ -38,7 +40,7 @@ function stripSectionInlineFormats(source: string) {
     } else {
       const tag =
         readResumeColorTag(value)?.tag ??
-        (readResumeFontTag(value) ? "span" : undefined);
+        (readResumeFontTag(value) || readResumeTextSizeTag(value) ? "span" : undefined);
       if (tag) openings.push({ tag, offset: index });
     }
   }
@@ -116,6 +118,9 @@ function* scanResumeHeadings(markdown: string) {
 function resumeHeadingLabel(title: string) {
   return stripSectionInlineFormats(title.replace(/[ \t]+#+[ \t]*$/, ""))
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    // 只跳过已知图标；转义文本和行内代码仍保留在目录名称中。
+    .replace(/\\[\s\S]|(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)|icon:([a-z0-9_-]+)/gi,
+      (raw, _codeFence, name?: string) => name && isResumeIconName(name.toLowerCase()) ? "" : raw)
     .replace(/(?<!\\)[*_`]/g, "")
     .replace(/\\([\\`*_{}\[\]()#+.!|>~-])/g, "$1")
     .trim() || "未命名章节";

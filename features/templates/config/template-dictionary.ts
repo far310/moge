@@ -1,16 +1,17 @@
 import { z } from "zod";
 
-/** 系统字典的命名空间，命名空间决定词条可以被哪个业务读取。 */
-export const systemDictionaryNamespaceSchema = z.enum([
+/** 系统内置字典命名空间，供业务读取稳定的固定词条。 */
+export const builtInSystemDictionaryNamespaceSchema = z.enum([
   "template.role",
   "template.category",
   "order.status",
   "user.status",
   "review.status",
 ]);
-export type SystemDictionaryNamespace = z.infer<
-  typeof systemDictionaryNamespaceSchema
->;
+/** 字典命名空间同时支持固定业务字典和后台创建的自定义字典。 */
+export const systemDictionaryNamespaceSchema = z.string().trim().min(1).max(120).regex(/^[a-z][a-z0-9_.-]*$/);
+export type BuiltInSystemDictionaryNamespace = z.infer<typeof builtInSystemDictionaryNamespaceSchema>;
+export type SystemDictionaryNamespace = z.infer<typeof systemDictionaryNamespaceSchema>;
 
 /** 后台展示用的字典分组；状态字典只维护文案和启用状态，不改变代码状态机。 */
 export const systemDictionaryNamespaces: readonly {
@@ -57,6 +58,16 @@ export const systemDictionaryNamespaces: readonly {
   },
 ];
 
+/** 自定义字典挂在后台树的业务分组下，由数据库保存其名称和说明。 */
+export type SystemDictionaryGroup = {
+  namespace: SystemDictionaryNamespace;
+  label: string;
+  description: string;
+  parent: "template" | "status";
+  kind: "custom";
+  codeEditable: true;
+};
+
 /** 通用系统字典词条；code 是程序稳定标识，label 是可配置显示文案。 */
 export type SystemDictionaryEntry = {
   namespace: SystemDictionaryNamespace;
@@ -87,7 +98,7 @@ export function templateDictionaryKey(label: string) {
 
 /** 通用字典新增时的基础词条，状态 code 不参与业务状态流转定义。 */
 export const systemDictionaryStarter: Record<
-  SystemDictionaryNamespace,
+  BuiltInSystemDictionaryNamespace,
   readonly { code: string; label: string }[]
 > = {
   "template.role": [

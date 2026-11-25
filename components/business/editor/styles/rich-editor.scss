@@ -99,16 +99,17 @@
 .rich-content .layout-block-right:before {
   content: "右侧布局";
 }
-.rich-content [data-columns="true"] {
+/* 独立双栏在可视化编辑器内有自己的网格，旧的等宽规则只用于其他编辑器。 */
+.rich-content:not(:where(.simple-editor)) [data-columns="true"] {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 18px;
 }
-.rich-content [data-columns="true"] > [data-column="left"] {
+.rich-content:not(:where(.simple-editor)) [data-columns="true"] > [data-column="left"] {
   border-right: 1px dashed #dfe5f3;
   padding-right: 9px;
 }
-.rich-content [data-columns="true"] > [data-column="right"] {
+.rich-content:not(:where(.simple-editor)) [data-columns="true"] > [data-column="right"] {
   padding-left: 9px;
 }
 .rich-content [data-columns-flow="true"] {

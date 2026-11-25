@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { MarkdownManager } from "@tiptap/markdown";
 import StarterKit from "@tiptap/starter-kit";
 import { EditorState, TextSelection } from "@tiptap/pm/state";
+import { assignMarkdownToParallel, parallelSourceInsertion } from "../features/editor/content/markdown-layout-selection";
 import { wrapSelectionInLayout } from "../features/editor/content/layout-selection";
 import { moveResumeLayoutItem, swapResumeLayout } from "../features/resume/markdown/markdown";
 import { getResumeSections } from "../features/resume/model/resume-sections";
@@ -16,6 +17,112 @@ import {
 import { ResumeIconNode as EditorIconNode } from "../components/business/resume/resume-icon-node";
 import { ResumeIconNode as SharedIconNode } from "../features/editor/content/resume-icon-node";
 import { documentSchema, markdownManager } from "../features/editor/collaboration/collaboration-schema";
+import { readImageLayout, writeImageLayout } from "../features/resume/markdown/image-layout";
+
+import { formatSkillProgress, skillProgressLevel } from "../features/resume/markdown/skill-progress";
+
+import { formatParallelLayout, readParallelLayout, replaceParallelWidths } from "../features/resume/markdown/parallel-layout";
+
+/** 新旧图片标题格式可往返，方向、浮动和隐藏图注都保留。 */
+it("协作 Markdown 往返保留图片浮层与方向", () => {
+  const manager = markdownManager();
+  const metadata = writeImageLayout("原图标题", "right", 160, "说明 | 二", false,
+    { aboveText: true, rotation: 270, flipX: true, flipY: false })!;
+  const source = `![截图](https://example.com/image.png "${metadata}")`;
+  const parsed = manager.parse(source);
+  const schema = documentSchema();
+  expect(parsed.content?.[0]).toMatchObject({
+    type: "image", attrs: { aboveText: true, rotation: 270, flipX: true, flipY: false, caption: "说明 | 二", captionVisible: false },
+  });
+  expect(schema.nodeFromJSON(manager.parse(manager.serialize(parsed))).eq(schema.nodeFromJSON(parsed))).toBe(true);
+  // 新坐标和小数角度可以经过协作的解析和序列化，且不丢失隐藏图注。
+  const positioned = writeImageLayout("原图标题", "right", 160, "说明 | 二", false,
+    { aboveText: true, offsetX: -37, offsetY: 82, rotation: 312.4, frameAngle: 270, flipX: true })!;
+  const moved = manager.parse(`![截图](https://example.com/image.png "${positioned}")`);
+  expect(moved.content?.[0]?.attrs).toMatchObject({
+    aboveText: true, offsetX: -37, offsetY: 82, rotation: 312.4, frameAngle: 270, caption: "说明 | 二", title: "原图标题",
+  });
+  expect(schema.nodeFromJSON(manager.parse(manager.serialize(moved))).eq(schema.nodeFromJSON(moved))).toBe(true);
+  expect(readImageLayout("moge:image:v2:center:160:1:旧图注|原始标题")).toMatchObject({
+    title: "原始标题", captionVisible: true, aboveText: false, rotation: 0, flipX: false, flipY: false,
+  });
+});
+
+/** Markdown 投影保留并排的空格、技能条、正文格式以及整组列数和间距。 */
+it("协作 Markdown 往返保留并排布局和每格原稿", () => {
+  const manager = markdownManager();
+  const items = ["**专业技能**", formatSkillProgress({ label: "英语", level: "", value: 85 }), ""];
+  const widths = { 2: [62, 38], 3: [42, 25, 33] };
+  const markdown = formatParallelLayout(items, { columns: 3, gap: 8, widths });
+  const parsed = manager.parse(markdown);
+  const node = documentSchema().nodeFromJSON(parsed).firstChild!;
+  expect(node.type.name).toBe("parallelBlock");
+  expect(node.content.content.map((item) => item.type.name)).toEqual(["paragraph", "skillProgress", "paragraph"]);
+  expect(readParallelLayout(manager.serialize(parsed).split("\n").slice(1, -1).join("\n"))).toEqual({ items, columns: 3, gap: 8, widths });
+  expect(readParallelLayout(JSON.stringify({ items, widths: { 2: [99, 1] } }))?.widths).toBeUndefined();
+});
+
+/** 纸面按偏移更新重复出现的同一组样式，原稿已移动时拒绝覆盖别处。 */
+it("纸面只更新命中的并排围栏", () => {
+  const items = ["左侧", "右侧"];
+  const fence = formatParallelLayout(items, { widths: { 3: [40, 35, 25] } });
+  const markdown = `${fence}\n\n## 章节\n\n${fence}\n`;
+  const edit = { start: markdown.lastIndexOf(fence), fence, body: fence.split("\n").slice(1, -1).join("\n"),
+    count: 2 as const, sizes: [67, 33] };
+  expect(replaceParallelWidths(markdown, edit)).toBe(
+    `${fence}\n\n## 章节\n\n${formatParallelLayout(items, { widths: { 2: [67, 33], 3: [40, 35, 25] } })}\n`,
+  );
+  expect(replaceParallelWidths("# 新内容\n" + markdown, edit)).toBeNull();
+});
+
+/** 源码光标与选区按整块操作，光标在技能围栏里也不拆开原有数据。 */
+it("源码并排命令保留完整的段落和技能围栏", () => {
+  const skill = formatSkillProgress({ label: "英语", level: "", value: 85 });
+  const markdown = ["**技能**", skill, "尾段"].join("\n\n");
+  const end = markdown.indexOf("尾段") - 2;
+  expect(parallelSourceInsertion(markdown, markdown.indexOf("英语"))).toBe(end);
+  expect(assignMarkdownToParallel(markdown, 2, end - 1)).toEqual({ start: 0, end, items: ["**技能**", skill] });
+});
+
+/** 双栏内技能条保留程度、名称和对齐方式，无效围栏仍作为代码保存。 */
+it("协作 Markdown 往返保留栏内技能进度条", () => {
+  const manager = markdownManager();
+  const attrs = { label: "计算机 & 办公", level: "精通", value: 100 };
+  const styled = { ...attrs, labelMarkdown: "**计算机** & 办公", level: "", labelPosition: "above" as const, labelAlign: "center" as const, width: 65, height: 12, font: "serif", fontSize: 18, fillColor: "#256b98" };
+  const invalid = formatSkillProgress({ ...attrs, value: 101 });
+  const source = `## 技能\n\n::: left\n${formatSkillProgress(attrs)}\n:::\n\n::: right\n${invalid}\n:::`;
+  const doc = manager.parse(source);
+  expect(doc.content?.[1].content?.[0]).toMatchObject({
+    type: "skillProgress", attrs: { level: "", value: attrs.value },
+    content: [
+      { type: "skillProgressLabel", content: [{ type: "text", text: attrs.label }] },
+      { type: "skillProgressLevel", content: [{ type: "text", text: attrs.level }] },
+    ],
+  });
+  expect(doc.content?.[2].content?.[0]).toMatchObject({ type: "codeBlock" });
+  expect(documentSchema().nodeFromJSON(doc).toJSON()).toBeDefined();
+  expect(manager.parse(manager.serialize(doc))).toEqual(doc);
+  const styledDoc = manager.parse(formatSkillProgress(styled));
+  expect(styledDoc.content?.[0]).toMatchObject({
+    type: "skillProgress", attrs: { labelPosition: "above", labelAlign: "center", width: 65, height: 12, font: "serif" },
+    content: [{ type: "skillProgressLabel", content: [{ type: "text", text: "计算机", marks: [{ type: "bold" }] }, { type: "text", text: " & 办公" }] }],
+  });
+  const schema = documentSchema();
+  expect(schema.nodeFromJSON(manager.parse(manager.serialize(styledDoc))).eq(schema.nodeFromJSON(styledDoc))).toBe(true);
+  const grade = manager.parse(formatSkillProgress({ ...attrs, levelMarkdown: '<span data-resume-size="18">**精通**</span>' }));
+  expect(grade.content?.[0].content?.[1].content?.[0].marks).toEqual(expect.arrayContaining([
+    { type: "resumeTextSize", attrs: { size: 18 } }, { type: "bold" },
+  ]));
+  expect(schema.nodeFromJSON(manager.parse(manager.serialize(grade))).eq(schema.nodeFromJSON(grade))).toBe(true);
+  const hidden = manager.parse(formatSkillProgress({ ...attrs, level: "", levelHidden: true }));
+  expect(manager.serialize(hidden)).toContain('"levelHidden":true');
+  // 原有 Yjs 原稿可能仍将名称作为属性保存，必须能通过 schema 校验和投影。
+  const legacy = schema.nodeFromJSON({ type: "doc", content: [{ type: "skillProgress", attrs }] });
+  legacy.check();
+  expect(manager.serialize(legacy.toJSON())).toContain('"label":"计算机 & 办公"');
+  expect([0, 59, 60, 84, 85, 100].map((value) => skillProgressLevel({ ...styled, value })))
+    .toEqual(["熟悉", "熟悉", "熟练", "熟练", "精通", "精通"]);
+});
 
 /** 局部字体与颜色、加粗共存，嵌套编号和起始值不随原稿投影丢失。 */
 it("协作 Markdown 往返保留局部字体和有序列表样式", () => {
@@ -80,6 +187,9 @@ describe.each([
     expect(manager.serialize(manager.parse("icon:unknown"))).toContain(
       "icon:unknown",
     );
+    const colored = manager.parse("icon:phone{#8b5844} 电话");
+    expect(colored.content?.[0].content?.[0]).toMatchObject({ type: "resumeIcon", attrs: { name: "phone", color: "#8b5844" } });
+    expect(manager.serialize(colored)).toContain("icon:phone{#8b5844}");
   });
 });
 

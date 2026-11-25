@@ -4,7 +4,7 @@ import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, use
 import { autoUpdate, flip, hide, offset, shift, size, useFloating } from "@floating-ui/react";
 import { TextSelection } from "@tiptap/pm/state";
 import { useEditorState, type Editor } from "@tiptap/react";
-import { Columns2, Columns3, Heading1, Heading2, Heading3, ImagePlus, List, ListOrdered, ListTodo, MessageCircle, Minus, Pilcrow, Quote, Shapes, Sparkles, Table } from "lucide-react";
+import { ChartNoAxesGantt, Columns2, Columns3, Heading1, Heading2, Heading3, ImagePlus, List, ListOrdered, ListTodo, MessageCircle, Minus, Pilcrow, Quote, Shapes, Sparkles, Table } from "lucide-react";
 import { columnContentDepth } from "@/features/editor/content/column-content";
 import type { VisualSurfaceProps } from "../../shared/rich-editor";
 import { prepareWritingRequest, type InlineAIRequest } from "./simple-inline-ai-target";
@@ -82,7 +82,9 @@ export function SimpleSlashMenu({ editor, surface, actions, onInsertIcon, paused
     ...(onInsertIcon ? [{ label: "插入图标", keywords: "icon", Icon: Shapes, run: onInsertIcon }] : []),
     ] },
     { label: "结构与布局", items: [
+      { label: "技能进度条", keywords: "skill progress 熟练度", Icon: ChartNoAxesGantt, run: actions.skillProgress },
       { label: "插入表格", keywords: "table", Icon: Table, run: actions.table },
+      { label: "并排布局", keywords: "parallel row grid 同一行", Icon: Columns3, run: actions.parallel },
       { label: "左右布局", keywords: "left right layout", Icon: Columns2, run: actions.layout },
       // 旧左右布局可以在栏内插入，但不嵌套新双栏。
       ...(!inColumns ? [

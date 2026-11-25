@@ -1,0 +1,53 @@
+/* 容器查询按当前编辑区或实际纸栏宽度生效，保存的比例只应用于对应列数。 */
+.resume-parallel-container {
+  container: resume-parallel / inline-size;
+  position: relative;
+  min-width: 0;
+}
+
+.resume-parallel-layout {
+  --parallel-gap: 16px;
+  --parallel-visible-columns: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 8px var(--parallel-gap);
+
+  @container resume-parallel (min-width: 248px) {
+    --parallel-visible-columns: 2;
+    grid-template-columns: var(--parallel-tracks-2, repeat(2, minmax(0, 1fr)));
+  }
+
+  @container resume-parallel (min-width: 384px) {
+    &:is([data-parallel-columns="3"], [data-parallel-columns="4"], :not([data-parallel-columns]):has(> :nth-child(3))) {
+      --parallel-visible-columns: 3;
+      grid-template-columns: var(--parallel-tracks-3, repeat(3, minmax(0, 1fr)));
+    }
+  }
+
+  @container resume-parallel (min-width: 520px) {
+    &:is([data-parallel-columns="4"], :not([data-parallel-columns]):has(> :nth-child(4))) {
+      --parallel-visible-columns: 4;
+      grid-template-columns: var(--parallel-tracks-4, repeat(4, minmax(0, 1fr)));
+    }
+  }
+
+  > * {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    break-inside: avoid;
+  }
+}
+
+.resume-paper .resume-parallel-cell {
+  > :first-child { margin-block-start: 0; }
+  > :last-child { margin-block-end: 0; }
+}
+
+/* 并排网格的多条分隔线放在同一定位层。 */
+.parallel-resizers {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  pointer-events: none;
+}

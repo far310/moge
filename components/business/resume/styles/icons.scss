@@ -8,7 +8,7 @@
 }
 
 .resume-icon-inline {
-  color: var(--resume-color);
+  color: var(--resume-icon-color, var(--resume-color));
 }
 
 .resume-icon-inline svg, .rich-resume-icon svg {
@@ -18,5 +18,5 @@
 }
 
 .rich-resume-icon {
-  color: #5969d8;
+  color: var(--resume-icon-color, #5969d8);
 }

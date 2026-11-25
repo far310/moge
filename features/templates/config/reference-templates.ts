@@ -2,6 +2,8 @@ import { defaultAppearance } from "@/features/resume/model/model";
 import type { Appearance } from "@/types/business/resume/model";
 import type { ResumeTemplate } from "@/types/business/templates/catalog";
 
+import { formatSkillProgress } from "@/features/resume/markdown/skill-progress";
+
 /** 参考图共用虚构履历，文字、段落和分栏可以在编辑器中独立修改。 */
 const contact = "icon:phone 138 0000 0000　 icon:email lin@example.com";
 const profile = "求职意向：行政专员　　意向城市：上海\n\n期望薪资：12k / 月　　入职时间：一个月内";
@@ -30,7 +32,14 @@ const work = `### 云合科技 · 行政专员
 - 协助筹办年会和新员工活动，跟踪物料和人员安排，复盘活动结果。
 - 回应同事的行政服务需求，主动跟进未完成事项并反馈解决进度。`;
 const skillSummary = "语言能力：大学英语四级，能阅读英文资料并进行基本沟通。\n\n计算机：熟练使用 Word、Excel、PowerPoint，能独立整理台账和报表。\n\n团队协作：能协调跨部门工作并跟进任务落地。";
-const skillBars = "::: left\n`计算机 · 精通`\n:::\n\n::: right\n`英语 · 良好`\n:::";
+/** 参考模板在左右布局中展示两个可编辑技能条。 */
+const skillBars = `::: left
+${formatSkillProgress({ label: "计算机", level: "精通", value: 95 })}
+:::
+
+::: right
+${formatSkillProgress({ label: "英语", level: "良好", value: 65 })}
+:::`;
 const awards = "- 获部门优秀员工称号，认可其稳定的交付质量与跨部门协作能力。\n- 通过全国计算机等级考试，具备基础数据整理与文档管理能力。";
 const about = "工作细致，重视及时沟通和反馈。能根据业务优先级合理安排事务，遇到临时变化时能及时调整并跟进结果。乐于学习新工具，曾通过整理共享清单减少重复查询，帮助团队提高日常协作效率。";
 
@@ -56,23 +65,26 @@ function columns(left: string, right: string) {
   return `::: columns\n::: column-left\n${left}\n::: column-right\n${right}\n::: end-columns`;
 }
 
-const studio = `# 林莉
+const studio = `# 朱莉
 
-视觉设计师 / 品牌平面设计
+图形和网页设计师
 
-${columns(`# LIN STUDIO
+::: columns
+::: column-left
+[WWW.ZHULI.COM](https://zhuli.com)
 
-icon:location 上海市 · 中国
+icon:location 丽水街97号 上海，中国
 
 ## 教育
 
-**江城大学 · 视觉传达**
+### 上海计算机学院
+2019
 
-2015 — 2019
+### 上海计算机学院
+2022
 
-**江城设计学院 · 品牌设计**
-
-2020 — 2022
+### 上海计算机学院
+2023
 
 ## 技能
 
@@ -80,39 +92,54 @@ Adobe Photoshop
 
 Adobe Illustrator
 
-HTML / CSS
+HTML/CSS
 
 WordPress
 
-团队协作
+沟通
 
-沟通与编辑`, `## 关于我
+团队合作
 
-关注品牌与数字体验，擅长把产品目标转化为清晰的视觉表达。从版式、图形到界面，建立一致的信息层级和设计语言。
+创造力
+
+领导
+::: column-right
+## 关于我
+
+> 客户很重要，有了客户才会跟着客户。但与此同时，他们的发生也伴随着巨大的努力和痛苦。细究起来，任何人都不应该从事任何一种工作，除非他从中得到一些好处。不要在痛苦中，在训练中，在思考中被一根毛，被淫没有发生。
 
 ## 工作经验
 
 ### 高级网页设计师
+**XYZ 机构**
+2018 年 1 月 — 2021 年 1 月
 
-**星野科技**　｜　2022.01 — 至今
+客户很重要，有了客户才会跟着客户。但与此同时，他们的发生也伴随着巨大的努力和痛苦。
 
-- 负责官网与活动页面的整体设计，协同工程团队实现组件化交付。
-- 建立视觉规范与素材库，支持多业务团队快速复用。
-- 结合用户反馈迭代页面布局和信息架构。
+- 客户很重要，有了客户才会跟着客户
+- 但与此同时，他们的发生也伴随着巨大的努力和痛苦
+- 细究起来，任何人都不应该从事任何一种工作
 
 ### 高级平面设计师
+**ABC公司**
+2021 年 2 月 — 2022 年 2 月
 
-**云合品牌工作室**　｜　2020.02 — 2021.12
+客户很重要，有了客户才会跟着客户。但与此同时，他们的发生也伴随着巨大的努力和痛苦。
 
-- 参与品牌从定位到上线的完整视觉交付，涵盖宣传物料、画册与包装。
-- 管理多渠道视觉资产，协助团队标准化对外传播内容。
+- 客户很重要，有了客户才会跟着客户
+- 但与此同时，他们的发生也伴随着巨大的努力和痛苦
+- 细究起来，任何人都不应该从事任何一种工作
 
 ### 自由网页设计师
+**自有运营策略**
+2022 年 — 3 月至今
 
-**独立项目**　｜　2019.03 — 2020.01
+客户很重要，有了客户才会跟着客户。但与此同时，他们的发生也伴随着巨大的努力和痛苦。
 
-- 设计品牌展示网站，完成初期需求访谈、信息架构和高保真交付。
-- 和内容团队协作建立可扩展的页面模板与素材规范。`)}`;
+- 客户很重要，有了客户才会跟着客户
+- 但与此同时，他们的发生也伴随着巨大的努力和痛苦
+- 细究起来，任何人都不应该从事任何一种工作
+::: end-columns`;
 
 const consultant = `# 林程 · 实施顾问
 
@@ -153,7 +180,7 @@ ${contact}
 
 /** 样式映射到参考图 136–144，肖像使用可移动的系统证件照字段。 */
 export const referenceTemplates: ResumeTemplate[] = [
-  reference("gold-studio", "朱金设计 · 双栏", "视觉设计师", "设计创意", "双栏", "#3c321f", studio, { sidebarWidth: 72, fontSize: 12, pagePadding: 39 }),
+  reference("gold-studio", "朱莉 · 图形和网页设计师", "图形和网页设计师", "设计创意", "双栏", "#f3c844", studio, { sidebarWidth: 70, fontSize: 10, pagePadding: 30 }),
   reference("formal-line", "商务细线 · 居中", "行政专员", "职能管理", "经典", "#33291d", `# 全民简历\n\n行政专员　 上海　 13k / 月　 一个月内到岗\n\n28 岁 · 上海 · 7 年经验\n\n${contact}\n\n${chapters()}`, { photoPosition: { x: 680, y: 31, unit: "px" }, photoScale: .78, photoScaleY: .72 }),
   reference("navy-sidebar", "藏蓝侧栏 · 深色", "行政专员", "职能管理", "双栏", "#254564", columns(`${details}\n\n${skillSummary}\n\n${skillBars}\n\n## 兴趣爱好\n\n` + "`登山` `旅游` `摄影`", `# 全民简历\n\n${profile}\n\n${chapters("icon", true, false)}`), { sidebarWidth: 71, photoPosition: { x: 58, y: 29, unit: "px" }, photoScale: 1.45, photoScaleY: 1.13 }),
   reference("blue-card", "冰蓝卡片 · 浅色", "行政专员", "职能管理", "经典", "#396f9b", `# 全民简历\n\n**行政专员　 上海　 13k / 月　 一个月内到岗**\n\n28 岁 · 上海 · 7 年经验　 ${contact}\n\n${chapters("icon")}`, { photoPosition: { x: 648, y: 46, unit: "px" }, photoScale: 1.12, photoScaleY: .9 }),

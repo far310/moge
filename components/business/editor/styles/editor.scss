@@ -19,6 +19,8 @@
 
 @include meta.load-css("./rich-editor");
 
+@include meta.load-css("./skill-progress");
+
 :where(body:has(template[data-moge-style="editor"])) {
   @include meta.load-css("./service-panels");
   @include meta.load-css("../../account/styles/wallet");

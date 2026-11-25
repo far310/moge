@@ -5,7 +5,7 @@ import { Plugin, PluginKey, TextSelection, type Transaction } from "@tiptap/pm/s
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import type { Editor } from "@tiptap/react";
 
-/** 章节覆盖当前容器的同级块；容器和页眉共同限制整章的落点。 */
+/** 章节覆盖当前容器的同级块，页眉与外部独立双栏构成自然边界。 */
 export type ChapterRange = {
   from: number;
   to: number;
@@ -38,6 +38,11 @@ export function readChapterRanges(doc: ProseMirrorNode) {
         }
         return;
       }
+      // 外部双栏是可放置整章的容器，不随前一章移动到自身内部。
+      if (!parentStart && (node.type.name === "twoColumnBlock" || node.type.name === "flowColumnBlock")) {
+        current = undefined;
+        return;
+      }
       // 末尾的空段落供继续输入，不随最后一章搬走。
       if (current && !(index === parent.childCount - 1 && node.type.name === "paragraph" && !node.content.size)) {
         current.to = from + node.nodeSize;
@@ -48,7 +53,7 @@ export function readChapterRanges(doc: ProseMirrorNode) {
   return ranges;
 }
 
-/** 局部章优先于包住整块双栏的顶层章。 */
+/** 找到指定块所属的章节，优先使用对应的直接容器。 */
 export function findChapterAt(ranges: ChapterRange[], position: number) {
   return ranges.findLast(({ from, to }) => position >= from && position < to);
 }
@@ -90,19 +95,35 @@ export function createChapterSelectionPlugin() {
   });
 }
 
-/** 在一次可撤销事务内移动原有节点，放下后把章节高亮和把手一起移动。 */
+/** 整章按块移动，跨栏后同步重算所属容器，并保留可继续编辑的空栏。 */
 export function moveChapter(editor: Editor, originalDoc: ProseMirrorNode, range: ChapterRange, insert: number) {
   const { doc, tr } = editor.state;
   // 协作更新可能改变源范围与落点，旧手势不再提交。
-  if (doc !== originalDoc || (insert >= range.from && insert <= range.to) || doc.resolve(insert).start() !== range.parentStart) return;
+  if (doc !== originalDoc || (insert >= range.from && insert <= range.to)) return;
+  const source = doc.resolve(range.from);
+  const target = doc.resolve(insert);
+  const crossContainer = target.start() !== range.parentStart;
+  if (crossContainer && target.depth !== 0 && target.parent.type.name !== "twoColumnLane") return;
+
   const content = doc.slice(range.from, range.to).content;
-  tr.delete(range.from, range.to);
-  const from = tr.mapping.map(insert);
-  tr.insert(from, content);
-  const to = from + content.size;
-  const last = from + (range.last - range.from);
+  const paragraph = editor.schema.nodes.paragraph;
+  const empty = crossContainer && target.parent.type.name === "twoColumnLane" && target.parent.childCount === 1
+    && target.parent.firstChild?.type === paragraph && !target.parent.firstChild.content.size
+    ? target.parent.firstChild : null;
+  const index = empty ? 0 : target.index();
+  if (!target.parent.canReplace(index, index + Number(!!empty), content)) return;
+
+  if (source.depth > 0 && range.from === source.start() && range.to === source.end()) {
+    tr.replaceWith(range.from, range.to, paragraph.create());
+  } else tr.delete(range.from, range.to);
+
+  const from = tr.mapping.map(empty ? target.start() : insert);
+  if (empty) tr.replaceWith(from, from + empty.nodeSize, content);
+  else tr.insert(from, content);
+  const moved = readChapterRanges(tr.doc).find((entry) => entry.from === from);
+  if (!moved) return;
   tr.setSelection(TextSelection.create(tr.doc, from + 1));
-  tr.setMeta(chapterSelectionKey, { range: { ...range, from, to, last }, handle: from } satisfies ChapterSelection);
+  tr.setMeta(chapterSelectionKey, { range: moved, handle: from } satisfies ChapterSelection);
   editor.view.dispatch(tr);
   editor.view.focus();
 }

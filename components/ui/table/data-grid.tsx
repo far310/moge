@@ -170,6 +170,7 @@ export function DataGrid<T extends object>({
   onSortChange,
   onQueryChange,
   toolbar,
+  toolbarSingleLine = false,
   showColumnVisibility,
   searchable = false,
   searchPlaceholder = "搜索记录…",
@@ -235,6 +236,8 @@ export function DataGrid<T extends object>({
   onSortChange?: (descriptor: SortDescriptor) => void;
   onQueryChange?: (value: Record<string, string>) => void;
   toolbar?: ReactNode;
+  /** 工具项固定一行，弹层可溢出工具栏显示。 */
+  toolbarSingleLine?: boolean;
   showColumnVisibility?: boolean;
   searchable?: boolean;
   searchPlaceholder?: string;
@@ -662,9 +665,13 @@ export function DataGrid<T extends object>({
         <div
           role="group"
           aria-label={`${gridLabel}工具`}
-          className="flex flex-wrap items-start justify-between gap-2"
+          className={toolbarSingleLine
+            ? "flex min-w-0 items-center justify-between gap-2 overflow-visible"
+            : "flex flex-wrap items-start justify-between gap-2"}
         >
-          <div className="flex min-w-0 flex-[1_1_16rem] flex-wrap items-center gap-2">
+          <div className={toolbarSingleLine
+            ? "flex min-w-max flex-none items-center gap-2"
+            : "flex min-w-0 flex-[1_1_16rem] flex-wrap items-center gap-2"}>
             {searchable && (
               <form
                 className="min-w-0 flex-[0_1_16rem]"
@@ -731,7 +738,9 @@ export function DataGrid<T extends object>({
               ))}
             {toolbar}
           </div>
-          <div className="ms-auto flex flex-wrap items-center gap-2">
+          <div className={toolbarSingleLine
+            ? "ms-auto flex flex-none items-center gap-2"
+            : "ms-auto flex flex-wrap items-center gap-2"}>
             {/* 排序与列设置即时生效，窄屏记录视图在工具栏切换方向。 */}
             {sortableColumns.length > 0 && (
               <GridSortControl

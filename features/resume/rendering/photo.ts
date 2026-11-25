@@ -1,4 +1,6 @@
 export const photoSize = { width: 80, height: 112 };
+/** 新上传证件照的纸面比例；已有简历和模板仍读取各自保存的比例。 */
+export const initialPhotoScale = 1.5;
 export const portraitSize = { width: 295, height: 413 };
 export type PhotoPosition = { x: number; y: number; unit?: "px" };
 export const clampPhotoScale = (scale: number) => Math.max(0.25, scale);

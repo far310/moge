@@ -158,7 +158,7 @@ test("Markdown 与可视化共用工具栏，格式、撤销和模式切换一�
 test("预览入口有悬停反馈，排版、图标、CSS 与字体设置可用", async ({ page }) => {
   await openEditor(page);
   const toolbar = page.locator(".preview-tools");
-  for (const label of ["翻译简历", "设置 CSS", "设置字体", "专注写作"]) {
+  for (const label of ["内容布局", "翻译简历", "设置 CSS", "设置字体", "专注写作"]) {
     const button = toolbar.getByRole("button", { name: label, exact: true });
     await expect(
       page
@@ -242,6 +242,12 @@ test("预览入口有悬停反馈，排版、图标、CSS 与字体设置可用"
   await expect(page.getByText("简历 CSS 最多 5,000 字符", { exact: true })).toBeVisible();
   await expect(cssSource.locator(".cm-placeholder")).toBeVisible();
   await cssSource.fill("h2 { color: #123456; }");
+  // 切换基础样式页签时，保留尚未应用的覆盖规则。
+  await css.getByRole("tab", { name: "基础样式" }).click();
+  await expect(css.getByLabel("当前纸张基础 CSS")).toContainText("--resume-color:");
+  await expect(cssSource).toBeHidden();
+  await css.getByRole("tab", { name: "自定义 CSS" }).click();
+  await expect(cssSource).toHaveText("h2 { color: #123456; }");
   await css.getByRole("button", { name: "应用 CSS", exact: true }).click();
   const paper = page.getByTestId("resume-paper");
   await expect(paper.locator("h2")).toHaveCSS("color", "rgb(18, 52, 86)");
@@ -273,6 +279,32 @@ test("预览入口有悬停反馈，排版、图标、CSS 与字体设置可用"
   await expect(paper).toHaveCSS("--resume-font", 'Georgia, "Songti SC", serif');
   await expect(paper).toHaveCSS("--resume-line", "1.7");
   await expect(paper).toHaveCSS("--resume-padding", "48px");
+});
+
+/** 手机预览可直接换栏和调比例，重新载入后仍使用同一份原稿版式。 */
+test("简历预览的内容布局保存章节栏位和双栏比例", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openEditor(page);
+  const source = page.getByTestId("markdown-source");
+  await source.fill(original + "\n## 技能\n界面设计\n");
+  await page.getByRole("radio", { name: "预览", exact: true }).click();
+  await page.getByRole("button", { name: "内容布局", exact: true }).click();
+  const layout = page.getByRole("dialog", { name: "内容布局", exact: true });
+  await layout.getByRole("button", { name: "将技能移到右栏", exact: true }).click();
+  await expect(layout.getByRole("button", { name: "将技能移到左栏", exact: true })).toBeVisible();
+  const ratio = layout.getByRole("slider", { name: "双栏比例", exact: true });
+  await ratio.press("ArrowRight");
+  await page.keyboard.press("Escape");
+
+  const paper = page.getByTestId("resume-paper");
+  const separator = paper.getByRole("separator", { name: "双栏比例", exact: true });
+  const rightHeading = paper.locator('[data-column="right"]').getByRole("heading", { name: "技能", exact: true });
+  await expect(separator).toHaveAttribute("aria-valuetext", "左 51% · 右 49%");
+  await expect(rightHeading).toBeVisible();
+  await page.reload();
+  await page.getByRole("radio", { name: "预览", exact: true }).click();
+  await expect(separator).toHaveAttribute("aria-valuetext", "左 51% · 右 49%");
+  await expect(rightHeading).toBeVisible();
 });
 
 test("翻译先确认发送，结果经确认应用并备份原稿", async ({ page }) => {

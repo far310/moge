@@ -45,6 +45,13 @@ export const appearanceSchema = z.object({
   photo: z.string().default(""),
   photoScale: z.number().min(0.25).default(1),
   photoScaleY: z.number().min(0.25).nullable().default(null),
+  // 自由旋转保留小数角度和起始框方向，旧简历仍可缺省。
+  photoTransform: z.object({
+    rotation: z.number().min(0).lt(360),
+    flipX: z.boolean(),
+    flipY: z.boolean(),
+    frameAngle: z.literal([0, 90, 270]).optional(),
+  }).optional(),
   photoPosition: z
     .object({
       x: z.number().min(0),

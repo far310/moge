@@ -3,6 +3,7 @@
 import { useContext, type ReactNode } from "react";
 import { useEditorState, type Editor } from "@tiptap/react";
 import {
+  ALargeSmall,
   Columns2,
   Columns3,
   Ellipsis,
@@ -11,9 +12,11 @@ import {
   Minus,
   Plus,
   Shapes,
+  ChartNoAxesGantt,
   Table,
   WrapText,
 } from "lucide-react";
+import { resumeTextSizes } from "@/features/resume/markdown/text-size";
 import { markdownAlignments } from "@/features/resume/markdown/alignment";
 import type { VisualSurfaceProps } from "../../shared/rich-editor";
 import { ChevronDownIcon } from "./tiptap-icons/chevron-down-icon";
@@ -25,6 +28,8 @@ import {
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuPortal,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuSub,
   DropdownMenuSubContent,
@@ -82,6 +87,32 @@ function ToolbarMenu({
       <DropdownMenuContent data-keep-layout-selection={keepLayoutSelection || undefined}>{children}</DropdownMenuContent>
     </DropdownMenu>
   );
+}
+
+/** 各模式共用字号下拉，当前选区或输入位置决定显示值。 */
+export function FontSizeMenu({ value, disabled, onChange }: {
+  value?: number; disabled?: boolean; onChange: (value?: number) => void;
+}) {
+  const choices = value && !resumeTextSizes.some((size) => size === value)
+    ? [...resumeTextSizes, value].sort((a, b) => a - b) : resumeTextSizes;
+  return <ToolbarMenu label="字号" icon={value ? <span aria-hidden="true">{value}</span> : <ALargeSmall className="tiptap-button-icon" />} disabled={disabled} active={!!value}>
+    <DropdownMenuRadioGroup value={value ? String(value) : "inherit"}
+      onValueChange={(next) => onChange(next === "inherit" ? undefined : Number(next))}>
+      <DropdownMenuRadioItem value="inherit">跟随正文</DropdownMenuRadioItem>
+      {choices.map((size) => <DropdownMenuRadioItem key={size} value={String(size)}>{size} px</DropdownMenuRadioItem>)}
+    </DropdownMenuRadioGroup>
+  </ToolbarMenu>;
+}
+
+/** 把字号作为行内格式应用到可视化选区或后续输入。 */
+export function VisualFontSizeMenu({ editor }: { editor: Editor | null }) {
+  const size = useEditorState({ editor, selector: ({ editor }) => editor?.getAttributes("resumeTextSize").size as number | undefined });
+  return <FontSizeMenu value={size ?? undefined} disabled={!editor?.isEditable || !editor.can().setMark("resumeTextSize")}
+    onChange={(value) => {
+      const command = editor?.chain().focus();
+      if (value === undefined) command?.unsetMark("resumeTextSize").run();
+      else command?.setMark("resumeTextSize", { size: value }).run();
+    }} />;
 }
 
 /** 读取可对齐的正文节点。混合选区只显示入口，不高亮某个选项。 */
@@ -299,7 +330,7 @@ export function VisualInsertMenu({ editor, actions, onInsertIcon }: Pick<VisualS
 
   return (
     <InsertMenu actions={actions} onImage={actions.image} onUploadImage={canInsert ? handleImage : undefined}
-      onInsertIcon={onInsertIcon} disabled={!editor?.isEditable}
+      onInsertIcon={onInsertIcon} onSkillProgress={actions.skillProgress} disabled={!editor?.isEditable}
       onInsertTable={(rows, cols) => editor?.chain().focus().insertTable({ rows, cols, withHeaderRow: true }).run()}
       tableActions={inTable ? commands.map(([command, label]) => (
         <DropdownMenuItem key={command} onSelect={() => editor?.chain().focus()[command]().run()} disabled={!editor?.can()[command]()}>
@@ -310,14 +341,15 @@ export function VisualInsertMenu({ editor, actions, onInsertIcon }: Pick<VisualS
   );
 }
 
-/** 两种模式共用的插入菜单，由调用方提供图片、表格和简历布局命令。 */
-export function InsertMenu({ actions, onImage, onUploadImage, onInsertTable, onInsertIcon, tableActions, disabled }: {
-  actions: Pick<VisualSurfaceProps["actions"], "layout" | "rule" | "break"> & Partial<Pick<VisualSurfaceProps["actions"], "columns">>;
+/** 两种模式共用插入菜单，图片、技能进度条、表格和布局由当前模式绑定。 */
+export function InsertMenu({ actions, onImage, onUploadImage, onInsertTable, onInsertIcon, onSkillProgress, tableActions, disabled }: {
+  actions: Pick<VisualSurfaceProps["actions"], "layout" | "rule" | "break"> & Partial<Pick<VisualSurfaceProps["actions"], "columns" | "parallel">>;
   onImage?: () => void;
   /** 具备本地上传能力时显示单独的文件入口。 */
   onUploadImage?: () => void;
   onInsertTable: (rows: number, cols: number) => void;
   onInsertIcon?: () => void;
+  onSkillProgress: () => void;
   tableActions?: ReactNode;
   disabled?: boolean;
 }) {
@@ -343,6 +375,10 @@ export function InsertMenu({ actions, onImage, onUploadImage, onInsertTable, onI
           插入图标
         </DropdownMenuItem>
       )}
+      <DropdownMenuItem onSelect={onSkillProgress}>
+        <ChartNoAxesGantt aria-hidden="true" />
+        技能进度条
+      </DropdownMenuItem>
       <TableMenu onInsertTable={onInsertTable} tableActions={tableActions} />
       <DropdownMenuSeparator />
       <DropdownMenuItem onSelect={actions.layout}>
@@ -356,6 +392,10 @@ export function InsertMenu({ actions, onImage, onUploadImage, onInsertTable, onI
           双栏
         </DropdownMenuItem>
       )}
+      {/* 并排布局支持连续选区，也可在光标处插入空布局。 */}
+      {actions.parallel && <DropdownMenuItem onSelect={actions.parallel}>
+        <Columns3 aria-hidden="true" />并排布局
+      </DropdownMenuItem>}
       <DropdownMenuItem onSelect={actions.rule}>
         <Minus aria-hidden="true" />
         分割线

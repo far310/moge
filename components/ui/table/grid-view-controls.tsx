@@ -2,10 +2,9 @@
 
 import {
   Button,
-  Checkbox,
   Dropdown,
   Label,
-  Popover,
+  Separator,
   type SortDescriptor,
 } from "@heroui/react";
 import type { VisibilityState } from "@tanstack/react-table";
@@ -14,7 +13,7 @@ import { ArrowDown, ArrowDownUp, ArrowUp, Columns3 } from "lucide-react";
 /** 数据表的列选项，使用稳定标识提交设置并用标题显示。 */
 type ColumnOption = { id: string; label: string };
 
-/** 菜单只切换排序列，升降序由表头或窄屏记录视图的方向按钮切换。 */
+/** 排序菜单单选一列并保留方向，表头和窄屏方向按钮负责切换升降序。 */
 export function GridSortControl({
   columns,
   value,
@@ -41,19 +40,17 @@ export function GridSortControl({
             selectionMode="single"
             disallowEmptySelection
             selectedKeys={activeColumn ? [activeColumn.id] : []}
-            onAction={(key) => {
-              if (key !== value?.column) {
-                onChange({
-                  column: key,
-                  direction: value?.direction ?? "ascending",
-                });
-              }
+            onSelectionChange={(keys) => {
+              if (keys === "all") return;
+              const [column] = keys;
+              if (column == null || column === value?.column) return;
+              onChange({ column, direction: value?.direction ?? "ascending" });
             }}
           >
             {columns.map(({ id, label }) => (
-              <Dropdown.Item key={id} id={id} textValue={label}>
+              <Dropdown.Item key={id} id={id} textValue={label} className="min-h-10">
+                <Dropdown.ItemIndicator type="dot" />
                 <Label>{label}</Label>
-                <Dropdown.ItemIndicator />
               </Dropdown.Item>
             ))}
           </Dropdown.Menu>
@@ -80,7 +77,7 @@ export function GridSortControl({
   );
 }
 
-/** 勾选后立即切换可选列，取消按钮关闭面板。 */
+/** 以勾选菜单即时切换多列，保留当前菜单之外的列设置。 */
 export function GridColumnControl({
   columns,
   visibility,
@@ -90,49 +87,48 @@ export function GridColumnControl({
   visibility: VisibilityState;
   onChange: (update: (current: VisibilityState) => VisibilityState) => void;
 }) {
-  const hasHiddenColumns = columns.some(({ id }) => visibility[id] === false);
+  const shownKeys = columns.filter(({ id }) => visibility[id] !== false).map(({ id }) => id);
+  const hasHiddenColumns = shownKeys.length < columns.length;
   return (
-    <Popover>
+    <Dropdown>
       <Button variant="secondary" size="sm">
         <Columns3 />
         显示列
       </Button>
-      <Popover.Content placement="bottom end">
-        <Popover.Dialog className="grid w-56 max-w-full gap-2">
-          <Popover.Heading>显示列</Popover.Heading>
-          <div className="grid max-h-48 gap-1 overflow-y-auto">
+      <Dropdown.Popover placement="bottom end">
+        <Dropdown.Menu aria-label="显示列">
+          <Dropdown.Section
+            aria-label="可显示的列"
+            selectionMode="multiple"
+            selectedKeys={shownKeys}
+            shouldCloseOnSelect={false}
+            onSelectionChange={(keys) => {
+              onChange((current) => ({
+                ...current,
+                ...Object.fromEntries(columns.map(({ id }) => [id, keys === "all" || keys.has(id)])),
+              }));
+            }}
+          >
             {columns.map(({ id, label }) => (
-              <Checkbox
-                key={id}
-                isSelected={visibility[id] !== false}
-                onChange={(shown) =>
-                  onChange((current) => ({ ...current, [id]: shown }))
-                }
-              >
-                <Checkbox.Content className="min-h-9 w-full">
-                  <Checkbox.Control>
-                    <Checkbox.Indicator />
-                  </Checkbox.Control>
-                  {label}
-                </Checkbox.Content>
-              </Checkbox>
+              <Dropdown.Item key={id} id={id} textValue={label} className="min-h-10">
+                <Dropdown.ItemIndicator type="checkmark" />
+                <Label>{label}</Label>
+              </Dropdown.Item>
             ))}
-          </div>
-          <div className="flex justify-between gap-2 border-t border-separator pt-3">
-            <Button
-              size="sm"
-              variant="ghost"
-              isDisabled={!hasHiddenColumns}
-              onPress={() => onChange(() => ({}))}
-            >
-              恢复全部列
-            </Button>
-            <Button slot="close" size="sm" variant="primary">
-              取消
-            </Button>
-          </div>
-        </Popover.Dialog>
-      </Popover.Content>
-    </Popover>
+          </Dropdown.Section>
+          {hasHiddenColumns && (
+            <>
+              <Separator />
+              <Dropdown.Item
+                textValue="恢复全部列"
+                onAction={() => onChange(() => ({}))}
+              >
+                <Label>恢复全部列</Label>
+              </Dropdown.Item>
+            </>
+          )}
+        </Dropdown.Menu>
+      </Dropdown.Popover>
+    </Dropdown>
   );
 }

@@ -88,6 +88,21 @@
   border-radius: 3px;
 }
 
+/* 双栏比例沿用 HeroUI Slider 的键盘交互和拖动状态。 */
+.preview-ratio-slider.slider .slider__track {
+  height: 12px;
+  border-inline-width: 9px;
+}
+
+.preview-ratio-slider.slider .slider__thumb {
+  width: 22px;
+
+  &::after {
+    width: 17px;
+    height: 8px;
+  }
+}
+
 .preview-font-popover {
   width: 272px;
   max-width: calc(100vw - 24px);

@@ -1,11 +1,16 @@
 "use client";
 
 import { useRef, useState, type CSSProperties, type PointerEvent } from "react";
-import { Button } from "@heroui/react";
-import { Minus, Plus } from "lucide-react";
+import { Button, Dropdown, Label } from "@heroui/react";
+import { Minus, Plus, RotateCw } from "lucide-react";
+import {
+  applyImageTransform, defaultImageTransform, imageDragFrame, imageFrameRotation, imageLocalDelta, imagePointerAngle,
+  imageRotationCorners, imageTransformActions, imageTransformStyle, isQuarterTurn, readImageRotation, type ImageTransform,
+} from "@/features/resume/rendering/image-transform";
 import {
   clampPhotoPosition,
   clampPhotoScale,
+  initialPhotoScale,
   photoSize,
   type PhotoPosition,
 } from "@/features/resume/rendering/photo";
@@ -29,29 +34,43 @@ const resizeHandles: { edge: ResizeEdge; label: string }[] = [
   { edge: "nw", label: "左上角" },
 ];
 
+/** 渲染可移动的证件照，拉伸手柄沿可见边缘定位，方向随简历外观保存。 */
 export function ResumePhoto({
   src,
   position,
   photoScale = 1,
   photoScaleY,
+  orientation = defaultImageTransform,
   onPositionChange,
   onScaleChange,
+  onTransformChange,
   onEdit,
 }: {
   src: string;
   position?: PhotoPosition | null;
   photoScale?: number;
   photoScaleY?: number | null;
+  orientation?: ImageTransform;
   onPositionChange?: (position: PhotoPosition) => void;
   onScaleChange?: (
     scale: number,
     position: PhotoPosition,
     scaleY: number,
   ) => void;
+  onTransformChange?: (transform: ImageTransform) => void;
   onEdit?: () => void;
 }) {
   const photo = useRef<HTMLImageElement>(null);
+  const controls = useRef<HTMLSpanElement>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [draftOrientation, setDraftOrientation] = useState<ImageTransform | null>(null);
+  // 捕获期间就地预览，松手才将角度写入简历外观。
+  const rotationDrag = useRef<{
+    id: number;
+    start: number;
+    initial: ImageTransform;
+    next?: ImageTransform;
+  } | null>(null);
   const [baseSize, setBaseSize] = useState(photoSize);
   const drag = useRef<{
     id: number;
@@ -65,10 +84,16 @@ export function ResumePhoto({
   const interactive = Boolean(onPositionChange);
   const placed = draft?.position ?? position;
   const scale = draft?.size ?? { x: photoScale, y: photoScaleY ?? photoScale };
+  const shownOrientation = draftOrientation ?? orientation;
+  const quarterTurn = isQuarterTurn(shownOrientation);
+  const frameAngle = imageFrameRotation(shownOrientation);
+  const orientedBase = quarterTurn ? { width: baseSize.height, height: baseSize.width } : baseSize;
   const size = {
-    width: baseSize.width * scale.x,
-    height: baseSize.height * scale.y,
+    width: orientedBase.width * scale.x,
+    height: orientedBase.height * scale.y,
   };
+  // 默认位置为放大的证件照预留绕排空间。拖动过程中沿用已保存的比例，避免正文跟着抖动。
+  const wrapScale = position ? 1 : Math.max(1, Math.min(photoScale, initialPhotoScale));
   const style: CSSProperties = {
     width: size.width,
     height: size.height,
@@ -88,9 +113,21 @@ export function ResumePhoto({
           }
       : {}),
   };
+  // 以同一中心旋转照片和手柄框，旧稿的侧转尺寸保持兼容。
+  const offset = (size.width - size.height) / 2;
+  const imageStyle: CSSProperties = {
+    ...style,
+    ...imageTransformStyle(shownOrientation),
+    ...(quarterTurn ? {
+      width: size.height,
+      height: size.width,
+      translate: `${placed ? offset : -offset}px ${-offset}px`,
+    } : {}),
+  };
 
+  /** 旋转和装饰不参与拖动坐标计算，优先测量与手柄一致的可见框。 */
   function geometry(): Geometry | null {
-    const element = photo.current;
+    const element = controls.current ?? photo.current;
     const paper = element?.closest<HTMLElement>(".resume-paper");
     if (!element || !paper || !paper.offsetWidth) return null;
     const bounds = paper.getBoundingClientRect();
@@ -103,6 +140,7 @@ export function ResumePhoto({
     };
   }
 
+  /** 将外框位置转换为可持久化的纸面像素。 */
   function resizePosition(bounds: Geometry) {
     return clampPhotoPosition({
       x: bounds.left,
@@ -110,6 +148,7 @@ export function ResumePhoto({
       unit: "px",
     });
   }
+  /** 以现有比例缩放证件照，沿用尺寸下限。 */
   function resize(factor: number) {
     const bounds = geometry();
     if (!bounds) return;
@@ -117,6 +156,7 @@ export function ResumePhoto({
     const next = { x: scale.x * limited, y: scale.y * limited };
     onScaleChange?.(next.x, resizePosition(bounds), next.y);
   }
+  /** 把移动量换算到旋转框中，保持手柄对面的边或角不动。 */
   function stretch(
     edge: ResizeEdge,
     dx: number,
@@ -126,23 +166,24 @@ export function ResumePhoto({
   ): Draft {
     const horizontal = edge.includes("e") ? 1 : edge.includes("w") ? -1 : 0;
     const vertical = edge.includes("s") ? 1 : edge.includes("n") ? -1 : 0;
+    const delta = imageLocalDelta(dx, dy, frameAngle);
     const next = {
-      x: clampPhotoScale(initial.x + (horizontal * dx) / baseSize.width),
-      y: clampPhotoScale(initial.y + (vertical * dy) / baseSize.height),
+      x: clampPhotoScale(initial.x + (horizontal * delta.x) / orientedBase.width),
+      y: clampPhotoScale(initial.y + (vertical * delta.y) / orientedBase.height),
     };
+    const growthX = orientedBase.width * (next.x - initial.x) / 2;
+    const growthY = orientedBase.height * (next.y - initial.y) / 2;
+    const centerDelta = imageLocalDelta(horizontal * growthX, vertical * growthY, -frameAngle);
     const anchored = {
       ...bounds,
-      left:
-        bounds.left +
-        (horizontal < 0 ? baseSize.width * (initial.x - next.x) : 0),
-      top:
-        bounds.top +
-        (vertical < 0 ? baseSize.height * (initial.y - next.y) : 0),
+      left: bounds.left + centerDelta.x - growthX,
+      top: bounds.top + centerDelta.y - growthY,
     };
     return { size: next, position: resizePosition(anchored) };
   }
+  /** 捕获移动或拉伸手势，以纸面缩放倍数换算指针位置。 */
   function start(event: PointerEvent<HTMLElement>, kind: "move" | ResizeEdge) {
-    if (event.button !== 0) return;
+    if (!event.isPrimary || event.button !== 0 || rotationDrag.current) return;
     const bounds = geometry();
     if (!bounds) return;
     event.preventDefault();
@@ -159,6 +200,7 @@ export function ResumePhoto({
       next: null,
     };
   }
+  /** 实时预览证件照的移动或尺寸变化。 */
   function move(event: PointerEvent<HTMLElement>) {
     const start = drag.current;
     if (!start || start.id !== event.pointerId) return;
@@ -180,6 +222,7 @@ export function ResumePhoto({
     }
     setDraft(start.next);
   }
+  /** 松手保存位置和尺寸。 */
   function finish(event: PointerEvent<HTMLElement>) {
     const start = drag.current;
     if (!start || start.id !== event.pointerId) return;
@@ -195,18 +238,53 @@ export function ResumePhoto({
     }
     setDraft(null);
   }
+  /** 中断移动或拉伸时舍弃预览位置。 */
   function cancel() {
     drag.current = null;
     setDraft(null);
   }
 
+  /** 记录指针绕证件照中心的起始角，允许触屏和鼠标精细旋转。 */
+  function startRotation(event: PointerEvent<HTMLButtonElement>) {
+    if (!controls.current || drag.current || event.button !== 0 || !event.isPrimary) return;
+    event.preventDefault();
+    event.stopPropagation();
+    event.currentTarget.focus({ preventScroll: true });
+    event.currentTarget.setPointerCapture(event.pointerId);
+    rotationDrag.current = {
+      id: event.pointerId,
+      start: imagePointerAngle(event, controls.current.getBoundingClientRect()),
+      initial: orientation,
+    };
+  }
+
+  /** 旋转经过直角时沿用开始拖动时的尺寸框。 */
+  function moveRotation(event: PointerEvent<HTMLButtonElement>) {
+    const active = rotationDrag.current;
+    if (!active || active.id !== event.pointerId || !controls.current) return;
+    const angle = imagePointerAngle(event, controls.current.getBoundingClientRect()) - active.start;
+    const rotation = readImageRotation(active.initial.rotation + angle);
+    active.next = rotation === active.initial.rotation
+      ? undefined : { ...active.initial, rotation, frameAngle: imageDragFrame(active.initial) };
+    setDraftOrientation(active.next ?? null);
+  }
+
+  /** 只提交有效的自由角度，捕获被中断时还原。 */
+  function finishRotation(event: PointerEvent<HTMLButtonElement>, commit = false) {
+    const active = rotationDrag.current;
+    if (!active || active.id !== event.pointerId) return;
+    rotationDrag.current = null;
+    if (commit && active.next) onTransformChange?.(active.next);
+    setDraftOrientation(null);
+  }
+
   return (
     <>
-      {/* Reserve the original text wrap; moving the photo must not shift the page. */}
+      {/* 自由定位的照片沿用原版式的绕排区。 */}
       <span
         className="resume-photo-space"
         aria-hidden="true"
-        style={{ width: baseSize.width, height: baseSize.height }}
+        style={{ width: baseSize.width * wrapScale, height: baseSize.height * wrapScale }}
       />
       <img
         ref={photo}
@@ -225,7 +303,7 @@ export function ResumePhoto({
         aria-label={
           interactive ? "证件照，拖动调整位置，方向键微调" : undefined
         }
-        style={style}
+        style={imageStyle}
         onLoad={(event) => {
           const image = event.currentTarget;
           const scale = Math.min(
@@ -278,9 +356,10 @@ export function ResumePhoto({
       />
       {interactive && onScaleChange && (
         <span
+          ref={controls}
           className="resume-photo-controls"
           data-export-ignore
-          data-active={draft ? true : undefined}
+          data-active={draft || draftOrientation ? true : undefined}
           style={style}
         >
           <span className="resume-photo-toolbar">
@@ -306,12 +385,28 @@ export function ResumePhoto({
             >
               <Plus size={13} />
             </Button>
+            {onTransformChange && (
+              <Dropdown>
+                <Button size="sm" variant="ghost" isIconOnly aria-label="旋转与翻转证件照">
+                  <RotateCw size={13} />
+                </Button>
+                <Dropdown.Popover className="studio-popover">
+                  <Dropdown.Menu aria-label="证件照方向"
+                    onAction={(action) => onTransformChange(applyImageTransform(orientation, String(action)))}>
+                    {imageTransformActions.map(({ id, label }) => (
+                      <Dropdown.Item key={id} id={id} textValue={label}><Label>{label}</Label></Dropdown.Item>
+                    ))}
+                  </Dropdown.Menu>
+                </Dropdown.Popover>
+              </Dropdown>
+            )}
           </span>
+          <span className="resume-photo-handle-frame" style={{ rotate: frameAngle ? `${frameAngle}deg` : undefined }}>
           {resizeHandles.map(({ edge, label }) => (
             <button
               key={edge}
               type="button"
-              className="resume-photo-resize"
+              className="paper-resize-handle resume-photo-resize"
               data-edge={edge}
               aria-label={"从" + label + "拉伸证件照"}
               title={"拖动" + label + "自由调整宽高"}
@@ -344,6 +439,34 @@ export function ResumePhoto({
               }}
             />
           ))}
+            {/* 两个对角的旋转柄共用手势，保留四角原有的缩放柄。 */}
+            {onTransformChange && imageRotationCorners.map(({ corner, label }) => (
+              <button
+                key={corner}
+                type="button"
+                className="paper-image-rotate-handle"
+                data-rotate-corner={corner}
+                aria-label={`从${label}自由旋转证件照`}
+                title="拖动旋转证件照 · 方向键微调"
+                onPointerDown={startRotation}
+                onPointerMove={moveRotation}
+                onPointerUp={(event) => finishRotation(event, true)}
+                onPointerCancel={finishRotation}
+                onLostPointerCapture={finishRotation}
+                onKeyDown={(event) => {
+                  const direction = event.key === "ArrowLeft" ? -1 : event.key === "ArrowRight" ? 1 : 0;
+                  if (!direction) return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                  onTransformChange({
+                    ...orientation,
+                    rotation: readImageRotation(orientation.rotation + direction * (event.shiftKey ? 10 : 1)),
+                    frameAngle: imageDragFrame(orientation),
+                  });
+                }}
+              />
+            ))}
+          </span>
         </span>
       )}
     </>

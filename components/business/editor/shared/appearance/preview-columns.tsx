@@ -5,8 +5,8 @@ import { ArrowLeft, ArrowRight, Columns2 } from "lucide-react";
 import type { ResumeSection } from "@/features/resume/model/resume-sections";
 import { formatColumnRatio, sidebarWidth } from "@/features/resume/markdown/section-column";
 
-/** 通过预览工具栏统一调整双栏比例和章节栏位，局部左右布局保留自己的比例。 */
-export function TemplateColumns({ sections, width, onWidthChange, onPlace, disabled }: {
+/** 从纸面预览调整双栏比例和二级章节栏位，局部左右布局保留自己的比例。 */
+export function PreviewColumns({ sections, width, onWidthChange, onPlace, disabled }: {
   sections: ResumeSection[];
   width?: number;
   onWidthChange: (width: number) => void;
@@ -30,11 +30,11 @@ export function TemplateColumns({ sections, width, onWidthChange, onPlace, disab
         </Button>
         <Tooltip.Content className="studio-tooltip">内容布局</Tooltip.Content>
       </Tooltip>
-      <Popover.Content placement="bottom start" className="adm-theme w-[min(17rem,calc(100vw-2rem))] p-0">
+      <Popover.Content placement="bottom start" className="w-[min(17rem,calc(100vw-2rem))] p-0">
         <Popover.Dialog aria-label="内容布局">
           <div className="px-3 py-2.5">
             <Slider
-              className="template-ratio-slider"
+              className="preview-ratio-slider"
               value={100 - (width ?? sidebarWidth.initial)}
               minValue={100 - sidebarWidth.max}
               maxValue={100 - sidebarWidth.min}
@@ -53,7 +53,7 @@ export function TemplateColumns({ sections, width, onWidthChange, onPlace, disab
             </Slider>
           </div>
           {blocks.length > 0 && (
-            <ul className="max-h-44 list-none divide-y divide-(--adm-line) overflow-y-auto border-t border-(--adm-line) px-3 py-0.5" aria-label="内容栏位">
+            <ul className="max-h-44 list-none divide-y divide-border overflow-y-auto border-t border-border px-3 py-0.5" aria-label="内容栏位">
               {blocks.map(({ start, title, sidebar }) => (
                 <li key={start} className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 py-0.5">
                   <span className="truncate text-xs font-medium" title={title}>{title}</span>
@@ -73,7 +73,7 @@ export function TemplateColumns({ sections, width, onWidthChange, onPlace, disab
               ))}
             </ul>
           )}
-          <p className="border-t border-(--adm-line) px-3 py-2 text-xs text-muted">也可以在纸面拖动内容把手或栏间分隔线。</p>
+          <p className="border-t border-border px-3 py-2 text-xs text-muted">也可以在纸面拖动内容把手或栏间分隔线。</p>
         </Popover.Dialog>
       </Popover.Content>
     </Popover>

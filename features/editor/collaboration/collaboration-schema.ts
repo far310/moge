@@ -21,10 +21,13 @@ import {
   MarkdownUnderline,
   RawHtml,
 } from "../content/tiptap-extensions";
+import { ParallelLayoutNode } from "../content/parallel-layout-node";
+import { SkillProgressLevel, SkillProgressLabel, SkillProgressNode } from "../content/skill-progress-node";
 import { ResumeIconNode } from "../content/resume-icon-node";
 import { ImageUploadNodeSchema } from "../content/image-upload-node";
 import { MarkdownHighlight, MarkdownTextColor } from "../content/markdown-text-colors";
 import { MarkdownTextFont } from "../content/markdown-text-font";
+import { MarkdownTextSize } from "../content/markdown-text-size";
 import { MarkdownListItem, MarkdownOrderedList } from "../content/markdown-ordered-list";
 /** 提供协作编辑与云端 Markdown 投影共用的内容扩展。 */
 export function contentExtensions() {
@@ -42,8 +45,13 @@ export function contentExtensions() {
     FlowColumnBlock,
     TwoColumnLane,
     TwoColumnBlock,
+    // 并排布局和单格正文共用协作及 Markdown 投影。
+    ParallelLayoutNode,
     RawHtml,
     ResumeIconNode,
+    SkillProgressNode,
+    SkillProgressLabel,
+    SkillProgressLevel,
     MarkdownImage.configure({ allowBase64: true }),
     ...resumeTableExtensions(),
     TextAlign.configure({ types: ["heading", "paragraph"] }),
@@ -59,6 +67,7 @@ export function contentExtensions() {
     MarkdownTextColor,
     MarkdownHighlight,
     MarkdownTextFont,
+    MarkdownTextSize,
   ];
 }
 export const markdownManager = () =>

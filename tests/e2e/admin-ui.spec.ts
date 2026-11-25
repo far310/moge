@@ -39,6 +39,20 @@ async function fixture(
     { kind: "category", label: "设计创意", active: true },
     { kind: "role", label: "产品设计师", active: true },
   ];
+  const dictionaryTree = [
+    { id: "root-role", parentId: null, key: "template.role", value: "模板岗位", attributes: {}, active: true, sort: 0 },
+    { id: "root-category", parentId: null, key: "template.category", value: "模板分类", attributes: {}, active: true, sort: 1 },
+    { id: "root-order", parentId: null, key: "order.status", value: "订单状态", attributes: {}, active: true, sort: 2 },
+    { id: "root-user", parentId: null, key: "user.status", value: "用户状态", attributes: {}, active: true, sort: 3 },
+    { id: "root-review", parentId: null, key: "review.status", value: "审核状态", attributes: {}, active: true, sort: 4 },
+    ...[
+      ...dictionary.map((entry) => ({ parentId: entry.kind === "role" ? "root-role" : "root-category", key: entry.label.normalize("NFKC").trim().replace(/\s+/gu, " ").toLowerCase(), value: entry.label, attributes: {}, active: entry.active })),
+      { parentId: "root-order", key: "pending", value: "待支付", attributes: {}, active: true },
+      { parentId: "root-user", key: "active", value: "正常", attributes: {}, active: true },
+      { parentId: "root-review", key: "pending", value: "待审核", attributes: {}, active: true },
+    ].map((node, index) => ({ ...node, id: "node-" + index, sort: index })),
+  ];
+  let nextDictionaryNodeId = 0;
   await page.route("**/api/platform/**", async (route) => {
     const url = new URL(route.request().url());
     const path = url.pathname.replace("/api/platform/", "");
@@ -115,28 +129,47 @@ async function fixture(
         page: 1,
         size: 15,
       };
-    else if (path === "admin/template-dictionary" || path === "admin/dictionary") {
+    else if (path === "admin/dictionary/tree") {
+      if (route.request().method() === "POST") {
+        const payload = route.request().postDataJSON();
+        if (payload.ids) payload.ids.forEach((id: string, sort: number) => { const node = dictionaryTree.find((item) => item.id === id); if (node) node.sort = sort; });
+        else {
+          const node = dictionaryTree.find((item) => item.id === payload.id);
+          const next = { id: payload.id ?? "node-created-" + nextDictionaryNodeId++, parentId: payload.parentId ?? null, key: payload.key, value: payload.value, attributes: payload.attributes ?? {}, active: payload.active ?? true, sort: payload.sort ?? 0 };
+          if (node) Object.assign(node, next); else dictionaryTree.push(next);
+        }
+        data = { ok: true };
+      } else data = dictionaryTree;
+    } else if (path === "admin/template-dictionary" || path === "admin/dictionary") {
       if (route.request().method() === "POST") {
         const payload = route.request().postDataJSON();
         const kind = payload.kind ?? (payload.namespace === "template.role" ? "role" : "category");
         const { label, active } = payload;
+        if (payload.edit) {
+          const previous = dictionary.find((entry) => entry.kind === kind && entry.label === payload.previousLabel);
+          if (previous) {
+            previous.label = label;
+            previous.active = true;
+          }
+        } else {
         const previous = dictionary.find((entry) => entry.kind === kind && entry.label === label);
         if (previous) previous.active = active;
         else dictionary.push({ kind, label, active: true });
+        }
         data = { ok: true };
       } else if (path === "admin/dictionary") {
-        data = [
-          ...dictionary.map((entry) => ({
-            namespace: entry.kind === "role" ? "template.role" : "template.category",
-            code: entry.label.normalize("NFKC").trim().replace(/\s+/gu, " ").toLowerCase(),
-            label: entry.label,
-            active: entry.active,
-            metadata: {},
-          })),
-          { namespace: "order.status", code: "pending", label: "待支付", active: true, metadata: {} },
-          { namespace: "user.status", code: "active", label: "正常", active: true, metadata: {} },
-          { namespace: "review.status", code: "pending", label: "待审核", active: true, metadata: {} },
-        ];
+        // 发布表单也能读到树接口中刚维护的词条，模拟真实的兼容读取。
+        const roots = new Map(dictionaryTree.filter((node) => !node.parentId).map((node) => [node.id, node.key]));
+        data = dictionaryTree.flatMap((node) => {
+          const namespace = roots.get(node.parentId ?? "");
+          return namespace ? [{
+            namespace,
+            code: node.key,
+            label: node.value,
+            active: node.active,
+            metadata: node.attributes,
+          }] : [];
+        });
       } else data = dictionary;
     } else if (path === "admin/templates" && route.request().method() === "POST")
       data = { ok: true };
@@ -277,6 +310,11 @@ test("Data Grid：示例布局、排序菜单、列显示与分页适配", async
   await sortColumns.getByRole("menuitemradio", { name: "用户 / 钱包" }).click();
   await expect(page).toHaveURL(/sort=wallet/);
   await expect(page).toHaveURL(/direction=desc/);
+  await expect(sortColumns).toBeHidden();
+  await sort.click();
+  await expect(sortColumns.getByRole("menuitemradio", { checked: true })).toHaveCount(1);
+  await expect(sortColumns.getByRole("menuitemradio", { name: "用户 / 钱包" })).toBeChecked();
+  await page.keyboard.press("Escape");
   const walletHeader = grid.getByRole("columnheader", { name: "用户 / 钱包" });
   await walletHeader
     .locator('[data-slot="table-sortable-column-indicator"]')
@@ -287,20 +325,25 @@ test("Data Grid：示例布局、排序菜单、列显示与分页适配", async
     name: "显示列",
     exact: true,
   });
-  const columnSettings = page.getByRole("dialog", { name: "显示列" });
-  const dateCheckbox = columnSettings.getByRole("checkbox", {
+  const columnSettings = page.getByRole("menu", { name: "显示列" });
+  const dateCheckbox = columnSettings.getByRole("menuitemcheckbox", {
     name: "注册时间",
     exact: true,
   });
+  const vipCheckbox = columnSettings.getByRole("menuitemcheckbox", { name: "会员权益" });
   const dateHeader = grid.getByRole("columnheader", { name: /^注册时间/ });
-  // 勾选立即更新列，取消关闭设置。
+  // 多列能在同一次打开中切换，按 Escape 关闭后保留设置。
   await columnTrigger.click();
   await dateCheckbox.focus();
   await page.keyboard.press("Space");
-  await expect(
-    grid.getByRole("columnheader", { name: /^注册时间/, includeHidden: true }),
-  ).toHaveCount(0);
-  await columnSettings.getByRole("button", { name: "取消" }).click();
+  await expect(dateCheckbox).not.toBeChecked();
+  await vipCheckbox.click();
+  await expect(vipCheckbox).not.toBeChecked();
+  await expect(dateCheckbox).not.toBeChecked();
+  await vipCheckbox.click();
+  await expect(vipCheckbox).toBeChecked();
+  await page.keyboard.press("Escape");
+  await expect(columnSettings).toBeHidden();
   await expect(dateHeader).toHaveCount(0);
 
   const accountRow = grid.locator("tbody tr").first();
@@ -389,13 +432,16 @@ test("Data Grid：示例布局、排序菜单、列显示与分页适配", async
     path: "outputs/ui-review/data-grid-mobile.png",
     fullPage: true,
   });
-  // 手机端也可打开并取消列设置。
+  // 手机端能查看保留的勾选状态，并恢复全部列。
   await columnTrigger.click();
   await expect(dateCheckbox).not.toBeChecked();
-  await expect(
-    columnSettings.getByRole("button", { name: "取消" }),
-  ).toBeInViewport();
-  await columnSettings.getByRole("button", { name: "取消" }).click();
+  const restoreColumns = columnSettings.getByRole("menuitem", { name: "恢复全部列" });
+  await expect(restoreColumns).toBeInViewport();
+  await restoreColumns.click();
+  await expect(columnSettings).toBeHidden();
+  await columnTrigger.click();
+  await expect(dateCheckbox).toBeChecked();
+  await page.keyboard.press("Escape");
   // 记录视图没有表头，方向按钮提供等效操作。
   await page.getByRole("button", { name: /切换排序方向/ }).click();
   await expect(page).toHaveURL(/direction=desc/);
@@ -624,18 +670,99 @@ test("模板管理：双栏基础样式同步正文与纸面", async ({ page }) 
   await expect(css.getByLabel("当前纸张基础 CSS")).toContainText("编辑器与纸面共用的独立双栏");
 });
 
+/** 窄屏可从索引切换分组，在词条卡片中搜索和编辑。 */
+test("字典管理：手机索引、搜索和词条编辑", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await fixture(page);
+  await page.goto("/admin/dictionary");
+
+  const indexToggle = page.getByRole("button", { name: "字典索引", exact: true });
+  await expect(indexToggle).toHaveAttribute("aria-expanded", "false");
+  await indexToggle.click();
+  const index = page.getByRole("navigation", { name: "字典索引" });
+  await index.getByRole("button", { name: "订单状态 order.status" }).click();
+  await expect(indexToggle).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByRole("heading", { name: "订单状态" })).toBeFocused();
+
+  const search = page.getByRole("searchbox", { name: "搜索子节点" });
+  await search.fill("missing");
+  await expect(page.getByText("没有符合条件的结果").filter({ visible: true })).toBeVisible();
+  await search.fill("pending");
+  const records = page.getByRole("list", { name: "订单状态字典节点" });
+  await expect(records.getByText("待支付")).toBeVisible();
+  await records.getByRole("button", { name: "编辑待支付" }).click();
+  await expect(page.getByRole("dialog", { name: "编辑字典节点" }).getByLabel("Value")).toHaveValue("待支付");
+  await page.getByRole("button", { name: "取消", exact: true }).click();
+
+  // 手机可以使用显式移动按钮保存顺序。
+  await indexToggle.click();
+  await index.getByRole("button", { name: "模板分类 template.category" }).click();
+  await page.getByRole("button", { name: "调整顺序" }).click();
+  await page.getByRole("button", { name: "下移通用" }).click();
+  await expect(page.getByRole("button", { name: "上移通用" })).toBeEnabled();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+});
+
+/** 验证发布设置可从完整字典选择，并把两项与发布动作一起提交。 */
+test("模板发布：提交选中的岗位和分类", async ({ page }) => {
+  await fixture(page);
+  await page.goto("/admin/templates/moge");
+  await page.getByRole("button", { name: "发布设置" }).click();
+  const settings = page.getByRole("dialog", { name: "发布设置" });
+  await settings.getByRole("button", { name: /^查看全部岗位/ }).click();
+  await page.getByRole("option", { name: "产品设计师" }).click();
+  await settings.getByRole("button", { name: /^查看全部分类/ }).click();
+  await expect(page.getByRole("option", { name: "通用", exact: true })).toBeVisible();
+  await page.getByRole("option", { name: "设计创意", exact: true }).click();
+  const submitted = page.waitForRequest((request) => request.method() === "POST" && request.url().endsWith("/admin/templates"));
+  await settings.getByRole("button", { name: "保存并发布" }).click();
+  expect((await submitted).postDataJSON()).toMatchObject({
+    publish: true,
+    template: { role: "产品设计师", category: "设计创意" },
+  });
+});
+
 /** 确认模板直接使用 V2 工作区，且分栏、排版和发布资料均可保存。 */
 test("模板管理：V2 设计工作区直接分栏并保存", async ({ page }) => {
   test.setTimeout(60_000);
   await fixture(page);
   await page.goto("/admin/templates");
   await page.locator("#admin-content").getByRole("link", { name: "字典管理", exact: true }).click();
-  await page.getByRole("tab", { name: "分类", exact: true }).click();
-  await page.getByRole("button", { name: "新增分类", exact: true }).click();
-  const addCategory = page.getByRole("dialog", { name: "新增分类" });
-  await addCategory.getByLabel("分类名称", { exact: true }).fill("招聘验收分类");
-  await addCategory.getByRole("button", { name: "添加分类" }).click();
+  await page.getByRole("button", { name: /^模板分类 template\.category/ }).click();
+  // 桌面字典工具栏保留同一行布局，搜索使用可访问的搜索控件。
+  const dictionaryToolbar = page.getByRole("group", { name: "模板分类字典节点工具" });
+  const dictionaryStatus = dictionaryToolbar.getByRole("button", { name: /筛选状态/ });
+  const toolbarControls = [
+    dictionaryToolbar.getByRole("searchbox", { name: "搜索子节点" }),
+    dictionaryStatus,
+    dictionaryToolbar.getByRole("button", { name: "显示列" }),
+    dictionaryToolbar.getByRole("button", { name: "刷新列表" }),
+  ];
+  const toolbarPositions = await Promise.all(toolbarControls.map(async (control) => {
+    const bounds = await control.boundingBox();
+    if (!bounds) throw new Error("字典工具栏控件未显示");
+    return bounds.y + bounds.height / 2;
+  }));
+  expect(Math.max(...toolbarPositions) - Math.min(...toolbarPositions)).toBeLessThan(8);
+  await dictionaryStatus.click();
+  await expect(page.getByRole("listbox", { name: "筛选状态" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "新增子节点", exact: true }).click();
+  const addCategory = page.getByRole("dialog", { name: "新增字典节点" });
+  await addCategory.getByLabel("Key", { exact: true }).fill("recruiting-acceptance");
+  await addCategory.getByLabel("Value", { exact: true }).fill("招聘验收分类");
+  await addCategory.getByLabel("其他属性 JSON", { exact: true }).fill('{"source":"e2e"}');
+  await addCategory.getByRole("button", { name: "创建节点" }).click();
   await expect(page.getByRole("button", { name: "停用招聘验收分类" })).toBeVisible();
+  await page.getByRole("button", { name: "编辑招聘验收分类" }).click();
+  const editCategory = page.getByRole("dialog", { name: "编辑字典节点" });
+  // 数字输入即使在桌面双栏表单中也应保持在弹窗边界内。
+  const sortBounds = await editCategory.getByRole("spinbutton", { name: "排序" }).boundingBox();
+  const dialogBounds = await editCategory.boundingBox();
+  expect(sortBounds!.x + sortBounds!.width).toBeLessThanOrEqual(dialogBounds!.x + dialogBounds!.width);
+  await editCategory.getByLabel("Value", { exact: true }).fill("招聘验收分类已修改");
+  await editCategory.getByRole("button", { name: "保存修改" }).click();
+  await expect(page.getByRole("button", { name: "停用招聘验收分类已修改" })).toBeVisible();
   await page.getByRole("link", { name: "返回平台管理", exact: true }).click();
   await page.getByRole("link", { name: "模板管理", exact: true }).click();
   await page.getByRole("link", { name: "新增模板", exact: true }).click();
@@ -647,8 +774,8 @@ test("模板管理：V2 设计工作区直接分栏并保存", async ({ page }) 
   await expect(settings.getByLabel("目录排序", { exact: true })).toHaveCount(0);
   const category = settings.getByRole("combobox", { name: /^分类/ });
   await category.fill("招聘");
-  await page.getByRole("option", { name: "招聘验收分类", exact: true }).click();
-  await expect(category).toHaveValue("招聘验收分类");
+  await page.getByRole("option", { name: "招聘验收分类已修改", exact: true }).click();
+  await expect(category).toHaveValue("招聘验收分类已修改");
   await settings.getByRole("button", { name: "关闭", exact: true }).last().click();
   page.once("dialog", (dialog) => dialog.accept());
   await page.getByRole("link", { name: "返回模板列表" }).click();
@@ -897,11 +1024,13 @@ test("模板管理：V2 设计工作区直接分栏并保存", async ({ page }) 
 
   // 窄屏下可以通过名称定位并停用刚新增的词条。
   await page.goto("/admin/dictionary");
-  await page.getByRole("tab", { name: "分类", exact: true }).click();
-  await page.getByRole("searchbox", { name: "搜索分类", exact: true }).fill("招聘");
-  await expect(page.getByRole("row", { name: /设计创意/ })).toHaveCount(0);
-  await page.getByRole("button", { name: "停用招聘验收分类" }).click();
-  await expect(page.getByRole("button", { name: "启用招聘验收分类" })).toBeVisible();
+  await page.getByRole("button", { name: "字典索引", exact: true }).click();
+  await page.getByRole("button", { name: /^模板分类 template\.category/ }).click();
+  await page.getByRole("searchbox", { name: "搜索子节点" }).fill("招聘");
+  const dictionaryRecords = page.getByRole("list", { name: "模板分类字典节点" });
+  await expect(dictionaryRecords.getByText("设计创意")).toHaveCount(0);
+  await page.getByRole("button", { name: "停用招聘验收分类已修改" }).click();
+  await expect(page.getByRole("button", { name: "启用招聘验收分类已修改" })).toBeVisible();
   await fits(page);
 });
 

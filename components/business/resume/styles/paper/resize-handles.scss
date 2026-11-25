@@ -1,0 +1,141 @@
+/* 纸面拖动手柄共用短圆角标记和交互反馈，具体位置由各布局提供。 */
+.paper-resize-handle {
+  padding: 0;
+  border: 0;
+  border-radius: var(--tt-radius-sm, 4px);
+  background: transparent;
+  color: var(--parallel-resizer-color, color-mix(in srgb, var(--resume-color) 75%, transparent));
+  touch-action: none;
+
+  &::after {
+    width: 3px;
+    height: var(--resize-marker-length, 18px);
+    border-radius: 2px;
+    background: currentColor;
+    opacity: 0.4;
+    rotate: var(--resize-marker-angle, 0deg);
+    content: "";
+  }
+
+  &:is(:hover, :focus-visible, :active) {
+    color: var(--parallel-resizer-active, var(--resume-color));
+    background: var(--parallel-resizer-hover, color-mix(in srgb, var(--resume-color) 12%, transparent));
+
+    &::after { opacity: 1; }
+  }
+
+  &:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 1px;
+  }
+}
+
+/* 列宽手柄以栏缝为中心，鼠标经过或键盘聚焦时出现。 */
+.paper-column-handle {
+  position: absolute;
+  inset-block-start: 50%;
+  transform: translate(-50%, -50%);
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 32px;
+  cursor: col-resize;
+  opacity: 0;
+  pointer-events: none;
+
+  &[hidden] { display: none; }
+  &:dir(rtl) { transform: translate(50%, -50%); }
+}
+
+.resume-column-resizer {
+  z-index: 2;
+  inset-inline-start: calc((100% - var(--resume-column-gap)) * var(--resume-left-ratio) + var(--resume-column-gap) / 2);
+}
+
+.resume-paper :is(.resume-row, .resume-two-column, .resume-section-columns):is(:hover, :focus-within) > .resume-column-resizer,
+.resume-paper .resume-parallel-container:is(:hover, :focus-within) > .parallel-resizers > .parallel-resizer {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+@media (pointer: coarse) {
+  .resume-paper .paper-column-handle {
+    width: 24px;
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+/* 相片边缘与四角沿各自方向绘制短标记，浅色描边在深色照片上也可见。 */
+.resume-photo-resize {
+  --resize-marker-length: 14px;
+
+  &[data-edge="n"], &[data-edge="s"] { --resize-marker-angle: 90deg; }
+
+  &:is([data-edge="nw"], [data-edge="ne"], [data-edge="sw"], [data-edge="se"]) {
+    --resize-marker-length: 10px;
+  }
+
+  &[data-edge="nw"], &[data-edge="se"] { --resize-marker-angle: -45deg; }
+  &[data-edge="ne"], &[data-edge="sw"] { --resize-marker-angle: 45deg; }
+
+  &::after {
+    outline: 1px solid rgb(255 255 255 / 80%);
+    opacity: 0.85;
+  }
+}
+
+/* 用带圆弧的 90° 直角标记旋转位置，透明命中区与缩放柄错开。 */
+.paper-image-rotate-handle {
+  position: absolute;
+  z-index: 1;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--tt-cursor-color, var(--resume-color, #4f5ee8));
+  cursor: grab;
+  touch-action: none;
+  pointer-events: auto;
+  filter: drop-shadow(0 0 1px var(--resume-paper-color, white));
+
+  /* 沿选框对角线向外留出 2px，缩小时也不抢占边缘缩放柄的中心。 */
+  &[data-rotate-corner="top-left"] {
+    top: 0;
+    left: 0;
+    transform-origin: top left;
+    transform: scale(var(--photo-control-scale, 1)) translate(calc(-100% - 2px), calc(-100% - 2px));
+    &::after {
+      place-self: end;
+      border-top: 2px solid currentColor;
+      border-left: 2px solid currentColor;
+      border-top-left-radius: 4px;
+    }
+  }
+  &[data-rotate-corner="bottom-right"] {
+    bottom: 0;
+    right: 0;
+    transform-origin: bottom right;
+    transform: scale(var(--photo-control-scale, 1)) translate(calc(100% + 2px), calc(100% + 2px));
+    &::after {
+      place-self: start;
+      border-bottom: 2px solid currentColor;
+      border-right: 2px solid currentColor;
+      border-bottom-right-radius: 4px;
+    }
+  }
+  /* 把小直角放在命中区靠选框的一端，不缩小可抓取面积。 */
+  &::after {
+    content: "";
+    box-sizing: border-box;
+    width: 9px;
+    height: 9px;
+    opacity: 0.86;
+  }
+  &:is(:hover, :focus-visible, :active)::after { opacity: 1; }
+  &:active { cursor: grabbing; }
+  &:focus-visible { outline: 1px solid currentColor; border-radius: 4px; }
+}

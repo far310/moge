@@ -140,8 +140,9 @@ test("上传窗口默认保留原文件，取消不修改，裁剪由用户主�
   await upload(page);
   expect((await saved(page)).photo).toBe(source);
   const photo = page.locator("#editor-paper > .resume-photo");
-  const size = (await photo.boundingBox())!;
-  expect(size.width / size.height).toBeCloseTo(2, 1);
+  // 首次上传放大纸面尺寸，横图仍按原始比例显示。
+  await expect(photo).toHaveCSS("width", "120px");
+  await expect(photo).toHaveCSS("height", "60px");
   await page.getByRole("button", { name: "更换证件照", exact: true }).click();
   await expect(
     dialog.getByRole("img", { name: "证件照原图预览" }),
@@ -171,7 +172,7 @@ test("上传窗口默认保留原文件，取消不修改，裁剪由用户主�
 
 test("预览可移动并独立拉伸宽高，八个手柄锚定对边，刷新及导出保留尺寸", async ({
   page,
-}) => {
+}, testInfo) => {
   await openEditor(page);
   const original = await upload(page);
   const photo = page.locator("#editor-paper > .resume-photo");
@@ -182,10 +183,15 @@ test("预览可移动并独立拉伸宽高，八个手柄锚定对边，刷新�
   expect(moved.y - before.y).toBeCloseTo(100, 0);
   await photo.focus();
   await expect(page.locator(".resume-photo-resize")).toHaveCount(8);
+  // 照片共用短手柄样式，横边和四角继续提示各自的拉伸方向。
+  await expect.poll(() => page.locator('.resume-photo-resize[data-edge="n"]').evaluate((handle) =>
+    getComputedStyle(handle, "::after").rotate)).toBe("90deg");
+  await expect.poll(() => page.locator('.resume-photo-resize[data-edge="se"]').evaluate((handle) =>
+    getComputedStyle(handle, "::after").rotate)).toBe("-45deg");
   await page.getByRole("button", { name: "放大证件照", exact: true }).click();
-  expect((await saved(page)).photoScale).toBeCloseTo(1.1);
+  expect((await saved(page)).photoScale).toBeCloseTo(1.6);
   await page.getByRole("button", { name: "缩小证件照", exact: true }).click();
-  expect((await saved(page)).photoScale).toBeCloseTo(1);
+  expect((await saved(page)).photoScale).toBeCloseTo(1.5);
   for (const [edge, dx, dy] of [
     ["e", 12, 0],
     ["s", 0, 6],
@@ -230,7 +236,7 @@ test("预览可移动并独立拉伸宽高，八个手柄锚定对边，刷新�
   const finalSize = await photo.boundingBox();
   await photo.focus();
   await page.screenshot({
-    path: "outputs/ui-review/photo-preview-resize-desktop.png",
+    path: testInfo.outputPath("photo-preview-resize-desktop.png"),
   });
   await page.reload();
   await expect(photo).toBeVisible();
@@ -306,7 +312,82 @@ test("拉宽拉高和整体放大没有倍数或纸张尺寸上限，超大照�
   expect(restored.height).toBeCloseTo(final!.height, 0);
 });
 
-test("手机上传弹窗完整显示，原图可移动和缩放", async ({ page }) => {
+/** 验证手机纸面上的直角快捷操作、角落触控旋转及刷新保存。 */
+test("手机证件照可旋转翻转并保留调整", async ({ page }) => {
+  await openEditor(page, true);
+  await upload(page);
+  const photo = page.locator("#editor-paper > .resume-photo");
+  await photo.focus();
+  const before = (await photo.boundingBox())!;
+  const menu = page.getByRole("button", { name: "旋转与翻转证件照", exact: true });
+  await menu.click();
+  await page.getByRole("menuitem", { name: "向左旋转 90°" }).click();
+  await expect(photo).toHaveCSS("rotate", "270deg");
+  const turned = (await photo.boundingBox())!;
+  expect(turned.width).toBeCloseTo(before.height, 0);
+  expect(turned.height).toBeCloseTo(before.width, 0);
+  await photo.focus();
+  await menu.click();
+  await page.getByRole("menuitem", { name: "垂直翻转" }).click();
+  await expect(photo).toHaveCSS("scale", "-1 1");
+  await expect.poll(async () => (await saved(page)).photoTransform)
+    .toEqual({ rotation: 270, flipX: false, flipY: true });
+  await page.reload();
+  const preview = page.getByRole("radio", { name: "预览", exact: true });
+  if (await preview.isVisible()) await preview.click();
+  await expect(photo).toHaveCSS("rotate", "270deg");
+  await expect(photo).toHaveCSS("scale", "-1 1");
+  await photo.focus();
+  const edge = page.getByRole("button", { name: "从右边拉伸证件照" });
+  const grip = (await edge.boundingBox())!;
+  const restored = (await photo.boundingBox())!;
+  expect(grip.x + grip.width / 2).toBeCloseTo(restored.x + restored.width, 0);
+  await dragBy(page, edge, 8, 0);
+  await expect.poll(async () => (await photo.boundingBox())!.width).toBeGreaterThan(restored.width);
+
+  await photo.focus();
+  // 折角沿选框对角线布置，避免图标偏移到缩放柄所在的两侧。
+  const oppositeHandle = page.getByRole("button", { name: "从右下角自由旋转证件照" });
+  await expect(oppositeHandle).toBeVisible();
+  const handle = page.getByRole("button", { name: "从左上角自由旋转证件照" });
+  await expect(handle).toBeVisible();
+  const corner = (await handle.boundingBox())!;
+  const oppositeCorner = (await oppositeHandle.boundingBox())!;
+  const sized = (await photo.boundingBox())!;
+  expect(corner.x + corner.width).toBeLessThan(sized.x);
+  expect(corner.y + corner.height).toBeLessThan(sized.y);
+  expect(oppositeCorner.x).toBeGreaterThan(sized.x + sized.width);
+  expect(oppositeCorner.y).toBeGreaterThan(sized.y + sized.height);
+  const centerX = sized.x + sized.width / 2;
+  const centerY = sized.y + sized.height / 2;
+  const dx = corner.x + corner.width / 2 - centerX;
+  const dy = corner.y + corner.height / 2 - centerY;
+  const touch = await page.context().newCDPSession(page);
+  await touch.send("Input.dispatchTouchEvent", {
+    type: "touchStart", touchPoints: [{ x: centerX + dx, y: centerY + dy }],
+  });
+  for (const degrees of [-8, -16, -28, -38]) {
+    const radians = degrees * Math.PI / 180;
+    await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{
+      x: centerX + dx * Math.cos(radians) - dy * Math.sin(radians),
+      y: centerY + dx * Math.sin(radians) + dy * Math.cos(radians),
+    }] });
+  }
+  await expect(photo).toHaveCSS("rotate", /23[1-3](?:\.\d+)?deg/);
+  const rotating = (await photo.boundingBox())!;
+  expect(rotating.x + rotating.width / 2).toBeCloseTo(centerX, 0);
+  expect(rotating.y + rotating.height / 2).toBeCloseTo(centerY, 0);
+  await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await expect.poll(async () => (await saved(page)).photoTransform).toMatchObject({
+    frameAngle: 270, flipX: false, flipY: true,
+  });
+  await page.reload();
+  if (await preview.isVisible()) await preview.click();
+  await expect(photo).toHaveCSS("rotate", /23[1-3](?:\.\d+)?deg/);
+});
+
+/** 窄屏更换原图后继续使用在纸面上选定的尺寸和位置。 */
+test("手机上传弹窗完整显示，换图保留尺寸和位置", async ({ page }, testInfo) => {
   await openEditor(page, true);
   await upload(page);
   const photo = page.locator("#editor-paper > .resume-photo");
@@ -315,15 +396,26 @@ test("手机上传弹窗完整显示，原图可移动和缩放", async ({ page 
   await page.getByRole("button", { name: "放大证件照", exact: true }).click();
   expect((await photo.boundingBox())!.width).toBeGreaterThan(size.width);
   await dragBy(page, photo, -20, 35);
-  expect((await saved(page)).photoPosition).not.toBeNull();
+  const adjusted = await saved(page);
+  expect(adjusted.photoPosition).not.toBeNull();
   await page.getByRole("button", { name: "更换证件照", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "上传证件照", exact: true });
   await expect(dialog).toBeVisible();
   const box = (await dialog.boundingBox())!;
   expect(box.x).toBeGreaterThanOrEqual(0);
   expect(box.x + box.width).toBeLessThanOrEqual(390);
-  await page.screenshot({ path: "outputs/ui-review/photo-upload-mobile.png" });
-  await dialog.getByRole("button", { name: "取消", exact: true }).click();
+  await page.screenshot({ path: testInfo.outputPath("photo-upload-mobile.png") });
+  const replacement = await imageFile(page, 800, 400);
+  await dialog.locator('input[type="file"]').setInputFiles(replacement.file);
+  await expect(dialog.getByRole("img", { name: "证件照原图预览" })).toHaveAttribute("src", replacement.source);
+  await dialog.getByRole("button", { name: "确认使用", exact: true }).click();
+  await expect(photo).toHaveAttribute("src", replacement.source);
+  await expect.poll(async () => (await saved(page)).photo).toBe(replacement.source);
+  expect(await saved(page)).toMatchObject({
+    photoPosition: adjusted.photoPosition,
+    photoScale: adjusted.photoScale,
+    photoScaleY: adjusted.photoScaleY,
+  });
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,

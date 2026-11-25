@@ -18,6 +18,7 @@ import {
 } from "@/features/templates/config/template-dictionary";
 import { sidebarHeadingMarker } from "@/features/resume/markdown/section-column";
 import { getSystemDictionary, templateCatalogLock } from "./template-dictionary";
+import { formatSkillProgress } from "@/features/resume/markdown/skill-progress";
 /** 模板草稿保存版式与栏宽，旧记录仍可通过主题标识读取原来的样式。 */
 export const templateSchema = z.object({
   id: z.string().regex(/^[a-z0-9-]{1,60}$/),
@@ -86,25 +87,80 @@ export async function publishedTemplates() {
       };
     });
 }
-/** 补齐内置目录及其可编辑草稿，已有模板保持数据库中的版本。 */
-export async function seedTemplates() {
-  for (const [i, t] of bundled.entries())
-    await db()
-      .insert(templateRows)
-      .values({
-        id: t.id,
-        draft: { ...t, appearance: t.publishedAppearance, layout: t.publishedAppearance?.layout, premium: false, cover: "" },
-        published: { ...t, premium: false, cover: "" },
-        active: true,
-        position: i,
-      })
-      .onConflictDoNothing();
+/** 绑定参考模板左右布局中的旧占位文字及其进度条，供目录补种时使用。 */
+const referenceSkillBars = [
+  {
+    side: "left",
+    legacy: "`计算机 · 精通`",
+    block: formatSkillProgress({ label: "计算机", level: "精通", value: 95 }),
+  },
+  {
+    side: "right",
+    legacy: "`英语 · 良好`",
+    block: formatSkillProgress({ label: "英语", level: "良好", value: 65 }),
+  },
+] as const;
+
+/** 将旧版参考模板中的占位布局替换为可编辑技能条，保留原记录的其他字段。 */
+function upgradeLegacyReferenceSkillBars(value: unknown) {
+  if (!value || typeof value !== "object" || !("markdown" in value) || typeof value.markdown !== "string") return;
+  const original = value.markdown;
+  const newline = original.includes("\r\n") ? "\r\n" : "\n";
+  const lines = original.split(newline);
+  for (const { side, legacy, block } of referenceSkillBars) {
+    // 只匹配独占一个左右布局框的旧占位，保留普通正文中相同的字样。
+    const index = lines.findIndex((line, i) => line === legacy && lines[i - 1] === `::: ${side}` && lines[i + 1] === ":::");
+    if (index !== -1) lines[index] = block.replaceAll("\n", newline);
+  }
+  const markdown = lines.join(newline);
+  return markdown === original ? undefined : { ...value, markdown };
 }
-/** 保存模板草稿。新目录条目排到末尾，编辑时沿用原位置。 */
+
+/** 补齐内置目录，并仅升级仍含旧技能文本的参考模板快照。 */
+export async function seedTemplates() {
+  await db().transaction(async (tx) => {
+    await lock(tx, templateCatalogLock);
+    for (const [i, t] of bundled.entries()) {
+      await tx
+        .insert(templateRows)
+        .values({
+          id: t.id,
+          draft: { ...t, appearance: t.publishedAppearance, layout: t.publishedAppearance?.layout, premium: false, cover: "" },
+          published: { ...t, premium: false, cover: "" },
+          active: true,
+          position: i,
+        })
+        .onConflictDoNothing();
+
+      // 只升级内置原稿仍提供这组技能条的参考模板，覆盖所有使用共用技能段落的版式。
+      if (!t.id.startsWith("reference-") || !referenceSkillBars.every(({ block }) => t.markdown.includes(block))) continue;
+      const [existing] = await tx
+        .select()
+        .from(templateRows)
+        .where(eq(templateRows.id, t.id));
+      if (!existing) continue;
+      const draft = upgradeLegacyReferenceSkillBars(existing.draft);
+      const published = existing.published
+        ? upgradeLegacyReferenceSkillBars(existing.published)
+        : undefined;
+      if (!draft && !published) continue;
+      await tx
+        .update(templateRows)
+        .set({
+          ...(draft ? { draft } : {}),
+          ...(published ? { published } : {}),
+          updatedAt: new Date(),
+        })
+        .where(eq(templateRows.id, t.id));
+    }
+  });
+}
+/** 保存模板草稿，可在同一事务发布当前选项与内容。新模板排到目录末尾。 */
 export async function saveTemplate(
   raw: unknown,
   position: number | undefined,
   wallet: string,
+  publish = false,
 ) {
   const input = templateSchema.partial({ style: true }).parse(raw);
   const saved = await db().transaction(async (tx) => {
@@ -149,18 +205,41 @@ export async function saveTemplate(
         .from(templateRows);
       nextPosition = (last.position ?? -1) + 1;
     }
+    // 保存与发布共用同一份快照，事务失败时不会发布上一版草稿。
+    const snapshot = publish ? await templateSnapshot(template) : undefined;
+    const publication = snapshot ? { active: true, published: snapshot } : {};
     await tx
       .insert(templateRows)
-      .values({ id: template.id, draft: template, position: nextPosition })
+      .values({ id: template.id, draft: template, position: nextPosition, ...publication })
       .onConflictDoUpdate({
         target: templateRows.id,
-        set: { draft: template, position: nextPosition, updatedAt: new Date() },
+        set: { draft: template, position: nextPosition, updatedAt: new Date(), ...publication },
       });
+    if (snapshot) await tx.insert(templateVersions).values({ templateId: template.id, value: snapshot });
     return template;
   });
-  await log(wallet, "template.draft", saved.id);
+  await log(wallet, publish ? "template.publish" : "template.draft", saved.id);
   return saved;
 }
+/** 构造包含岗位、分类和版式的完整发布快照。 */
+async function templateSnapshot(draft: z.infer<typeof templateSchema>) {
+  const legacy = draft.layout
+    ? undefined
+    : (await publishedThemes()).find((theme) => theme.id === draft.theme);
+  requireThat(draft.layout || legacy, 409, "请在模板中设置版式并保存草稿");
+  return {
+    ...draft,
+    publishedAppearance: draft.appearance ?? appearanceSchema.parse({
+      theme: draft.theme,
+      color: draft.color,
+      layout: draft.layout ?? legacy?.style,
+      sidebarWidth: draft.sidebarWidth,
+      css: draft.css ?? legacy?.css,
+      fit: draft.style === "一页纸",
+    }),
+  };
+}
+
 /** 一次发布内容与外观，兼容只记录了关联样式的旧草稿。 */
 export async function publishTemplate(
   id: string,
@@ -168,27 +247,15 @@ export async function publishTemplate(
   wallet: string,
 ) {
   await db().transaction(async (tx) => {
+    // 与保存并发布串行，确保读取的是当前已提交的草稿。
+    await lock(tx, templateCatalogLock);
     const [t] = await tx
       .select()
       .from(templateRows)
       .where(eq(templateRows.id, id));
     requireThat(t, 404, "模板不存在");
     const draft = templateSchema.parse(t.draft);
-    const legacy = draft.layout
-      ? undefined
-      : (await publishedThemes()).find((theme) => theme.id === draft.theme);
-    requireThat(draft.layout || legacy, 409, "请在模板中设置版式并保存草稿");
-    const value = {
-      ...draft,
-      publishedAppearance: draft.appearance ?? appearanceSchema.parse({
-        theme: draft.theme,
-        color: draft.color,
-        layout: draft.layout ?? legacy?.style,
-        sidebarWidth: draft.sidebarWidth,
-        css: draft.css ?? legacy?.css,
-        fit: draft.style === "一页纸",
-      }),
-    };
+    const value = await templateSnapshot(draft);
     await tx
       .update(templateRows)
       .set({ active, published: value, updatedAt: new Date() })

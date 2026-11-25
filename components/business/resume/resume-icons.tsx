@@ -79,13 +79,15 @@ export function ResumeIcon({
   name,
   size = 16,
   className,
+  style,
 }: {
   name: string;
   size?: number;
   className?: string;
+  style?: React.CSSProperties;
 }) {
   const definition = resumeIconMap[name as ResumeIconName];
   if (!definition) return null;
   const Icon = definition.Icon;
-  return <Icon aria-hidden="true" size={size} className={className} />;
+  return <Icon aria-hidden="true" size={size} className={className} style={style} />;
 }

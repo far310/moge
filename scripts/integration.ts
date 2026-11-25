@@ -425,6 +425,96 @@ async function main() {
   const initialDictionary = (await request("admin/template-dictionary", "GET", undefined, a.cookie)).data;
   assert(initialDictionary.some((entry: { kind: string; label: string }) => entry.kind === roleEntry.kind && entry.label === roleEntry.label));
   await request("admin/template-dictionary", "GET", undefined, b.cookie, 403);
+  // 升级后，旧字典中的订单状态应出现在后台树的对应父节点下。
+  const migratedDictionaryTree = (
+    await request("admin/dictionary/tree", "GET", undefined, a.cookie)
+  ).data;
+  // 模板下拉框和后台字典树共用同一条可编辑词条，停用后不会回退到内置选项。
+  const roleRoot = migratedDictionaryTree.find(
+    (node: { key: string; parentId: string | null }) => node.key === "template.role" && node.parentId === null,
+  );
+  assert(roleRoot);
+  const migratedRole = migratedDictionaryTree.find(
+    (node: { parentId: string | null; value: string }) => node.parentId === roleRoot.id && node.value === roleEntry.label,
+  );
+  assert(migratedRole);
+  await request("admin/dictionary/tree", "POST", { ...migratedRole, active: false }, a.cookie);
+  const inactiveRole = (await request("admin/template-dictionary", "GET", undefined, a.cookie)).data;
+  assert(!inactiveRole.some((entry: { kind: string; label: string; active: boolean }) =>
+    entry.kind === "role" && entry.label === roleEntry.label && entry.active));
+  await request("admin/dictionary/tree", "POST", migratedRole, a.cookie);
+  const orderStatusRoot = migratedDictionaryTree.find(
+    (node: { id: string; parentId: string | null; key: string }) =>
+      node.parentId === null && node.key === "order.status",
+  );
+  assert(orderStatusRoot, "迁移后缺少订单状态字典");
+  assert(
+    migratedDictionaryTree.some(
+      (node: { parentId: string | null; key: string; value: string }) =>
+        node.parentId === orderStatusRoot.id &&
+        node.key === "pending" &&
+        node.value === "待支付",
+    ),
+    "旧字典词条未迁入树",
+  );
+  // 通用字典允许中文名称编码，并为仅由内置数据提供的分类创建停用覆盖记录。
+  const systemDictionary = (await request("admin/dictionary", "GET", undefined, a.cookie)).data;
+  const builtInCategory = systemDictionary.find((entry: { namespace: string; label: string }) => entry.namespace === "template.category" && entry.label === "销售与客户服务");
+  assert(builtInCategory);
+  await request("admin/dictionary", "POST", { namespace: "template.category", code: "销售与客户服务", label: "销售与客户服务", active: false }, a.cookie);
+  const disabledBuiltIn = (await request("admin/dictionary", "GET", undefined, a.cookie)).data;
+  assert.equal(disabledBuiltIn.find((entry: { namespace: string; code: string }) => entry.namespace === "template.category" && entry.code === "销售与客户服务")?.active, false);
+  await request("admin/dictionary", "POST", { namespace: "template.category", code: "销售与客户服务", label: "销售与客户服务", active: true }, a.cookie);
+  await request("admin/dictionary", "POST", { namespace: "template.category", code: "集成验证分类", label: "集成验证分类" }, a.cookie);
+  await request("admin/dictionary", "POST", { namespace: "template.category", code: "集成验证分类已修改", label: "集成验证分类已修改", edit: true, previousCode: "集成验证分类" }, a.cookie);
+  const addedSystemDictionary = (await request("admin/dictionary", "GET", undefined, a.cookie)).data;
+  assert.equal(addedSystemDictionary.find((entry: { namespace: string; code: string }) => entry.namespace === "template.category" && entry.code === "集成验证分类")?.active, false);
+  assert(addedSystemDictionary.some((entry: { namespace: string; code: string; label: string; active: boolean }) => entry.namespace === "template.category" && entry.code === "集成验证分类已修改" && entry.label === "集成验证分类已修改" && entry.active));
+  // 统一树接口支持建根、建子项、编辑 JSON 属性和持久化同级排序。
+  await request("admin/dictionary/tree", "POST", {
+    parentId: null,
+    key: "integration.dictionary",
+    value: "集成验证字典",
+    attributes: { scope: "integration" },
+    active: true,
+    sort: 90,
+  }, a.cookie);
+  let dictionaryTree = (await request("admin/dictionary/tree", "GET", undefined, a.cookie)).data;
+  const dictionaryRoot = dictionaryTree.find((node: { key: string; parentId: string | null }) => node.key === "integration.dictionary" && node.parentId === null);
+  assert(dictionaryRoot);
+  await request("admin/dictionary/tree", "POST", {
+    parentId: dictionaryRoot.id,
+    key: "first",
+    value: "第一项",
+    attributes: { source: "before-edit" },
+    active: true,
+    sort: 0,
+  }, a.cookie);
+  await request("admin/dictionary/tree", "POST", {
+    parentId: dictionaryRoot.id,
+    key: "second",
+    value: "第二项",
+    attributes: {},
+    active: true,
+    sort: 1,
+  }, a.cookie);
+  dictionaryTree = (await request("admin/dictionary/tree", "GET", undefined, a.cookie)).data;
+  const dictionaryChild = dictionaryTree.find((node: { key: string; parentId: string }) => node.key === "first" && node.parentId === dictionaryRoot.id);
+  assert(dictionaryChild);
+  await request("admin/dictionary/tree", "POST", {
+    id: dictionaryChild.id,
+    parentId: dictionaryRoot.id,
+    key: "first",
+    value: "修改后的第一项",
+    attributes: { source: "after-edit" },
+    active: true,
+    sort: 0,
+  }, a.cookie);
+  const siblingIds = dictionaryTree.filter((node: { parentId: string | null }) => node.parentId === dictionaryRoot.id).map((node: { id: string }) => node.id).reverse();
+  await request("admin/dictionary/tree", "POST", { parentId: dictionaryRoot.id, ids: siblingIds }, a.cookie);
+  dictionaryTree = (await request("admin/dictionary/tree", "GET", undefined, a.cookie)).data;
+  assert.deepEqual(dictionaryTree.filter((node: { parentId: string | null }) => node.parentId === dictionaryRoot.id).sort((x: { sort: number }, y: { sort: number }) => x.sort - y.sort).map((node: { id: string }) => node.id), siblingIds);
+  assert((await request("admin/dictionary", "GET", undefined, a.cookie)).data.some((node: { namespace: string; code: string; label: string; metadata: Record<string, unknown> }) => node.namespace === "integration.dictionary" && node.code === "first" && node.label === "修改后的第一项" && node.metadata.source === "after-edit"));
   await request("admin/template-dictionary", "POST", categoryEntry, a.cookie);
   await request("admin/template-dictionary", "POST", categoryEntry, a.cookie, 409);
   template.category = categoryEntry.label;
@@ -445,14 +535,15 @@ async function main() {
   const resavedTemplate = (await request("admin/templates/premium-test", "GET", undefined, a.cookie)).data;
   assert.equal(resavedTemplate.position, savedTemplate.position);
   console.log("PASS template dictionary rejects duplicates, preserves existing labels and appends new templates");
-  await request(
-    "admin/templates/premium-test",
-    "POST",
-    { active: true },
-    a.cookie,
-  );
+  // 直接发布要使用本次提交的两项字典值，而不是上一版草稿的值。
+  await request("admin/templates", "POST", {
+    template: { ...template, role: "产品设计师", category: "设计创意", appearance },
+    publish: true,
+  }, a.cookie);
   const catalogEntry = (await publishedTemplates()).find((entry) => entry.id === template.id);
   assert(catalogEntry && "publishedTheme" in catalogEntry);
+  assert.equal(catalogEntry.role, "产品设计师");
+  assert.equal(catalogEntry.category, "设计创意");
   assert.deepEqual(catalogEntry.publishedTheme, { style: template.layout, css: template.css });
   assert.equal(catalogEntry.sidebarWidth, template.sidebarWidth);
   assert.equal(catalogEntry.markdown, template.markdown);

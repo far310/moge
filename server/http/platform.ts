@@ -100,7 +100,7 @@ export async function handlePlatformRequest(
     );
     return json(
       {
-        message: "服务暂不可用，请稍后重试；未同步改动仍保留在当前设备",
+        message: "服务暂不可用，请稍后重试",
         code: "SERVICE_ERROR",
       },
       503,

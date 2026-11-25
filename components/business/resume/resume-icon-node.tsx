@@ -20,7 +20,7 @@ function ResumeIconView({ node }: NodeViewProps) {
       aria-label={definition?.label || node.attrs.name}
       title={definition?.label || node.attrs.name}
     >
-      <ResumeIcon name={node.attrs.name} />
+      <ResumeIcon name={node.attrs.name} style={{ color: node.attrs.color ?? undefined }} />
     </NodeViewWrapper>
   );
 }

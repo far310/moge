@@ -1,0 +1,284 @@
+/* 只读正文保留纸面外观，编辑区才显示输入控件。 */
+.rich-content[contenteditable="true"] .skill-progress-readonly,
+.rich-content[contenteditable="false"] .skill-progress-slider {
+  display: none;
+}
+
+.skill-progress-node {
+  min-width: 0;
+
+  /* 技能条可以比触控区域更薄，仍然能直接抓住轨道。 */
+  .skill-progress-slider {
+    display: block;
+    min-width: 0;
+  }
+
+  .skill-progress-slider-track {
+    display: block;
+    height: max(24px, var(--skill-track-height));
+    border-inline: 0;
+    background: transparent;
+    cursor: pointer;
+
+    &::before {
+      position: absolute;
+      inset-inline: 0;
+      inset-block-start: var(--skill-track-center);
+      height: var(--skill-track-height);
+      border-radius: 999px;
+      background: var(--skill-track-color);
+      transform: translateY(-50%);
+      content: "";
+    }
+
+    .resume-skill-progress-fill {
+      inset-block-start: var(--skill-track-center);
+      height: var(--skill-track-height);
+      border-radius: 999px;
+      background: var(--skill-bar-color);
+      transform: translateY(-50%);
+    }
+  }
+
+  .skill-progress-slider-thumb {
+    inset-block-start: var(--skill-track-center);
+    width: 16px;
+    height: 16px;
+    background: var(--skill-bar-color);
+
+    &::after {
+      width: 8px;
+      height: 8px;
+    }
+  }
+}
+
+/* 共享可编辑 DOM 中的两个正文节点分别对齐到名称行和轨道右侧。 */
+.rich-content .skill-progress-edit-layout {
+  /* 轨道画在点击区域靠名称的一侧，减少视觉间隙。 */
+  --skill-track-center: calc(50% + 2px);
+  display: grid;
+  width: var(--skill-width, 100%);
+  max-width: 100%;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 0.45em;
+  align-items: center;
+  grid-template-areas: "track level" "name name";
+}
+
+.rich-content .skill-progress-edit-layout[data-label-position="above"] {
+  --skill-track-center: calc(50% - 2px);
+  grid-template-areas: "name name" "track level";
+}
+
+.skill-progress-text-content,
+.skill-progress-text-content > [data-node-view-content-react] {
+  display: contents;
+}
+
+.skill-progress-edit-layout :is([data-resume-skill-label], .skill-progress-legacy-label) {
+  grid-area: name;
+  min-height: 1lh;
+  padding-inline-end: 28px;
+  line-height: 1.25;
+}
+
+.skill-progress-edit-layout [data-resume-skill-level],
+.skill-progress-level-action {
+  grid-area: level;
+  max-width: 10em;
+  font-size: 0.9em;
+}
+
+.skill-progress-track-control { grid-area: track; min-width: 0; }
+
+.skill-progress-label-handle {
+  grid-area: name;
+  z-index: 1;
+  justify-self: end;
+
+  button {
+    height: 20px;
+    width: 24px;
+    min-width: 24px;
+    min-height: 20px;
+    cursor: ns-resize;
+    touch-action: none;
+    opacity: 0.55;
+  }
+}
+
+.skill-progress-edit-layout[data-level-empty] [data-resume-skill-level] {
+  min-width: 1.6em;
+  z-index: 1;
+}
+
+.skill-progress-level-button {
+  min-width: 0;
+  min-height: 24px;
+  height: auto;
+  padding: 2px 3px;
+  font: inherit;
+  color: inherit;
+}
+
+.skill-progress-level-action[data-add-level] {
+  z-index: 2;
+  opacity: 0;
+}
+
+.skill-progress-node:hover .skill-progress-level-action[data-add-level],
+.skill-progress-level-action[data-add-level]:focus-within { opacity: 1; }
+
+.rich-content[contenteditable="false"] :is(.skill-progress-level-button, .skill-progress-label-handle, [data-add-level]) {
+  display: none;
+}
+
+.skill-progress-node[data-skill-label-drop="above"] .skill-progress-track-control {
+  box-shadow: 0 -2px var(--accent);
+}
+
+.skill-progress-node[data-skill-label-drop="below"] .skill-progress-track-control {
+  box-shadow: 0 2px var(--accent);
+}
+
+/* 尺寸浮层收窄，预设和精调共用同一位置。 */
+.skill-progress-block-settings {
+  display: grid;
+  width: min(14rem, calc(100vw - 2rem));
+  max-height: min(24rem, 64dvh);
+  overflow: auto;
+  overscroll-behavior: contain;
+  gap: 0.45rem;
+  padding: 0.5rem;
+  font-size: 0.8125rem;
+
+  &[data-section="size"] {
+    width: min(11rem, calc(100vw - 2rem));
+  }
+}
+
+.skill-progress-settings-title {
+  margin: 0;
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.skill-progress-settings-section {
+  display: grid;
+  min-width: 0;
+  gap: 0.35rem;
+
+  &[data-divider] {
+    padding-block-start: 0.55rem;
+    border-top: 1px solid var(--editor-simple-toolbar-border);
+  }
+}
+
+.skill-progress-preset-row {
+  display: grid;
+  grid-template-columns: 2.15em minmax(0, 1fr) 2.9em;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+/* 只收紧技能尺寸的分段控件。显式设置高度，以覆盖 HeroUI 在不同断点的默认高度。 */
+.skill-progress-block-settings .skill-progress-presets {
+  width: 100%;
+  min-width: 0;
+  gap: 1px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--muted) 8%, transparent);
+
+  .toggle-button {
+    flex: 1 1 0;
+    min-width: 0;
+    height: 24px;
+    min-height: 24px;
+    padding: 0;
+    border-radius: 5px;
+    color: var(--muted);
+    line-height: 1;
+
+    &[data-hovered="true"] {
+      background: color-mix(in srgb, var(--muted) 12%, transparent);
+    }
+
+    &[data-selected="true"] {
+      background: var(--accent-soft);
+      color: var(--accent-soft-foreground);
+      box-shadow: none;
+    }
+
+    &[data-focus-visible="true"] {
+      outline-offset: -2px;
+    }
+  }
+}
+
+.skill-progress-current-size {
+  color: var(--muted);
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* 两个视图共用标题行，滑块尺寸沿用排版抽屉的细轨道与圆形滑块。 */
+.skill-progress-block-settings .skill-progress-mode-button.tiptap-button {
+  min-width: 0;
+  min-height: 24px;
+  white-space: nowrap;
+}
+
+.skill-progress-precise-fields {
+  display: grid;
+  gap: 0.4rem;
+
+  .studio-slider {
+    gap: 2px;
+    margin-block: 0;
+  }
+
+  .studio-slider :is(.label, .slider__output) {
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 1.35;
+  }
+
+  .slider__track {
+    height: 7px;
+    margin-block: 6px;
+    border-inline-width: 7px;
+
+    &::before {
+      position: absolute;
+      inset: -7px;
+      content: "";
+    }
+  }
+
+  .slider__thumb {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+
+    &::after {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+    }
+  }
+}
+
+.skill-progress-color-reset {
+  justify-self: end;
+  min-height: 24px;
+  height: auto;
+  font-size: 0.75rem;
+}
+
+.skill-progress-swatches {
+  flex-wrap: wrap;
+}

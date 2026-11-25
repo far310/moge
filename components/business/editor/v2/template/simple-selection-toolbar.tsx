@@ -4,10 +4,13 @@ import { closeHistory } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { TextSelection } from "@tiptap/pm/state";
 import { useEditorState, type Editor } from "@tiptap/react";
-import { Bold, CaseLower, CaseUpper, ChevronDown, ChevronRight, Code2, Copy, Ellipsis, Eraser, Heading1, Heading2, Heading3, Heading4, Italic, List, ListOrdered, ListTodo, Pilcrow, Sparkles, Strikethrough, Type, Underline } from "lucide-react";
+import { parseColor, type Color } from "@heroui/react";
+import { Bold, CaseLower, CaseUpper, ChevronDown, ChevronRight, Code2, Copy, Ellipsis, Eraser, Heading1, Heading2, Heading3, Heading4, Italic, List, ListOrdered, ListTodo, PaintBucket, Pilcrow, Sparkles, Strikethrough, Type, Underline } from "lucide-react";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { useNotice } from "@/components/common/feedback/notice-provider";
 import { resumeTextFonts } from "@/features/resume/markdown/text-fonts";
+import { resumeTextColors } from "@/features/resume/markdown/text-colors";
+import { CustomColorPanel } from "@/components/business/editor/shared/appearance/custom-color-controls";
 import { OverlayContainerContext } from "./hooks/use-overlay-container";
 import { ContextToolPosition } from "./simple-context-tools";
 import { readTextSelection, type InlineAIRequest, type SelectionAction } from "./simple-inline-ai-target";
@@ -16,6 +19,7 @@ import { Button } from "./tiptap-ui-primitive/button";
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuPortal, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from "./tiptap-ui-primitive/dropdown-menu";
 import { ColorHighlightPopover } from "./tiptap-ui/color-highlight-popover";
 import { LinkPopover } from "./tiptap-ui/link-popover";
+import { VisualFontSizeMenu } from "./simple-toolbar-menus";
 import { MarkButton } from "./tiptap-ui/mark-button";
 
 /** 块类型入口复用编辑器现有的标题和列表命令。 */
@@ -68,7 +72,16 @@ function readFormatRange(editor: Editor) {
   const level = editor.getAttributes("heading").level;
   const block = ["taskList", "orderedList", "bulletList"].find((type) => editor.isActive(type))
     ?? (level && editor.isActive("heading", { level }) ? `h${level}` : "paragraph");
-  return { from: selection.from, to: selection.to, block, font: fonts.size === 1 ? fonts.values().next().value : undefined, ai: !!readTextSelection(editor) };
+  return { from: selection.from, to: selection.to, block, skillLabel: ["skillProgressLabel", "skillProgressLevel"].includes(selection.$from.parent.type.name), font: fonts.size === 1 ? fonts.values().next().value : undefined, ai: !!readTextSelection(editor) };
+}
+
+/** 在当前文字选区内找到图标原子节点的位置。 */
+function selectedIconPositions(editor: Editor, from: number, to: number) {
+  const positions: number[] = [];
+  editor.state.doc.nodesBetween(from, to, (node, position) => {
+    if (node.type.name === "resumeIcon") positions.push(position);
+  });
+  return positions;
 }
 
 /** 保留右键触发时的选区和原稿，菜单里的命令不得作用到随后变化的正文。 */
@@ -98,8 +111,11 @@ export function SimpleSelectionToolbar({ editor, surface, paused, onOpenAI }: {
   const [selecting, setSelecting] = useState(false);
   const [dismissed, setDismissed] = useState(false);
   const [context, setContext] = useState<SelectionContext | null>(null);
+  const [iconCustomOpen, setIconCustomOpen] = useState(false);
+  const [iconCustomColor, setIconCustomColor] = useState<Color>(() => parseColor("#5969d8"));
   const from = range?.from;
   const to = range?.to;
+  const iconPositions = from !== undefined && to !== undefined ? selectedIconPositions(editor, from, to) : [];
   const reference = useMemo(() => from === undefined || to === undefined ? null : {
     contextElement: editor.view.dom,
     getBoundingClientRect() {
@@ -211,6 +227,17 @@ export function SimpleSelectionToolbar({ editor, surface, paused, onOpenAI }: {
     else if (resumeTextFonts.some(({ id }) => id === font)) command.setMark("resumeTextFont", { font }).run();
   }
 
+  /** 仅修改选区中的图标节点属性，不触碰相邻正文的文字颜色。 */
+  function setSelectedIconColor(color: string | null) {
+    if (from === undefined || to === undefined || !readFormatRange(editor)) return;
+    const tr = editor.state.tr;
+    for (const position of selectedIconPositions(editor, from, to)) {
+      const node = tr.doc.nodeAt(position);
+      if (node?.type.name === "resumeIcon") tr.setNodeAttribute(position, "color", color);
+    }
+    if (tr.docChanged) editor.view.dispatch(tr);
+  }
+
   /** 捕获原选区后打开共用面板，浮条和右键菜单本身均不发送正文。 */
   function startAI(action: SelectionAction) {
     const selection = readTextSelection(editor);
@@ -250,7 +277,8 @@ export function SimpleSelectionToolbar({ editor, surface, paused, onOpenAI }: {
                 <SimpleImproveItems onSelect={startAI} />
               </DropdownMenuContent>
             </DropdownMenu>}
-            <div className="simple-selection-group">
+            {/* 技能名称和正文共用行内格式，名称所在块不参与标题或列表转换。 */}
+            {!range.skillLabel && <div className="simple-selection-group">
               <DropdownMenu modal={false}>
                 <DropdownMenuTrigger asChild>
                   <Button type="button" variant="ghost" aria-label="选区块类型" tooltip="块类型"><currentBlock.Icon className="tiptap-button-icon" /><span>{currentBlock.label}</span><ChevronDown className="tiptap-button-dropdown-small" /></Button>
@@ -259,7 +287,7 @@ export function SimpleSelectionToolbar({ editor, surface, paused, onOpenAI }: {
                   {blockFormats.map(({ key, label, Icon, run }) => <DropdownMenuItem key={key} data-active-state={key === range.block ? "on" : "off"} onSelect={() => { if (key !== range.block && readFormatRange(editor)) run(editor); }}><Icon />{label}</DropdownMenuItem>)}
                 </DropdownMenuContent>
               </DropdownMenu>
-            </div>
+            </div>}
             <div className="simple-selection-group">
               <MarkButton type="bold" tabIndex={0} />
               <MarkButton type="italic" tabIndex={0} />
@@ -270,6 +298,22 @@ export function SimpleSelectionToolbar({ editor, surface, paused, onOpenAI }: {
             <div className="simple-selection-group">
               <LinkPopover autoOpenOnLinkActive={false} />
               <ColorHighlightPopover />
+              {iconPositions.length > 0 && <DropdownMenu modal={false}>
+                <DropdownMenuTrigger asChild><Button type="button" variant="ghost" aria-label="图标颜色" tooltip="图标颜色"><PaintBucket className="tiptap-button-icon" /></Button></DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="simple-selection-dropdown simple-editor-context-menu">
+                  <DropdownMenuLabel>图标颜色</DropdownMenuLabel>
+                  {!iconCustomOpen ? <>
+                    <DropdownMenuItem onSelect={() => setSelectedIconColor(null)}>跟随正文</DropdownMenuItem>
+                    {resumeTextColors.map((color) => <DropdownMenuItem key={color.key} onSelect={() => setSelectedIconColor(color.text)}><span className="simple-block-color-swatch" style={{ color: color.text }}>A</span>{color.label}</DropdownMenuItem>)}
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem onSelect={(event) => { event.preventDefault(); setIconCustomColor(parseColor("#5969d8")); setIconCustomOpen(true); }}>自定义颜色</DropdownMenuItem>
+                  </> : <>
+                    <DropdownMenuItem onSelect={(event) => { event.preventDefault(); setIconCustomOpen(false); }}>返回颜色</DropdownMenuItem>
+                    <CustomColorPanel color={iconCustomColor} onChange={setIconCustomColor} onApply={(color) => { setSelectedIconColor(color); setIconCustomOpen(false); }} />
+                  </>}
+                </DropdownMenuContent>
+              </DropdownMenu>}
+              <VisualFontSizeMenu editor={editor} />
               <DropdownMenu modal={false}>
                 <DropdownMenuTrigger asChild>
                   <Button type="button" variant="ghost" aria-label="局部字体" tooltip="局部字体" data-active-state={range.font && range.font !== "inherit" ? "on" : "off"}><Type className="tiptap-button-icon" /><ChevronDown className="tiptap-button-dropdown-small" /></Button>

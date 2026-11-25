@@ -1,0 +1,75 @@
+/* 纸面和可视化正文共用技能名称、等级和条形的模板默认样式。 */
+:is(.resume-paper, .rich-content) .resume-skill-progress {
+  --skill-track-height: var(--skill-height, 0.48em);
+  --skill-track-color: color-mix(in srgb, currentColor 10%, transparent);
+  --skill-bar-color: var(--skill-fill-color, var(--resume-color, var(--accent, currentColor)));
+  display: flex;
+  flex-direction: column;
+  margin-block: 0.55em;
+  break-inside: avoid;
+  overflow-wrap: anywhere;
+  color: var(--skill-text-color, inherit);
+  font-family: var(--skill-font, inherit);
+  font-size: var(--skill-font-size, inherit);
+}
+
+/* 宽度跟随当前栏，等级文字预留空间并在窄栏换行。 */
+.resume-skill-progress-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  width: var(--skill-width, 100%);
+  max-width: 100%;
+  gap: 0.45em;
+}
+
+.resume-skill-progress-summary[data-has-level] {
+  grid-template-columns: minmax(0, 1fr) minmax(0, auto);
+}
+
+.resume-skill-progress-track {
+  display: block;
+  overflow: hidden;
+  height: var(--skill-track-height);
+  border-radius: 999px;
+  background: var(--skill-track-color);
+  print-color-adjust: exact;
+}
+
+.resume-skill-progress-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--skill-bar-color);
+}
+
+.resume-skill-progress-level {
+  max-inline-size: 10em;
+  font-size: 0.9em;
+  line-height: 1.25;
+
+  p { margin: 0; }
+}
+
+
+/* 名称顺序由同一属性决定，预览使用正文的段内格式。 */
+.resume-skill-progress[data-label-position="below"] > .resume-skill-progress-summary {
+  order: -1;
+}
+
+/* 名称与轨道行等宽，且不继承右侧布局的文字对齐。 */
+.resume-skill-progress > :is(.resume-skill-progress-label, [data-resume-skill-label-content]) {
+  width: var(--skill-width, 100%);
+  max-width: 100%;
+  line-height: 1.25;
+
+  p {
+    margin: 0;
+    text-align: inherit;
+  }
+}
+
+/* 纸面、可编辑名称和剪贴板统一使用技能自身的对齐属性。 */
+.resume-skill-progress :is(.resume-skill-progress-label, [data-resume-skill-label], .skill-progress-legacy-label) {
+  text-align: var(--skill-label-align, left);
+}

@@ -171,6 +171,25 @@ export const systemDictionaryRows = moge.table(
   },
   (t) => [primaryKey({ columns: [t.namespace, t.code] })],
 );
+/** 父字典和子词条共用 key/value/JSON 属性的树节点模型。 */
+export const systemDictionaryNodes = moge.table(
+  "system_dictionary_nodes",
+  {
+    id: uuid().defaultRandom().primaryKey(),
+    parentId: uuid("parent_id"),
+    key: text().notNull(),
+    value: text().notNull(),
+    attributes: jsonb().$type<Record<string, unknown>>().notNull().default({}),
+    active: boolean().notNull().default(true),
+    sort: integer().notNull().default(0),
+    createdAt: created(),
+  },
+  (t) => [
+    index("system_dictionary_nodes_parent_sort").on(t.parentId, t.sort),
+    uniqueIndex("system_dictionary_nodes_root_key").on(t.key).where(sql`${t.parentId} IS NULL`),
+    uniqueIndex("system_dictionary_nodes_sibling_key").on(t.parentId, t.key).where(sql`${t.parentId} IS NOT NULL`),
+  ],
+);
 /** 兼容已部署的 0008 迁移表；新业务统一读写 system_dictionary。 */
 export const templateDictionaryRows = moge.table(
   "template_dictionary",

@@ -2,15 +2,18 @@
 
 import { normalizeResumeImageUrl, resumeMarkdownLimit } from "@/features/resume/markdown/image";
 import { markdownHardBreak } from "@/features/resume/markdown/hard-break";
+import { formatParallelLayout } from "@/features/resume/markdown/parallel-layout";
 import { formatColumnBlock } from "@/features/resume/markdown/columns";
-import { assignMarkdownToColumns, splitMarkdownColumns } from "@/features/editor/content/markdown-layout-selection";
+import { assignMarkdownToColumns, assignMarkdownToParallel, parallelSourceInsertion, splitMarkdownColumns } from "@/features/editor/content/markdown-layout-selection";
+import { findInlineFormatEnd } from "@/features/editor/content/markdown-text-colors";
+import { readResumeTextSizeTag } from "@/features/resume/markdown/text-size";
 import { useNotice } from "@/components/common/feedback/notice-provider";
 import { useMemo, useState, type RefObject, type ReactNode } from "react";
 import { Button, TextField, Label, Input, FieldError, ColorArea, ColorField, ColorPicker, ColorSlider, ColorSwatch, parseColor } from "@heroui/react";
 import { Dialog } from "@/components/ui/overlay/dialog";
 import type { MarkdownSourceHandle } from "./markdown-source";
 import { SimpleToolbar } from "../v2/template/simple-toolbar";
-import { ToolbarChoiceMenu, MoreFormattingMenu, InsertMenu, TextAlignmentMenu, type ToolbarChoice } from "../v2/template/simple-toolbar-menus";
+import { FontSizeMenu, ToolbarChoiceMenu, MoreFormattingMenu, InsertMenu, TextAlignmentMenu, type ToolbarChoice } from "../v2/template/simple-toolbar-menus";
 import { Button as TemplateButton } from "../v2/template/tiptap-ui-primitive/button";
 import { BoldIcon } from "../v2/template/tiptap-icons/bold-icon";
 import { ItalicIcon } from "../v2/template/tiptap-icons/italic-icon";
@@ -43,6 +46,8 @@ import {
   markdownAlignmentBlock,
   type MarkdownAlignment,
 } from "@/features/resume/markdown/alignment";
+
+import { defaultSkillProgress, formatSkillProgress } from "@/features/resume/markdown/skill-progress";
 
 /** 为源码模式复用 V2 工具栏，并将格式命令写回 CodeMirror 文档。 */
 export function MarkdownToolbar({
@@ -166,6 +171,30 @@ export function MarkdownToolbar({
     replace(start, end, content, selectionStart, selectionStart + selected.length);
     setColorPopoverOpen(false);
   }
+  /** 源码模式写入字号，已有范围直接更新其标签并保留正文和其他格式。 */
+  function applySize(size?: number) {
+    const { start, end } = selection();
+    const opening = size ? `<span data-resume-size="${size}">` : "";
+    const closing = "</span>";
+    const enclosing = [...markdown.matchAll(/<span data-resume-size="\d{1,2}">/g)].findLast((match) => {
+      const contentStart = match.index + match[0].length;
+      if (!readResumeTextSizeTag(match[0]) || contentStart > start) return false;
+      const offset = findInlineFormatEnd(markdown.slice(contentStart), "span");
+      return offset >= 0 && contentStart + offset >= end;
+    });
+    if (enclosing) {
+      const contentStart = enclosing.index + enclosing[0].length;
+      const contentEnd = contentStart + findInlineFormatEnd(markdown.slice(contentStart), "span");
+      const prefix = enclosing.index + opening.length;
+      const content = markdown.slice(contentStart, contentEnd);
+      replace(enclosing.index, contentEnd + closing.length,
+        size ? opening + content + closing : content, prefix + start - contentStart, prefix + end - contentStart);
+    } else if (size) {
+      const text = markdown.slice(start, end) || "文字";
+      replace(start, end, opening + text + closing, start + opening.length, start + opening.length + text.length);
+    }
+  }
+
   /** 打开自定义取色器，并按文字或高亮用途提供合适的初始色。 */
   function openCustomColor(kind: "text" | "highlight") {
     setCustomColor(parseColor(kind === "text" ? "#4388d1" : "#dff6e7"));
@@ -253,6 +282,28 @@ export function MarkdownToolbar({
     }),
   ), [markdown]);
 
+  /** 在 CodeMirror 当前完整块之后插入 Markdown，保留选中文字和对齐围栏。 */
+  function insertAfterBlock(block: string, keepTrailingLine = false) {
+    const blockEnd = sourceRef.current?.blockEnd() ?? markdown.length;
+    const aligned = alignmentBlocks.find((item) => item.start <= blockEnd && blockEnd < item.end);
+    const position = aligned?.end ?? blockEnd;
+    const before = markdown.slice(0, position);
+    const after = markdown.slice(position);
+    const prefix = !before || before.endsWith("\n\n") ? "" : before.endsWith("\n") ? "\n" : "\n\n";
+    // 在文末插入围栏时留出正文行，后续输入不会接到围栏关闭标记上。
+    const suffix = !after ? (keepTrailingLine ? "\n\n" : "")
+      : after.startsWith("\n\n") ? "" : after.startsWith("\n") ? "\n" : "\n\n";
+    const content = prefix + block + suffix;
+    if (!editable || !sourceRef.current || markdown.length + content.length > resumeMarkdownLimit) return false;
+    replace(position, position, content);
+    return true;
+  }
+
+  /** 写入和可视化节点共用的技能条 Markdown。 */
+  function insertSkillProgress() {
+    if (!insertAfterBlock(formatSkillProgress(defaultSkillProgress), true)) notice("插入技能进度条后会超过简历内容上限");
+  }
+
   /** 为选区命中的标题和段落写入对齐围栏，共用一次 CodeMirror 撤销记录。 */
   function align(value: MarkdownAlignment) {
     const targets = sourceRef.current?.alignmentTargets() ?? [];
@@ -338,6 +389,25 @@ export function MarkdownToolbar({
       const [left, right] = start === end ? ["左侧内容", "右侧内容"] : splitMarkdownColumns(markdown.slice(start, end));
       snippet(`::: left\n${left}\n:::\n::: right\n${right}\n:::`, true);
     },
+    /** 用与可视化相同的围栏插入空格，或将选区中的完整正文块并排。 */
+    parallel: () => {
+      const { start, end } = selection();
+      if (start === end) {
+        const position = parallelSourceInsertion(markdown, start);
+        const before = markdown.slice(0, position);
+        const after = markdown.slice(position);
+        const prefix = !before || before.endsWith("\n\n") ? "" : before.endsWith("\n") ? "\n" : "\n\n";
+        const suffix = after.startsWith("\n\n") ? "" : after.startsWith("\n") ? "\n" : "\n\n";
+        replace(position, position, prefix + formatParallelLayout(["", ""]) + suffix);
+        return;
+      }
+      const result = assignMarkdownToParallel(markdown, start, end);
+      if (!result) {
+        notice("请选择连续的正文段落或技能进度条");
+        return;
+      }
+      replace(result.start, result.end, formatParallelLayout(result.items));
+    },
     /** 有选区时保留源码正文并保存栏位分配；空光标沿用双栏模板。 */
     columns: () => {
       const { start, end } = selection();
@@ -407,6 +477,7 @@ export function MarkdownToolbar({
             <TemplateButton variant="ghost" aria-label="粗体" tooltip="粗体" data-active-state={formatStatus.bold ? "on" : "off"} onClick={actions.bold}><BoldIcon className="tiptap-button-icon" /></TemplateButton>
             <TemplateButton variant="ghost" aria-label="斜体" tooltip="斜体" data-active-state={formatStatus.italic ? "on" : "off"} onClick={actions.italic}><ItalicIcon className="tiptap-button-icon" /></TemplateButton>
             <TemplateButton variant="ghost" aria-label="下划线" tooltip="下划线" data-active-state={formatStatus.underline ? "on" : "off"} onClick={actions.underline}><UnderlineIcon className="tiptap-button-icon" /></TemplateButton>
+            <FontSizeMenu disabled={!editable} onChange={applySize} />
             <Popover open={colorPopoverOpen} onOpenChange={setColorPopoverOpen}>
               <PopoverTrigger asChild>
                 <TemplateButton variant="ghost" aria-label="文字颜色和高亮" tooltip="文字颜色和高亮" aria-expanded={colorPopoverOpen} className="simple-color-trigger" data-active-state={formatStatus.highlight ? "on" : "off"}>
@@ -459,7 +530,7 @@ export function MarkdownToolbar({
             <TemplateButton variant="ghost" aria-label="链接" tooltip="链接" onClick={actions.link}><LinkIcon className="tiptap-button-icon" /></TemplateButton>
           </>
         )}
-        menus={<><MoreFormattingMenu choices={markChoices} /><InsertMenu actions={{ layout: actions.layout, columns: actions.columns, rule: actions.rule, break: actions.break }} onImage={actions.image} onInsertIcon={onInsertIcon} onInsertTable={(rows, cols) => snippet(`| ${Array.from({ length: cols }, (_, i) => `标题 ${i + 1}`).join(" | ")} |\n| ${Array.from({ length: cols }, () => "---").join(" | ")} |\n${Array.from({ length: rows - 1 }, () => `| ${Array.from({ length: cols }, () => "内容").join(" | ")} |`).join("\n")}`, true)} disabled={!editable} /></>}
+        menus={<><MoreFormattingMenu choices={markChoices} /><InsertMenu actions={{ layout: actions.layout, columns: actions.columns, parallel: actions.parallel, rule: actions.rule, break: actions.break }} onImage={actions.image} onInsertIcon={onInsertIcon} onSkillProgress={insertSkillProgress} onInsertTable={(rows, cols) => snippet(`| ${Array.from({ length: cols }, (_, i) => `标题 ${i + 1}`).join(" | ")} |\n| ${Array.from({ length: cols }, () => "---").join(" | ")} |\n${Array.from({ length: rows - 1 }, () => `| ${Array.from({ length: cols }, () => "内容").join(" | ")} |`).join("\n")}`, true)} disabled={!editable} /></>}
         utilities={<><SearchAndReplaceButton aria-expanded={searchOpen} data-active-state={searchOpen ? "on" : "off"} onClick={() => setSearchOpen(true)} /><TemplateButton variant="ghost" aria-label={dark ? "切换浅色主题" : "切换深色主题"} tooltip={dark ? "浅色主题" : "深色主题"} onClick={() => setDark((value) => !value)}>{dark ? <SunIcon className="tiptap-button-icon" /> : <MoonStarIcon className="tiptap-button-icon" />}</TemplateButton></>}
       />
       <Dialog open={searchOpen} onClose={() => setSearchOpen(false)} title="查找和替换">
@@ -516,20 +587,10 @@ export function MarkdownToolbar({
               const text = `${insert.type === "image" ? "!" : ""}[${label.replace(/[\[\]\\]/g, "\\$&")}](${target.replace(/ /g, "%20").replace(/\(/g, "%28").replace(/\)/g, "%29")})`;
               // 图片独占一个 Markdown 块，可视化编辑器会将它还原成图片节点。
               if (insert.type === "image") {
-                // 使用当前块的末尾，协作更新后也能跟随 CodeMirror 映射后的选区。
-                const blockEnd = sourceRef.current?.blockEnd() ?? markdown.length;
-                const aligned = alignmentBlocks.find((block) => block.start <= blockEnd && blockEnd < block.end);
-                const position = aligned?.end ?? blockEnd;
-                const before = markdown.slice(0, position);
-                const after = markdown.slice(position);
-                const prefix = !before || before.endsWith("\n\n") ? "" : before.endsWith("\n") ? "\n" : "\n\n";
-                const suffix = !after || after.startsWith("\n\n") ? "" : after.startsWith("\n") ? "\n" : "\n\n";
-                const image = `${prefix}![简历图片](${target})${suffix}`;
-                if (markdown.length + image.length > resumeMarkdownLimit) {
+                if (!insertAfterBlock(`![简历图片](${target})`)) {
                   setError("插入图片后会超过简历内容上限");
                   return;
                 }
-                replace(position, position, image);
               } else {
                 replace(insert.start, insert.end, text);
               }

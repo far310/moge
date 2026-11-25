@@ -5,6 +5,7 @@ import {
   type Editor,
 } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
+import { applyParallelLayout, parallelDepth } from "@/features/editor/content/parallel-layout-node";
 import { afterEditorContentBlock } from "@/features/editor/content/column-content";
 import { assignSelectionToColumns, wrapSelectionInLayout } from "@/features/editor/content/layout-selection";
 import { Markdown } from "@tiptap/markdown";
@@ -35,6 +36,10 @@ import {
   MarkdownUnderline,
   RawHtml,
 } from "@/features/editor/content/tiptap-extensions";
+import { SkillProgressLevel, SkillProgressLabel } from "@/features/editor/content/skill-progress-node";
+import { defaultSkillProgress } from "@/features/resume/markdown/skill-progress";
+import { EditableSkillProgressNode } from "./skill-progress-node-view";
+import { EditableParallelLayoutNode } from "./parallel-layout-node-view";
 import { ResumeIconNode } from "@/components/business/resume/resume-icon-node";
 import { useNotice } from "@/components/common/feedback/notice-provider";
 import { isResumeImageDataUrl, normalizeResumeImageUrl, resumeMarkdownLimit } from "@/features/resume/markdown/image";
@@ -43,6 +48,7 @@ import { Button, TextField, Label, Input, FieldError } from "@heroui/react";
 import { syncMarkdown } from "@/features/editor/content/markdown-sync";
 import { MarkdownHighlight, MarkdownTextColor } from "@/features/editor/content/markdown-text-colors";
 import { MarkdownTextFont } from "@/features/editor/content/markdown-text-font";
+import { MarkdownTextSize } from "@/features/editor/content/markdown-text-size";
 import { MarkdownListItem, MarkdownOrderedList } from "@/features/editor/content/markdown-ordered-list";
 import { SimpleLayoutRows } from "../v2/template/simple-layout-rows";
 import { ImageUploadNode } from "../v2/template/tiptap-node/image-upload-node";
@@ -86,7 +92,7 @@ export type VisualSurfaceProps = {
   active: boolean;
   actions: Record<
     "heading1" | "heading2" | "bulletList" | "orderedList" | "blockquote" |
-    "rule" | "break" | "table" | "image" | "layout" | "columns",
+    "rule" | "break" | "table" | "image" | "skillProgress" | "layout" | "columns" | "parallel",
     () => void
   >;
   end?: ReactNode;
@@ -152,10 +158,15 @@ export function RichEditor({
       FlowColumnBlock,
       TwoColumnLane,
       TwoColumnBlock,
+      // 调宽和空格占位只在编辑视图注册。
+      EditableParallelLayoutNode,
       // 可视化分栏共用一行，原稿仍保留独立的 Markdown 围栏。
       SimpleLayoutRows,
       RawHtml,
       ResumeIconNode,
+      EditableSkillProgressNode,
+      SkillProgressLabel,
+      SkillProgressLevel,
       // 图片节点提供触屏缩放把手，尺寸写入共用原稿。
       MarkdownImage.configure({
         allowBase64: true,
@@ -185,6 +196,7 @@ export function RichEditor({
       MarkdownTextColor,
       MarkdownHighlight,
       MarkdownTextFont,
+      MarkdownTextSize,
       ...(collaboration
         ? [
             Collaboration.configure({
@@ -286,6 +298,41 @@ export function RichEditor({
       setUrlError("");
       setInsert(true);
     },
+    /** 插入并选中新技能块，正文中的控件可立即调整内容。 */
+    skillProgress: () => {
+      if (!editor?.isEditable || !editor.markdown) return;
+      const { selection: { $to }, schema } = editor.state;
+      const tr = editor.state.tr;
+      const label = schema.nodes.skillProgressLabel.create(null, schema.text(defaultSkillProgress.label));
+      const node = schema.nodes.skillProgress.create(null, label);
+      // 旧左右布局和双栏都在当前栏内插入，避免拆开当前正文块。
+      const layoutDepth = Array.from({ length: $to.depth }, (_, index) => index + 1)
+        .findLast((depth) => $to.node(depth).type.name === "layoutBlock");
+      const groupDepth = parallelDepth($to);
+      const emptyCell = groupDepth > 0 && $to.depth === groupDepth + 1
+        && $to.parent.type === schema.nodes.paragraph && !$to.parent.content.size;
+      // 从组内空段落插入技能条时填当前格，已有内容时紧接着新增一格。
+      const position = groupDepth ? (emptyCell ? $to.before(groupDepth + 1)
+        : $to.depth > groupDepth ? $to.after(groupDepth + 1) : $to.pos)
+        : layoutDepth !== undefined && $to.depth > layoutDepth
+          ? $to.after(layoutDepth + 1)
+          : afterEditorContentBlock($to);
+      const $position = tr.doc.resolve(position);
+      if (!$position.parent.canReplaceWith($position.index(), $position.index() + Number(emptyCell), node.type)) {
+        notice("当前选区无法插入技能进度条");
+        return;
+      }
+      const end = emptyCell ? position + $to.parent.nodeSize : position;
+      tr.replaceWith(position, end, node).setSelection(TextSelection.create(tr.doc, position + 2 + label.content.size));
+      if (editor.markdown.serialize(tr.doc.toJSON()).length > resumeMarkdownLimit) {
+        notice("插入技能进度条后会超过简历内容上限");
+        return;
+      }
+      editor.view.dispatch(tr.scrollIntoView());
+      editor.commands.focus();
+    },
+    /** 选区转成并排格，空光标插入两个可编辑格。 */
+    parallel: () => { if (editor) applyParallelLayout(editor, notice); },
     /** 在当前正文容器插入左右布局；有选区时按正文行分配内容。 */
     layout: () => {
       if (!editor?.isEditable) return;

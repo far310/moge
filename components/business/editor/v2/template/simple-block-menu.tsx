@@ -16,15 +16,21 @@ import {
 } from "@heroui/react";
 import { autoUpdate, hide, offset, size, useFloating } from "@floating-ui/react";
 import { DOMSerializer, Fragment, Slice, type Node as ProseMirrorNode } from "@tiptap/pm/model";
-import { NodeSelection, Selection, TextSelection } from "@tiptap/pm/state";
-import type { Editor } from "@tiptap/react";
+import { NodeSelection, Selection, TextSelection, type Transaction } from "@tiptap/pm/state";
+import { useEditorState, type Editor } from "@tiptap/react";
 import {
   ArrowDown, ArrowUp, ChevronRight, ClipboardCopy, Columns2, Columns3, Copy, Download, Eraser, GripVertical, SquareCode,
-  Link, List, ListChecks, ListOrdered, PaintBucket, Pilcrow, Plus, Quote, Repeat2, Shuffle, Trash2,
+  Link, List, ListChecks, ListOrdered, PaintBucket, Pilcrow, Plus, Quote, Repeat2, Ruler, Shuffle, SlidersHorizontal, Trash2,
 } from "lucide-react";
 import { useNotice } from "@/components/common/feedback/notice-provider";
 import { downloadResumeImage, getDownloadSource } from "./simple-image-download";
+import { skillProgressFromNode, updateSkillProgressAttribute } from "@/features/editor/content/skill-progress-node";
+import type { SkillProgress } from "@/features/resume/markdown/skill-progress";
+import { ContextToolPosition } from "./simple-context-tools";
+import { SimpleSkillSettings, type SkillSettingsSection } from "./simple-skill-settings";
 import { columnContentDepth } from "@/features/editor/content/column-content";
+import { applyParallelLayout, isParallelItem, parallelDepth } from "@/features/editor/content/parallel-layout-node";
+import { parallelColumns, parallelGaps, parallelLayoutSettings } from "@/features/resume/markdown/parallel-layout";
 import { assignSelectionToColumns, wrapSelectionInLayout } from "@/features/editor/content/layout-selection";
 import { resumeHeaderMarker } from "@/features/resume/markdown/section-column";
 import { resumeMarkdownLimit } from "@/features/resume/markdown/image";
@@ -34,7 +40,7 @@ import { Button } from "./tiptap-ui-primitive/button";
 import { layoutSelectionKey, moveLayoutSelection, readLayoutRows, type LayoutSelection } from "./simple-layout-rows";
 import { chapterSelectionKey, createChapterSelectionPlugin, findChapterAt, moveChapter, readChapterRanges } from "./simple-chapter-selection";
 import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuPortal,
+  DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuPortal, DropdownMenuRadioGroup, DropdownMenuRadioItem,
   DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuSub, DropdownMenuSubContent,
   DropdownMenuSubTrigger, DropdownMenuTrigger,
 } from "./tiptap-ui-primitive/dropdown-menu";
@@ -43,10 +49,12 @@ import {
 type Block = { index: number; from: number; dom: HTMLElement; node: ProseMirrorNode; parent: ProseMirrorNode };
 
 /** 拖放可命中块的边缘，也可将内容追加到一栏。 */
-type BlockDrop = { dom: HTMLElement; after: boolean; into?: boolean };
+type BlockDrop = { dom: HTMLElement; after: boolean; into?: boolean; parallel?: boolean };
 
 /** 色板条目为文字颜色或高亮颜色，空值表示清除该类行内颜色。 */
 type BlockColorChoice = { kind: ResumeTextColorKind; value: string | null; label: string };
+/** 六点菜单的自定义取色也覆盖图标节点属性。 */
+type CustomColorKind = ResumeTextColorKind | "icon";
 
 const colorSections = [
   { kind: "text", label: "文字颜色", defaultLabel: "默认文字颜色" },
@@ -83,7 +91,7 @@ function blockAt(editor: Editor, from: number): Block | null {
 
 /** 双栏内容容器与旧布局栏都允许给直接正文子块显示工具。 */
 const columnContentSelector = '[data-columns-flow="true"], [data-column]';
-const blockParentSelector = `${columnContentSelector}, [data-layout]`;
+const blockParentSelector = `${columnContentSelector}, [data-layout], [data-parallel]`;
 
 /** 找出该容器下的直接子块，列表和表格内部不会额外产生手柄。 */
 function directBlockElement(element: Element, container: HTMLElement): HTMLElement | null {
@@ -98,7 +106,9 @@ function findBlock(editor: Editor, element: HTMLElement | null, includeLane = fa
   if (!element || element.hidden || (!includeLane && element.matches("[data-column]"))) return null;
   const path = [element];
   for (let parent = element.parentElement; parent !== view.dom; parent = parent.parentElement) {
-    if (!parent?.matches(`${blockParentSelector}, [data-columns="true"]`)) return null;
+    // 宽度适配的内层网格不是文档节点，文档位置由外层并排组提供。
+    if (parent?.matches("[data-parallel]")) continue;
+    if (!parent?.matches(`${blockParentSelector}, [data-parallel-container], [data-columns="true"]`)) return null;
     path.push(parent);
   }
   let block: Block | null = null;
@@ -126,7 +136,7 @@ function getSelectedBlock(editor: Editor): Block | null {
   const columnDepth = columnContentDepth($from);
   // 旧布局嵌在双栏中时，触屏光标仍定位到旧布局的正文块。
   const insideLayout = $from.depth > columnDepth && $from.node(columnDepth + 1).type.name === "layoutBlock";
-  const parentDepth = columnDepth + Number(insideLayout);
+  const parentDepth = parallelDepth($from) || columnDepth + Number(insideLayout);
   // 节点选区已经在块的边缘；列表或表格中的光标仍定位到整个块。
   const from = $from.depth > parentDepth ? $from.before(parentDepth + 1) : $from.pos;
   const block = blockAt(editor, from);
@@ -148,8 +158,8 @@ const blockTypes = [
 function blockLabel(node: ProseMirrorNode) {
   if (node.type.name === "heading") return `${node.attrs.level} 级标题`;
   const labels: Record<string, string> = {
-    image: "图片", table: "表格", horizontalRule: "分割线",
-    layoutBlock: "布局块", twoColumnBlock: "双栏", flowColumnBlock: "双栏", rawHtml: "HTML 块",
+    image: "图片", table: "表格", horizontalRule: "分割线", skillProgress: "技能进度条",
+    parallelBlock: "并排布局", layoutBlock: "布局块", twoColumnBlock: "双栏", flowColumnBlock: "双栏", rawHtml: "HTML 块",
   };
   return blockTypes.find(({ id }) => id === node.type.name)?.label ?? labels[node.type.name] ?? "内容块";
 }
@@ -246,11 +256,63 @@ function canDropInsideLane(node: ProseMirrorNode) {
   return !["layoutBlock", "flowColumnBlock", "twoColumnBlock", "twoColumnLane"].includes(node.type.name);
 }
 
+/** 移出最后一格时一并移除组框，外层栏位只在必要时保留空段落。 */
+function removeParallelItem(tr: Transaction, block: Block) {
+  const $from = tr.doc.resolve(block.from);
+  const groupFrom = $from.before();
+  const groupEnd = $from.after();
+  const outer = tr.doc.resolve(groupFrom).parent;
+  if (outer.childCount === 1) tr.replaceWith(groupFrom, groupEnd, tr.doc.type.schema.nodes.paragraph.create());
+  else tr.delete(groupFrom, groupEnd);
+}
+
+/** 从六点拖到左边或右边，同组重排，跨组插入，两个独立块则形成新组。 */
+function moveToParallel(editor: Editor, live: Block, anchor: Block, after: boolean, notice: (message: string) => void) {
+  const { tr } = editor.state;
+  if (!isParallelItem(live.node) || !isParallelItem(anchor.node)) return;
+  const { parallelBlock, paragraph } = editor.schema.nodes;
+  const inGroup = anchor.parent.type === parallelBlock;
+  if (!inGroup && !anchor.parent.canReplaceWith(anchor.index, anchor.index + 1, parallelBlock)) return;
+
+  const end = live.from + live.node.nodeSize;
+  if (live.parent.type === parallelBlock && live.parent.childCount === 1) removeParallelItem(tr, live);
+  else if (live.parent.childCount === 1) tr.replaceWith(live.from, end, paragraph.create());
+  else tr.delete(live.from, end);
+
+  const from = tr.mapping.map(anchor.from, 1);
+  const to = from + anchor.node.nodeSize;
+  let placed = from;
+  if (!inGroup) {
+    const pair = after ? [anchor.node, live.node] : [live.node, anchor.node];
+    tr.replaceWith(from, to, parallelBlock.create(null, pair));
+    placed = from + 1 + (after ? anchor.node.nodeSize : 0);
+  } else if (anchor.node.type === paragraph && !anchor.node.content.size) {
+    // 拖到空格边缘直接填满该格，不额外留下一个空位。
+    tr.replaceWith(from, to, live.node);
+  } else {
+    placed = after ? to : from;
+    tr.insert(placed, live.node);
+  }
+  if ((editor.markdown?.serialize(tr.doc.toJSON()).length ?? 0) > resumeMarkdownLimit) {
+    notice("并排后会超过简历内容上限");
+    return;
+  }
+  tr.setSelection(NodeSelection.isSelectable(live.node)
+    ? NodeSelection.create(tr.doc, placed)
+    : Selection.near(tr.doc.resolve(placed + 1)));
+  editor.view.dispatch(tr.scrollIntoView());
+  editor.view.focus();
+}
+
 /** 在一次事务内换栏或排序，保留空栏、原有格式和一级标题的页眉锚点。 */
-function moveToEdge(editor: Editor, source: Block, target: BlockDrop) {
+function moveToEdge(editor: Editor, source: Block, target: BlockDrop, notice: (message: string) => void) {
   const live = findBlock(editor, source.dom);
   const anchor = findBlock(editor, target.dom, target.into);
   if (!editor.isEditable || !live || live.node !== source.node || !anchor || live.dom === anchor.dom) return;
+  if (target.parallel) {
+    moveToParallel(editor, live, anchor, target.after, notice);
+    return;
+  }
   const { doc, tr } = editor.state;
   const end = live.from + live.node.nodeSize;
   const insert = target.into
@@ -274,6 +336,8 @@ function moveToEdge(editor: Editor, source: Block, target: BlockDrop) {
   }
   if (isTitle && live.parent === doc && $target.depth > 0) {
     tr.replaceWith(live.from, end, editor.schema.nodes.rawHtml.create({ raw: resumeHeaderMarker }));
+  } else if (live.parent.type.name === "parallelBlock" && live.parent.childCount === 1) {
+    removeParallelItem(tr, live);
   } else if (live.parent.childCount === 1) {
     tr.replaceWith(live.from, end, editor.schema.nodes.paragraph.create());
   } else {
@@ -319,9 +383,13 @@ export function SimpleBlockMenu({ editor, surface, paused, onInsert }: {
   const [hovered, setHovered] = useState<HTMLElement | null>(null);
   const [hoveredLayout, setHoveredLayout] = useState<HTMLElement | null>(null);
   const [locked, setLocked] = useState<Block | null>(null);
+  // 设置浮层与块菜单共用入口，同时跟随仍在正文中的原技能条。
+  const [skillTarget, setSkillTarget] = useState<{
+    dom: HTMLElement; section: SkillSettingsSection; anchor?: HTMLButtonElement;
+  } | null>(null);
   const [recentColors, setRecentColors] = useState<BlockColorChoice[]>([]);
   // 保存触发取色的块和锚点；关闭 Radix 菜单后，取色浮层不跟随鼠标换块。
-  const [customPicker, setCustomPicker] = useState<{ kind: ResumeTextColorKind; target: Block } | null>(null);
+  const [customPicker, setCustomPicker] = useState<{ kind: CustomColorKind; target: Block } | null>(null);
   const colorAnchor = useRef<HTMLButtonElement>(null);
   const openingColorPopover = useRef(false);
   // 保留 HeroUI 的颜色对象，避免每次拖动后转成 HEX 丢失灰色或黑色的色相。
@@ -332,14 +400,19 @@ export function SimpleBlockMenu({ editor, surface, paused, onInsert }: {
   const notice = useNotice();
   const dom = editor.view.dom;
   const boundary = surface.closest<HTMLElement>(".rich-scroll") ?? undefined;
+  const selection = useEditorState({ editor, selector: ({ editor }) => editor.state.selection });
+  const selectionBlock = getSelectedBlock(editor);
+  const skillSelected = selectionBlock?.node.type.name === "skillProgress" ? selectionBlock : null;
+  const trackSelected = skillSelected && selection instanceof NodeSelection;
   const documentNode = editor.state.doc;
   const chapters = useMemo(() => readChapterRanges(documentNode), [documentNode]);
   const selectedLayout = layoutSelectionKey.getState(editor.state);
   const selectedChapter = chapterSelectionKey.getState(editor.state);
   const block = paused ? null : locked
+    ?? findBlock(editor, skillTarget?.dom ?? null)
     ?? (customPicker && findBlock(editor, customPicker.target.dom))
     ?? (selectedChapter && blockAt(editor, selectedChapter.handle))
-    ?? findBlock(editor, hovered) ?? getSelectedBlock(editor);
+    ?? findBlock(editor, hovered) ?? selectionBlock;
   const layoutHoverBlock = hoveredLayout && findBlock(editor, hoveredLayout);
   const hoveringLayoutFrame = hovered === hoveredLayout || !!hovered?.closest(".simple-layout-grip");
   const current = locked ? findBlock(editor, locked.dom)
@@ -348,9 +421,10 @@ export function SimpleBlockMenu({ editor, surface, paused, onInsert }: {
   const available = valid && !hasPendingUpload(current.node);
   const currentIsLayout = current?.node.type.name === "layoutBlock";
   const currentDom = current?.dom;
+  const currentType = current?.node.type.name;
   const currentChapter = current && findChapterAt(chapters, current.from);
   const { refs, floatingStyles, isPositioned, middlewareData } = useFloating({
-    // 块手柄以目标块顶部定位，只有目标比按钮行矮时才上移到垂直居中。
+    // 一般块从顶部定位，短参考区域（含技能条中心线）与按钮行垂直居中。
     placement: "left-start",
     strategy: "fixed",
     whileElementsMounted: autoUpdate,
@@ -360,16 +434,35 @@ export function SimpleBlockMenu({ editor, surface, paused, onInsert }: {
       })),
       hide({ boundary, padding: { top: 44 } }),
       size({ apply({ elements, rects }) {
-        // 选中提示沿用手柄的定位参考，滚动时和正文块一起移动。
+        // 技能条手柄沿轨道移动，选中提示仍应从整个技能块顶部开始。
+        const reference = elements.reference;
+        const track = "contextElement" in reference ? reference.contextElement : undefined;
+        const skillBlock = track?.matches(".skill-progress-slider-track") ? track.closest(".node-skillProgress") : null;
+        const skillRect = skillBlock?.getBoundingClientRect();
+        if (skillRect) {
+          const top = skillRect.top - reference.getBoundingClientRect().top + rects.floating.height / 2;
+          elements.floating.style.setProperty("--simple-block-selection-top", `${top}px`);
+        } else elements.floating.style.removeProperty("--simple-block-selection-top");
         elements.floating.style.setProperty("--simple-block-width", `${rects.reference.width}px`);
-        elements.floating.style.setProperty("--simple-block-height", `${rects.reference.height}px`);
+        elements.floating.style.setProperty("--simple-block-height", `${skillRect?.height ?? rects.reference.height}px`);
       } }),
     ],
   });
 
   useLayoutEffect(() => {
     const flowsAcrossColumns = current?.parent.type.name === "flowColumnBlock";
-    if (currentDom && flowsAcrossColumns) {
+    const track = currentType === "skillProgress" ? currentDom?.querySelector<HTMLElement>(".skill-progress-slider-track") : null;
+    if (currentDom && track) {
+      // 横向沿用块左缘，纵向对齐实际绘制的条形。监听轨道可跟随名称上下移动。
+      refs.setPositionReference({
+        contextElement: track,
+        getBoundingClientRect: () => {
+          const blockRect = currentDom.getBoundingClientRect();
+          const rail = (track.querySelector(".resume-skill-progress-fill") ?? track).getBoundingClientRect();
+          return new DOMRect(blockRect.left, rail.top + rail.height / 2, blockRect.width, 0);
+        },
+      });
+    } else if (currentDom && flowsAcrossColumns) {
       // 流排段落可能被拆成多个可见片段，手柄锚定在正文起始片段而非跨栏包围框。
       refs.setPositionReference({
         contextElement: currentDom,
@@ -377,7 +470,7 @@ export function SimpleBlockMenu({ editor, surface, paused, onInsert }: {
       });
     } else refs.setReference(currentDom ?? null);
     return () => { refs.setPositionReference(null); refs.setReference(null); };
-  }, [currentDom, current?.parent.type.name, refs]);
+  }, [currentDom, currentType, current?.parent.type.name, refs]);
 
   useEffect(() => {
     if (paused) return;
@@ -412,6 +505,7 @@ export function SimpleBlockMenu({ editor, surface, paused, onInsert }: {
       setHovered(null);
       setHoveredLayout(null);
       setCustomPicker(null);
+      setSkillTarget(null);
     }
   }, [locked, paused, valid]);
 
@@ -616,6 +710,7 @@ export function SimpleBlockMenu({ editor, surface, paused, onInsert }: {
       chapterInsert = null;
       layoutInsert = null;
       line.removeAttribute("data-editor-layout-drop");
+      line.removeAttribute("data-parallel-drop");
       line.style.height = "";
       if (x < panel.left || x > panel.right || y < top || y > panel.bottom) {
         line.hidden = true;
@@ -627,6 +722,36 @@ export function SimpleBlockMenu({ editor, surface, paused, onInsert }: {
         // 整章只落在同组章节的边缘，跨过分栏正文时不会拆开其中的块。
         line.hidden = true;
         if (editor.state.doc !== originalDoc) return scroll;
+        if (chapter.parentStart === 0) {
+          // 顶层章节允许落入独立双栏；空栏以唯一占位段落作为替换目标。
+          const lane = element?.closest<HTMLElement>("[data-column]");
+          const laneBlock = lane && dom.contains(lane) ? findBlock(editor, lane, true) : null;
+          if (laneBlock?.node.type.name === "twoColumnLane") {
+            const child = element && lane ? directBlockElement(element, lane) : null;
+            const block = child && findBlock(editor, child);
+            const empty = laneBlock.node.childCount === 1 && laneBlock.node.firstChild?.type.name === "paragraph"
+              && !laneBlock.node.firstChild.content.size;
+            if (empty && (!block || block.parent === laneBlock.node)) {
+              showLaneDrop(lane!, origin);
+              chapterInsert = laneBlock.from + 1;
+              return scroll;
+            }
+            const range = block && findChapterAt(chapters, block.from);
+            if (block && range && range.parentStart === laneBlock.from + 1 && range !== chapter) {
+              const rects = Array.from(block.dom.getClientRects());
+              const rect = rects.find((item) => x >= item.left && x <= item.right && y >= item.top && y <= item.bottom)
+                ?? block.dom.getBoundingClientRect();
+              const after = block.from !== range.from || y >= (rect.top + rect.bottom) / 2;
+              const edge = editor.view.nodeDOM(after ? range.last : range.from);
+              if (edge instanceof HTMLElement) {
+                const edges = Array.from(edge.getClientRects());
+                showLine(edge, after, origin, edge, after ? edges.at(-1) : edges[0], top);
+                chapterInsert = after ? range.to : range.from;
+              }
+            }
+            return scroll;
+          }
+        }
         if (chapter.parentStart !== 0) {
           // 流排各列的纵坐标会重叠，用指针下的实际块判断所属章和插入边缘。
           const column = editor.view.nodeDOM(chapter.parentStart - 1);
@@ -664,6 +789,8 @@ export function SimpleBlockMenu({ editor, surface, paused, onInsert }: {
         }
         return scroll;
       }
+      if (!layout && isParallelItem(source.node) && findParallelDrop(element, origin)) return scroll;
+
       const lane = element?.closest<HTMLElement>("[data-layout]");
       if (!layout && lane && editor.view.dom.contains(lane) && canDropInsideLane(source.node)
           && lane.parentElement?.closest(columnContentSelector) === sourceColumn) {
@@ -753,6 +880,41 @@ export function SimpleBlockMenu({ editor, surface, paused, onInsert }: {
       }
       line.hidden = !target;
       return scroll;
+    }
+
+    /** 在块的左右边缘及格间留白显示竖线。块中间继续用于上下排序。 */
+    function findParallelDrop(element: Element | null, origin: DOMRect) {
+      if (!element || !dom.contains(element)) return false;
+      const parent = element.closest<HTMLElement>(blockParentSelector) ?? dom;
+      const child = directBlockElement(element, parent);
+      const candidates = child ? [child] : Array.from(parent.children).filter((item): item is HTMLElement =>
+        item instanceof HTMLElement && !item.hidden);
+      let closest: { block: Block; after: boolean; rect: DOMRect; distance: number; vacant: boolean } | undefined;
+      for (const candidate of candidates) {
+        if (candidate === source.dom) continue;
+        const rect = candidate.getBoundingClientRect();
+        if (y < rect.top + 2 || y > rect.bottom - 2) continue;
+        const after = x > rect.left + rect.width / 2;
+        // 空单元格整块都是放置区；有内容的块继续在两侧吸附。
+        const vacant = candidate.hasAttribute("data-parallel-empty") && x >= rect.left && x <= rect.right;
+        const distance = vacant ? 0 : Math.abs(x - (after ? rect.right : rect.left));
+        const zone = Math.min(28, rect.width * 0.25);
+        if (distance > zone || (closest && distance >= closest.distance)) continue;
+        const block = findBlock(editor, candidate);
+        if (!block || !isParallelItem(block.node) ||
+          (block.parent.type.name !== "parallelBlock" && !block.parent.canReplaceWith(block.index, block.index + 1, editor.schema.nodes.parallelBlock))) continue;
+        closest = { block, after, rect, distance, vacant };
+      }
+      if (!closest) return false;
+      const { block, after, rect, vacant } = closest;
+      target = { dom: block.dom, after, parallel: true };
+      line.dataset.parallelDrop = vacant ? "cell" : after ? "right" : "left";
+      const edge = (vacant ? rect.left : after ? rect.right + 3 : rect.left - 6) - origin.left;
+      line.style.transform = `translate3d(${edge}px, ${rect.top - origin.top}px, 0)`;
+      line.style.width = vacant ? `${rect.width}px` : "3px";
+      line.style.height = `${rect.height}px`;
+      line.hidden = false;
+      return true;
     }
 
     /** 命中栏框留白时显示整栏落点，在栏尾插入或替换唯一的空段落。 */
@@ -863,7 +1025,7 @@ export function SimpleBlockMenu({ editor, surface, paused, onInsert }: {
       if (dragging) {
         if (layout && layoutInsert !== null) moveLayoutSelection(editor, originalDoc, layout, layoutInsert);
         else if (chapter && chapterInsert !== null) moveChapter(editor, originalDoc, chapter, chapterInsert);
-        else if (!chapter && !layout && target) moveToEdge(editor, source, target);
+        else if (!chapter && !layout && target) moveToEdge(editor, source, target, notice);
       } else if (findBlock(editor, source.dom)?.node === source.node) {
         const previous = lastPress.current;
         const doublePress = previous?.dom === source.dom && e.timeStamp - previous.time <= 450;
@@ -977,6 +1139,18 @@ export function SimpleBlockMenu({ editor, surface, paused, onInsert }: {
     return true;
   }
 
+  /** 设置当前块内的图标颜色，图标与文字标记分别保存。 */
+  function applyBlockIconColor(color: string | null, target = locked) {
+    const live = liveBlock(target);
+    if (!live) return;
+    const { tr } = editor.state;
+    live.node.descendants((node, offset) => {
+      if (node.type.name === "resumeIcon") tr.setNodeAttribute(live.from + 1 + offset, "color", color);
+    });
+    if (tr.docChanged) editor.view.dispatch(tr);
+    editor.view.focus();
+  }
+
   /** 在验证过的块位置提交转换，并将光标带回正文。 */
   function turnInto(option: (typeof blockTypes)[number]) {
     const live = liveBlock();
@@ -1027,23 +1201,63 @@ export function SimpleBlockMenu({ editor, surface, paused, onInsert }: {
   }
 
   /** 提交时重新校验原始块，避免协作期间把颜色应用到其他内容。 */
-  function confirmCustomColor(kind: ResumeTextColorKind, target: Block, color: Color) {
+  function confirmCustomColor(kind: CustomColorKind, target: Block, color: Color) {
     const value = color.toString("hex").toLowerCase();
+    if (kind === "icon") {
+      const live = liveBlock(target);
+      if (!live) {
+        notice("内容块已变化，请重新打开颜色菜单");
+        closeColorPicker();
+        return;
+      }
+      applyBlockIconColor(value, target);
+      closeColorPicker();
+      return;
+    }
     if (!applyBlockColor({
       kind, value, label: `自定义${kind === "text" ? "文字" : "高亮"} ${value}`,
     }, target)) notice("内容块已变化，请重新打开颜色菜单");
     closeColorPicker();
   }
 
+  const settingsBlock = skillTarget && !paused ? findBlock(editor, skillTarget?.dom ?? null) : null;
+
+  /** 每次从当前 DOM 对应的文档位置更新属性，移动或删除后避免写入旁边的块。 */
+  function changeSkillSetting<K extends keyof SkillProgress>(key: K, value: SkillProgress[K]) {
+    const live = findBlock(editor, skillTarget?.dom ?? null);
+    if (live?.node.type.name !== "skillProgress") return;
+    if (!updateSkillProgressAttribute(editor, live.from, key, value)) notice("当前技能进度条无法更新");
+  }
+
   // 栏框使用普通块菜单的外侧入口；栏内段落、列表等子块仍可使用同一浮动菜单。
   // 指针经过栏内六点时，内部块可能没有对应 DOM 块，但当前布局仍然是有效锚点。
   if (!current || !available) return null;
+  const parallelGroup = current.node.type.name === "parallelBlock" ? current.node
+    : current.parent.type.name === "parallelBlock" ? current.parent : null;
+  const parallelSettings = parallelGroup && parallelLayoutSettings(parallelGroup.attrs);
+
+  /** 从当前菜单块重新定位组框，属性和拆组都在同一份文档事务内完成。 */
+  function changeParallelGroup(action: "columns" | "gap" | "unwrap", value?: number | null) {
+    const live = liveBlock();
+    if (!live) return;
+    const { tr } = editor.state;
+    const from = live.node.type.name === "parallelBlock" ? live.from : tr.doc.resolve(live.from).before();
+    const group = tr.doc.nodeAt(from);
+    if (group?.type.name !== "parallelBlock") return;
+    if (action === "unwrap") tr.replaceWith(from, from + group.nodeSize, group.content);
+    else tr.setNodeAttribute(from, action, value);
+    editor.view.dispatch(tr.scrollIntoView());
+    editor.view.focus();
+  }
+
   const previous = current.parent.maybeChild(current.index - 1);
   const next = current.parent.maybeChild(current.index + 1);
   const colors = {
     text: readBlockColorState(editor, current.node, "text"),
     background: readBlockColorState(editor, current.node, "background"),
   };
+  let hasIcons = false;
+  current.node.descendants((node) => { if (node.type.name === "resumeIcon") hasIcons = true; });
   const canReset = !!locked && clearableMarks(editor, current.node).size > 0;
   const downloadSource = getDownloadSource(current.node);
   const options = locked ? blockTypes.map((option) => ({ option, enabled: !!convertBlock(editor, current, option) })) : [];
@@ -1074,7 +1288,8 @@ export function SimpleBlockMenu({ editor, surface, paused, onInsert }: {
         }}>
         <div ref={refs.setFloating} className="simple-block-handle"
           data-hovered={hovered === current.dom || (currentIsLayout && !!hoveredLayout) || undefined}
-          data-color-picker-open={!!customPicker || undefined}
+          data-color-picker-open={!!customPicker || !!settingsBlock || undefined}
+          data-skill-current={skillSelected?.dom === current.dom || undefined}
           data-block-type={current.node.type.name} data-chapter-selected={!!selectedChapter || undefined}
           style={{ ...floatingStyles, visibility: isPositioned && !middlewareData.hide?.referenceHidden ? "visible" : "hidden" }}>
           {locked && !selectedChapter && !currentIsLayout && <span aria-hidden="true" className="simple-block-selection" />}
@@ -1108,6 +1323,26 @@ export function SimpleBlockMenu({ editor, surface, paused, onInsert }: {
           }}
           collisionBoundary={boundary} collisionPadding={{ top: 48, left: 6, right: 6, bottom: 6 }}>
           <DropdownMenuLabel>{blockLabel(current.node)}</DropdownMenuLabel>
+          {current.node.type.name === "skillProgress" && <>
+            <DropdownMenuItem onSelect={(event) => {
+              const target = findBlock(editor, current.dom);
+              if (target?.node.type.name !== "skillProgress") return;
+              // 菜单移交焦点给同一把手旁的设置浮层。
+              event.preventDefault();
+              openingColorPopover.current = true;
+              setSkillTarget({ dom: target.dom, section: "all" });
+              setLocked(null);
+            }}><SlidersHorizontal aria-hidden="true" />进度条设置</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => {
+              const target = liveBlock();
+              if (target) updateSkillProgressAttribute(editor, target.from, "labelPosition",
+                target.node.attrs.labelPosition === "above" ? undefined : "above");
+            }}>
+              {current.node.attrs.labelPosition === "above"
+                ? <><ArrowDown aria-hidden="true" />名称移到条形下方</>
+                : <><ArrowUp aria-hidden="true" />名称移到条形上方</>}
+            </DropdownMenuItem>
+          </>}
           {/* 整组额外提供解包操作；其余块菜单继续保留，避免改变原有操作集合。 */}
           {currentIsLayout && <>
             <DropdownMenuItem onSelect={cancelSelectedLayout}>
@@ -1115,7 +1350,35 @@ export function SimpleBlockMenu({ editor, surface, paused, onInsert }: {
             </DropdownMenuItem>
             <DropdownMenuSeparator />
           </>}
-          {/* 有文字选区时复用插入菜单的两个分栏入口，转换范围仍由当前选区决定。 */}
+          {parallelSettings && <DropdownMenuSub>
+            <DropdownMenuSubTrigger>
+              <Columns3 aria-hidden="true" />并排布局设置<ChevronRight className="simple-block-chevron" aria-hidden="true" />
+            </DropdownMenuSubTrigger>
+            <DropdownMenuPortal container={surface}>
+              <DropdownMenuSubContent className="simple-editor-context-menu simple-block-actions" sideOffset={6}
+                collisionBoundary={boundary} collisionPadding={{ top: 48, left: 6, right: 6, bottom: 6 }}>
+                <DropdownMenuLabel>每行项数</DropdownMenuLabel>
+                <DropdownMenuRadioGroup value={String(parallelSettings.columns ?? "auto")}
+                  onValueChange={(value) => changeParallelGroup("columns", value === "auto" ? null : Number(value))}>
+                  <DropdownMenuRadioItem value="auto">自动</DropdownMenuRadioItem>
+                  {parallelColumns.map((value) => <DropdownMenuRadioItem key={value} value={String(value)}>
+                    {value} 项
+                  </DropdownMenuRadioItem>)}
+                </DropdownMenuRadioGroup>
+                <DropdownMenuSeparator />
+                <DropdownMenuLabel>横向间距</DropdownMenuLabel>
+                <DropdownMenuRadioGroup value={String(parallelSettings.gap)}
+                  onValueChange={(value) => changeParallelGroup("gap", Number(value))}>
+                  {parallelGaps.map((value, index) => <DropdownMenuRadioItem key={value} value={String(value)}>
+                    {["紧凑", "适中", "宽松"][index]}
+                  </DropdownMenuRadioItem>)}
+                </DropdownMenuRadioGroup>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onSelect={() => changeParallelGroup("unwrap")}>取消并排</DropdownMenuItem>
+              </DropdownMenuSubContent>
+            </DropdownMenuPortal>
+          </DropdownMenuSub>}
+          {/* 文字选区沿用插入菜单的布局命令，保留其中各块原有的格式。 */}
           {editor.state.selection instanceof TextSelection && !editor.state.selection.empty && <>
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={convertSelectionToLayout}>
@@ -1124,6 +1387,7 @@ export function SimpleBlockMenu({ editor, surface, paused, onInsert }: {
             <DropdownMenuItem onSelect={convertSelectionToColumns}>
               <Columns3 aria-hidden="true" />双栏
             </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => applyParallelLayout(editor, notice)}><Columns3 aria-hidden="true" />并排布局</DropdownMenuItem>
           </>}
           <DropdownMenuItem onSelect={() => {
             const live = liveBlock();
@@ -1167,6 +1431,23 @@ export function SimpleBlockMenu({ editor, surface, paused, onInsert }: {
               </DropdownMenuSubContent>
             </DropdownMenuPortal>
           </DropdownMenuSub>
+          {hasIcons && <DropdownMenuSub>
+            <DropdownMenuSubTrigger><PaintBucket aria-hidden="true" />图标颜色<ChevronRight className="simple-block-chevron" aria-hidden="true" /></DropdownMenuSubTrigger>
+            <DropdownMenuPortal container={surface}>
+              <DropdownMenuSubContent className="simple-editor-context-menu simple-block-actions simple-block-colors" sideOffset={6} collisionBoundary={boundary}>
+                <DropdownMenuItem onSelect={() => applyBlockIconColor(null)}>跟随正文</DropdownMenuItem>
+                {resumeTextColors.map((color) => <DropdownMenuItem key={color.key} onSelect={() => applyBlockIconColor(color.text)}><span className="simple-block-color-swatch" style={{ color: color.text }}>A</span>{color.label}</DropdownMenuItem>)}
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onSelect={() => {
+                  const target = liveBlock();
+                  if (!target) return;
+                  openingColorPopover.current = true;
+                  setCustomPickerColor(parseColor("#5969d8"));
+                  setCustomPicker({ kind: "icon", target });
+                }}><PaintBucket aria-hidden="true" />自定义颜色</DropdownMenuItem>
+              </DropdownMenuSubContent>
+            </DropdownMenuPortal>
+          </DropdownMenuSub>}
           <DropdownMenuSub>
             <DropdownMenuSubTrigger disabled={!options.some(({ enabled }) => enabled)}>
               <Repeat2 aria-hidden="true" />转换为<ChevronRight className="simple-block-chevron" aria-hidden="true" />
@@ -1200,6 +1481,31 @@ export function SimpleBlockMenu({ editor, surface, paused, onInsert }: {
           <DropdownMenuItem variant="destructive" onSelect={() => run("delete")}><Trash2 aria-hidden="true" />删除此块<DropdownMenuShortcut>Del</DropdownMenuShortcut></DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
+      {trackSelected && (!skillTarget || skillTarget.anchor) && !locked && !paused && (
+        <ContextToolPosition surface={surface} reference={skillSelected.dom.querySelector(".skill-progress-track-control") ?? skillSelected.dom}
+          placement="top">
+          <div className="simple-context-tool-group simple-object-toolbar" role="toolbar" aria-label="进度条操作">
+            {([{ section: "size", label: "条形尺寸", Icon: Ruler }, { section: "color", label: "条形颜色", Icon: PaintBucket }] as const)
+              .map(({ section, label, Icon }) => {
+                const open = skillTarget?.section === section;
+                return <Button key={section} type="button" variant="ghost" aria-label={label} tooltip={label}
+                  aria-pressed={open} aria-expanded={open} onMouseDown={(event) => event.preventDefault()}
+                  onClick={(event) => {
+                    const anchor = event.currentTarget;
+                    setSkillTarget((target) => target?.anchor === anchor ? null : { anchor, dom: skillSelected.dom, section });
+                  }}>
+                  <Icon aria-hidden="true" className="tiptap-button-icon" />
+                </Button>;
+              })}
+          </div>
+        </ContextToolPosition>
+      )}
+      {skillTarget && settingsBlock?.node.type.name === "skillProgress" && (
+        <SimpleSkillSettings key={skillTarget.section} section={skillTarget.section}
+          anchor={skillTarget.anchor ?? colorAnchor.current ?? settingsBlock.dom} surface={surface}
+          skill={skillProgressFromNode(settingsBlock.node)}
+          onChange={changeSkillSetting} onClose={() => setSkillTarget(null)} />
+      )}
       {/* 取色控件在普通 HeroUI Popover 内，不放进 Radix 菜单或模态弹窗。 */}
       {customPicker && (
         <ColorPicker value={customPickerColor} onChange={setCustomPickerColor}>
@@ -1209,12 +1515,12 @@ export function SimpleBlockMenu({ editor, surface, paused, onInsert }: {
             onOpenChange={(open) => { if (!open) closeColorPicker(); }}
             triggerRef={colorAnchor}
             placement="bottom start"
-            aria-label={customPicker.kind === "text" ? "自定义文字颜色" : "自定义高亮颜色"}
+            aria-label={customPicker.kind === "text" ? "自定义文字颜色" : customPicker.kind === "background" ? "自定义高亮颜色" : "自定义图标颜色"}
             className="studio-theme-popover simple-block-color-picker z-[110]"
           >
             <ColorSwatchPicker aria-label="颜色预设" className="studio-theme-presets" size="xs" variant="square">
               {resumeTextColors.map((preset) => (
-                <ColorSwatchPicker.Item key={preset.key} color={preset[customPicker.kind]} aria-label={preset.label}>
+                <ColorSwatchPicker.Item key={preset.key} color={customPicker.kind === "background" ? preset.background : preset.text} aria-label={preset.label}>
                   <ColorSwatchPicker.Swatch />
                 </ColorSwatchPicker.Item>
               ))}

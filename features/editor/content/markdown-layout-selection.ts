@@ -2,6 +2,7 @@ import { markdownLanguage } from "@codemirror/lang-markdown";
 import { markdownHardBreakTag } from "@/features/resume/markdown/hard-break";
 import { markdownAlignmentBlock } from "@/features/resume/markdown/alignment";
 import { findColumnBlocks, formatColumnBlock } from "@/features/resume/markdown/columns";
+import { readSkillProgress, skillProgressLanguage } from "@/features/resume/markdown/skill-progress";
 import { getLayoutItems, splitLayout } from "@/features/resume/markdown/markdown";
 import { getColumnWidthKey, resumeHeaderMarker } from "@/features/resume/markdown/section-column";
 import { formatResumeSectionColumns, getResumeSections, type ResumeSection } from "@/features/resume/model/resume-sections";
@@ -92,6 +93,31 @@ export function assignMarkdownToColumns(markdown: string, from: number, to: numb
     left: markdown.slice(start, selected[split - 1].end),
     right: markdown.slice(selected[split]?.start ?? end, end),
   };
+}
+
+/** 光标位于已有块时从块后插入，避免把技能、代码或双栏围栏拆开。 */
+export function parallelSourceInsertion(markdown: string, cursor: number) {
+  const columns = findColumnBlocks(markdown).find(({ start, end }) => start <= cursor && cursor < end);
+  if (columns) return columns.end;
+  return getLayoutItems(markdown).find(({ start, end }) => start <= cursor && cursor < end)?.end ?? cursor;
+}
+
+/** 保留选区覆盖的完整正文和技能块，空白保留在布局围栏外。 */
+export function assignMarkdownToParallel(markdown: string, from: number, to: number) {
+  // 已有双栏的源码边界不能被这次替换切断，栏内排版可在可视化模式操作。
+  if (findColumnBlocks(markdown).some((block) => from < block.end && to > block.start)) return;
+  const blocks = getLayoutItems(markdown).filter(({ start, end }) => start < to && end > from);
+  if (!blocks.length || markdown.slice(blocks[0].start, blocks.at(-1)!.end).includes(resumeHeaderMarker)) return;
+  const items = blocks.map(({ text }) => text);
+  if (!items.every((text) => {
+    const body = markdownAlignmentBlock.exec(text)?.[2] ?? text;
+    const skill = new RegExp("^```" + skillProgressLanguage + "\\r?\\n([\\s\\S]*?)\\r?\\n```$").exec(body);
+    if (skill) return !!readSkillProgress(skill[1]);
+    const child = markdownLanguage.parser.parse(body).topNode.firstChild;
+    return child?.name === "Paragraph" && !child.nextSibling && !body.startsWith(":::");
+  })) return;
+  if (items.length === 1) items.push("");
+  return { start: blocks[0].start, end: blocks.at(-1)!.end, items };
 }
 
 /** 选择双栏基础样式时，将未分栏的正文按页眉分组写入可编辑双栏。 */

@@ -2,6 +2,9 @@
 // 共享纸张结构放在 _base.scss；每个模板版式单独维护一个文件。
 
 @use "./base";
+@use "./skill-progress";
+@use "./parallel-layout";
+@use "./resize-handles";
 @use "./classic";
 @use "./minimal";
 @use "./line";
