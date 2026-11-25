@@ -20,7 +20,8 @@
   border-radius: 17px !important;
 }
 
-.moge-dialog h2 {
+/* 弹窗的标题样式不能进入用于设计、审核或分享的独立纸面。 */
+.moge-dialog h2:not(:where(.resume-paper *)) {
   font-size: 21px;
   letter-spacing: -0.4px;
 }
@@ -41,7 +42,7 @@
   .moge-dialog {
     padding: 20px !important;
   }
-  .moge-dialog h2 {
+  .moge-dialog h2:not(:where(.resume-paper *)) {
     font-size: 18px;
   }
   .moge-dialog .muted {

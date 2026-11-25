@@ -64,6 +64,8 @@ export const appearanceSchema = z.object({
     )
     .nullable()
     .default(null),
+  // 基础样式只保存偏离内置版式的声明，旧稿缺省时继续使用内置样式。
+  baseCss: z.string().max(12000).optional(),
   css: z.string().default(""),
 });
 export const resumeSchema = z.object({

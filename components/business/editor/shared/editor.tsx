@@ -21,7 +21,6 @@ import {
   Radio,
   TextField,
   Input,
-  Tabs,
 } from "@heroui/react";
 import { StudioSelect } from "@/components/ui/selection/studio-select";
 import { StudioSegments } from "@/components/ui/selection/studio-segments";
@@ -80,7 +79,7 @@ import { BrandLoading } from "@/components/common/loading/folded-paper-loader";
 import { Dialog } from "@/components/ui/overlay/dialog";
 import { ResumePaper } from "@/components/business/resume/resume-paper";
 import type { PaperDrop } from "@/components/business/resume/paper-design";
-import { moveResumeColumnItem, moveResumeColumnItemOutside, moveResumeHeaderItem, moveResumeLayoutGroup, moveResumeLayoutItem, moveResumeRowItemIntoColumn, scopeCss, swapResumeLayout } from "@/features/resume/markdown/markdown";
+import { moveResumeColumnItem, moveResumeColumnItemOutside, moveResumeHeaderItem, moveResumeLayoutGroup, moveResumeLayoutItem, moveResumeRowItemIntoColumn, swapResumeLayout } from "@/features/resume/markdown/markdown";
 import { columnWidthKey, layoutRowFallbackKey, sidebarWidth as sidebarWidthLimits } from "@/features/resume/markdown/section-column";
 import { readPaperStyles } from "@/features/resume/rendering/paper-styles";
 import { initialPhotoScale } from "@/features/resume/rendering/photo";
@@ -117,14 +116,12 @@ import {
 } from "@/features/resume/model/resume-sections";
 import { useNotice } from "@/components/common/feedback/notice-provider";
 import { CssSource } from "./css-source";
+import { CssDesignDialog, resumeCssLimit } from "./css-design-dialog";
 // 异步加载可视化编辑器，保持源码模式可先使用。
 const SimpleEditor = dynamic(
   () => import("../v2/template/simple-editor").then((m) => m.SimpleEditor),
   { ssr: false },
 );
-/** 普通简历与模板共用 CSS 编辑界面，各自沿用已有的字符上限。 */
-const resumeCssLimit = 5_000;
-const templateCssLimit = 12_000;
 type ModalName =
   | "export"
   | "history"
@@ -230,8 +227,8 @@ function EditorWorkspace({ id, cloud, local, template }: {
   const [iconCategory, setIconCategory] = useState<"全部" | ResumeIconCategory>(
     "全部",
   );
-  const [cssDraft, setCssDraft] = useState("");
-  const [paperStyles, setPaperStyles] = useState("");
+  // 打开时提取一次内置规则，避免编辑过程中的预览改动反写基础源码。
+  const [paperStyles, setPaperStyles] = useState<ReturnType<typeof readPaperStyles> | null>(null);
   const [narrow, setNarrow] = useState(false);
   const [pendingImport, setPendingImport] = useState<{
     name: string;
@@ -717,11 +714,29 @@ function EditorWorkspace({ id, cloud, local, template }: {
     else sourceChange(text);
   }
 
-  /** 打开带用途注释的纸面基础 CSS 和可随草稿保存的覆盖规则。 */
+  /** 读取当前纸面的基础样式，交给独立的 CSS 工作台编辑和预览。 */
   function openCssEditor() {
-    setCssDraft(appearance.css);
-    setPaperStyles(readPaperStyles(paperZone.current?.querySelector(".resume-paper")));
+    setPaperStyles(readPaperStyles(
+      paperZone.current?.querySelector(".resume-paper"),
+      appearance.baseCss,
+    ));
     setModal("css");
+  }
+
+  /** 模板应用到草稿，普通简历先保留历史快照再写入排版设置。 */
+  async function applyCssStyles(styles: Pick<Appearance, "css" | "baseCss">) {
+    if (!editable || !resume) return;
+    if (template) {
+      setAppearance(styles);
+    } else {
+      if (!(await saveEditorVersion("应用 CSS 前备份"))) return;
+      persistResume({
+        appearance: { ...appearance, ...styles },
+        plugins: [...new Set([...resume.plugins, "css" as const])],
+      });
+      notice("简历样式已应用");
+    }
+    setModal(null);
   }
 
   /** 移动后按真实源码位置重新定位章节，兼容顶层章节携带双栏一起移动。 */
@@ -830,6 +845,7 @@ function EditorWorkspace({ id, cloud, local, template }: {
     appearance.fit,
     appearance.photo,
     appearance.css,
+    appearance.baseCss,
   ]);
   useEffect(() => {
     const zone = paperZone.current;
@@ -2203,7 +2219,7 @@ function EditorWorkspace({ id, cloud, local, template }: {
                 return;
               }
               // 恢复默认排版时也清除模板专属纸样。
-              setAppearance({ ...defaultAppearance, paperVariant: null, photo: appearance.photo });
+              setAppearance({ ...defaultAppearance, baseCss: "", paperVariant: null, photo: appearance.photo });
               setResetStyle(false);
               notice("已恢复默认排版");
             }}
@@ -2459,76 +2475,18 @@ function EditorWorkspace({ id, cloud, local, template }: {
           )}
         </div>
       </Dialog>
-      <Dialog
-        open={modal === "css"}
-        onClose={() => setModal(null)}
-        title={template ? "模板 CSS" : "设置 CSS"}
-        wide
-      >
-        <div className="form-stack">
-          <Tabs defaultSelectedKey="custom">
-            <Tabs.ListContainer>
-              <Tabs.List aria-label="纸面 CSS 视图">
-                <Tabs.Tab id="custom">自定义 CSS<Tabs.Indicator /></Tabs.Tab>
-                <Tabs.Tab id="base">基础样式<Tabs.Indicator /></Tabs.Tab>
-              </Tabs.List>
-            </Tabs.ListContainer>
-            {/* 查看基础样式时保留编辑实例、光标与撤销历史。 */}
-            <Tabs.Panel id="custom" shouldForceMount className="pt-3 data-[inert=true]:hidden">
-              <CssSource
-                value={cssDraft}
-                onChange={setCssDraft}
-                readOnly={!editable}
-                maxLength={template ? templateCssLimit : resumeCssLimit}
-                onLimit={() => notice(template ? "模板 CSS 最多 12,000 字符" : "简历 CSS 最多 5,000 字符")}
-              />
-              <small className="mt-2 block text-muted">
-                {template
-                  ? "支持纸面文字、颜色、间距、边框等样式。应用后可在纸面预览，保存草稿后保留修改。"
-                  : "最多 5,000 字符。应用后在纸面预览，并随简历保存。"}
-              </small>
-            </Tabs.Panel>
-            <Tabs.Panel id="base" className="pt-3">
-              {/* 栏宽由纸面布局设置负责，自定义 CSS 示例只调整栏间距。 */}
-              <p className="mb-2 text-xs leading-relaxed text-muted">
-                「双栏比例」控制左右宽度，也可拖动栏间短把手。要修改双栏间距，可在「自定义 CSS」中写 <code className="text-foreground">{".resume-two-column { --resume-column-gap: 20px; }"}</code>。
-              </p>
-              <pre aria-label="当前纸张基础 CSS" tabIndex={0} className="max-h-80 overflow-auto whitespace-pre-wrap wrap-anywhere rounded-lg bg-default/40 p-3 font-mono text-xs leading-relaxed">{paperStyles}</pre>
-            </Tabs.Panel>
-          </Tabs>
-          <div className="dialog-actions">
-            <Button variant="ghost" onPress={() => setModal(null)}>
-              取消
-            </Button>
-            <Button
-              className="primary-btn"
-              isDisabled={!editable}
-              onPress={async () => {
-                if (!editable) return;
-                // 规则通过纸面作用域过滤后仍有内容，才写入草稿或简历。
-                if (cssDraft.trim() && !scopeCss(cssDraft)) {
-                  notice("未发现可应用的 CSS 规则，请检查选择器和属性");
-                  return;
-                }
-                if (template) {
-                  setAppearance({ css: cssDraft });
-                  setModal(null);
-                  return;
-                }
-                if (!(await saveEditorVersion("应用 CSS 前备份"))) return;
-                persistResume({
-                  appearance: { ...appearance, css: cssDraft },
-                  plugins: [...new Set([...resume.plugins, "css" as const])],
-                });
-                setModal(null);
-                notice("简历样式已应用");
-              }}
-            >
-              应用 CSS
-            </Button>
-          </div>
-        </div>
-      </Dialog>
+      {modal === "css" && paperStyles && (
+        <CssDesignDialog
+          template={!!template}
+          editable={editable}
+          markdown={markdown}
+          appearance={appearance}
+          styles={paperStyles}
+          fitScale={fitScale}
+          onClose={() => setModal(null)}
+          onApply={applyCssStyles}
+        />
+      )}
       {modal === "translate" && (
         <ResumeTranslation
           markdown={markdown}

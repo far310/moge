@@ -293,7 +293,8 @@ export async function fromTemplate(user: User, id: string, requestId?: string) {
   });
   const resume = createResume(t.name + " · 我的简历", t.markdown, appearance);
   // 继承旧模板自定义样式的简历仍按编辑器的样式开关渲染。
-  if (appearance.css) resume.plugins.push("css");
+  // 模板带有任一类 CSS 时，创建的简历保留样式入口。
+  if (appearance.baseCss || appearance.css) resume.plugins.push("css");
   return createCloud(
     user,
     resume,

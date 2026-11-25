@@ -20,6 +20,7 @@ import { readResumeTextSizeTag } from "@/features/resume/markdown/text-size";
 import { readResumeFont, readResumeFontTag } from "@/features/resume/markdown/text-fonts";
 import { resumeListHint, resumeNumbering } from "@/features/resume/markdown/list-numbering";
 import { findColumnBlocks } from "@/features/resume/markdown/columns";
+import { scopePaperBaseCss } from "@/features/resume/rendering/paper-styles";
 import { getLayoutItems, getResumeHeaderLayout, scopeCss, splitLayout } from "@/features/resume/markdown/markdown";
 import { themes } from "@/features/resume/config/themes";
 import { getPaperSize } from "@/features/resume/rendering/paper";
@@ -894,7 +895,13 @@ export function ResumePaper({
           )}
         </PaperParallelResizeContext.Provider>
       </PaperDesignContext.Provider>
-      {appearance.css && <style>{scopeCss(appearance.css, `.resume-paper[data-resume-style="${instance}"]`)}</style>}
+      {/* 同一渲染器用于纸面、导出和模板预览，先加载基础改动，再加载自定义 CSS。 */}
+      {(appearance.baseCss || appearance.css) && (
+        <style>{[
+          scopePaperBaseCss(appearance.baseCss ?? "", `.resume-paper[data-resume-style="${instance}"]`),
+          scopeCss(appearance.css, `.resume-paper[data-resume-style="${instance}"]`),
+        ].join("\n")}</style>
+      )}
     </article>
   );
 }

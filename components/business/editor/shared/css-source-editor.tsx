@@ -73,7 +73,7 @@ export function CssSourceEditor(props: Omit<CssSourceProps, "className">) {
           editorTheme,
           permissions.current.of(cssPermissions(latest.current.readOnly ?? false)),
           EditorView.contentAttributes.of({
-            "aria-label": "自定义 CSS",
+            "aria-label": latest.current.label ?? "自定义 CSS",
             "aria-multiline": "true",
             spellcheck: "false",
             autocapitalize: "off",

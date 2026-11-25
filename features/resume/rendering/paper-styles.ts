@@ -1,15 +1,14 @@
+import { paperCssProperty } from "../markdown/markdown";
+
 /** 将纸面的实时参数对应到工作台中可直接调整的设置。 */
 const variableNotes: Readonly<Record<string, string>> = {
   "--resume-color": "强调色，常用于章节标题、标题装饰和链接。",
   "--resume-paper-color": "纸张底色，影响整页背景。",
-  "--resume-width": "当前纸型在预览里的宽度。换纸型时自动更新。",
-  "--resume-height": "当前纸型在预览里的最小高度。正文超出时纸面会继续延伸。",
-  "--resume-print-width": "打印纸张的实际宽度，单位为毫米，随纸型变化。",
-  "--resume-print-height": "打印纸张的实际高度，单位为毫米，随纸型变化。",
   "--resume-font": "整页的默认字体。部分版式会单独指定标题字体。",
   "--resume-size": "正文基准字号。以 em 表示的标题和间距会按此字号缩放。",
   "--resume-line": "默认行高倍数。值越大，同一段文字的各行越疏。",
   "--resume-left-ratio": "左栏占扣除栏距后宽度的比例。0.67 表示 67%，默认值来自「双栏比例」，单组双栏可通过纸面把手单独调整。",
+  "--resume-column-gap": "双栏间距。栏宽比例可在纸面上拖动调整。",
   "--resume-padding": "页边留白，也用于证件照的默认定位。值越大，文字离纸边越远。",
 };
 
@@ -60,48 +59,138 @@ const themeHeadingNotes: Readonly<Record<string, string>> = {
   ".theme-bold h2": "深色版式的章节标题。background 调色条底色，color 调标题文字颜色。",
 };
 
-/** 为浏览器返回的规则补注释，保留原始选择器、声明和层叠顺序。 */
-function annotatePaperRule(rule: CSSStyleRule) {
-  const { selectorText, cssText } = rule;
-  const target = selectorText.replace(/\.(?:resume-paper|theme-[\w-]+)\s+/g, "");
-  const headingNote = themeHeadingNotes[selectorText];
-  if (headingNote) return `/* ${headingNote} */\n${cssText}`;
+/** 基础编辑只允许纸张排版属性和明确公开的纸张变量。纸型尺寸仍由纸型设置决定。 */
+const baseProperty = /^(?:--resume-(?:color|paper-color|font|size|line|left-ratio|padding|column-gap)|background(?:-image)?|border-(?:top|right|bottom|left)-(?:color|style|width)|border-(?:block|inline)(?:-start|-end)?(?:-(?:color|style|width))?|(?:padding|margin)-(?:block|inline)(?:-start|-end)?)$/;
 
-  const note = ruleNotes.find(([selector]) => selector.test(target))?.[1] ?? "";
-  const theme = /^\.theme-/.test(selectorText) ? "所选版式的专属规则。" : "";
-  return note || theme ? `/* ${theme}${note} */\n${cssText}` : cssText;
+/** 检查选择器边界，防止未闭合的括号跳出生成的纸面作用域。 */
+function isPaperSelector(selector: string) {
+  if (!selector || !/^[-\w.*# >+~:()[\]="',\s]+$/.test(selector)) return false;
+  const closing: string[] = [];
+  for (const token of selector.matchAll(/"[^"]*"|'[^']*'|[()[\]"']/g)) {
+    if (token[0] === "(") closing.push(")");
+    else if (token[0] === "[") closing.push("]");
+    else if (token[0].length === 1 && closing.pop() !== token[0]) return false;
+  }
+  return closing.length === 0;
 }
 
-/** 读取当前纸面匹配的基础规则与实时变量，并生成用于设计参考的中文注释。 */
-export function readPaperStyles(paper?: HTMLElement | null) {
-  if (!paper) return "";
-  const variables = Array.from(paper.style)
-    .filter((key) => key.startsWith("--resume-"))
-    .map((key) => {
-      const declaration = `  ${key}: ${paper.style.getPropertyValue(key).trim()};`;
-      return variableNotes[key] ? `  /* ${variableNotes[key]} */\n${declaration}` : declaration;
-    });
-  const rules: string[] = [];
-  for (const sheet of document.styleSheets) {
-    if (sheet.ownerNode instanceof Element && sheet.ownerNode.closest(".resume-paper")) continue;
-    let entries: CSSRuleList;
-    try {
-      entries = sheet.cssRules;
-    } catch {
-      // 跨域字体和样式表不允许读取，不影响本站纸面规则。
-      continue;
+/** 解析平铺的纸面规则，合并重复选择器的声明，保留首次出现的规则顺序。 */
+function readRules(css: string) {
+  const rules = new Map<string, Map<string, string>>();
+  const blocks = css.replace(/\/\*[\s\S]*?\*\//g, "").split("}");
+  if (blocks.pop()?.trim()) return null;
+  for (const block of blocks) {
+    const [selectorText, body, extra] = block.split("{");
+    if (body === undefined || extra !== undefined) return null;
+    const selector = selectorText.trim();
+    if (!isPaperSelector(selector)) return null;
+    const declarations = rules.get(selector) ?? new Map<string, string>();
+    for (const declaration of body.split(";")) {
+      if (!declaration.trim()) continue;
+      const match = declaration.match(/^\s*([\w-]+)\s*:\s*(.+?)\s*$/s);
+      if (!match) return null;
+      declarations.set(match[1], match[2]);
     }
-    for (const rule of entries) {
-      if (!(rule instanceof CSSStyleRule) || !/\.(?:resume-|theme-)/.test(rule.selectorText)) continue;
-      // 编辑手柄只属于交互纸面，不纳入模板可覆盖的基础样式。
-      if (/resume-design|paper-drop|paper-(?:resize|column)-handle|resume-column-resizer|parallel-resizer|resume-photo-(?:resize|control)/.test(rule.selectorText)) continue;
-      if (paper.matches(rule.selectorText) || paper.querySelector(rule.selectorText)) {
-        rules.push(annotatePaperRule(rule));
+    rules.set(selector, declarations);
+  }
+  return rules;
+}
+
+type PaperRules = NonNullable<ReturnType<typeof readRules>>;
+
+/** 限制持久化的改动只使用静态排版值和纸张变量，禁止外部资源及自带优先级。 */
+function isEditableDeclaration(property: string, value: string) {
+  return (paperCssProperty.test(property) || baseProperty.test(property)) &&
+    /^[-\w\s.,%#()+*/'"]+$/.test(value) &&
+    [...value.matchAll(/([\w-]+)\s*\(/g)].every(([, name]) =>
+      /^(?:rgb|rgba|hsl|hsla|oklch|oklab|color|color-mix|calc|min|max|clamp|var|(?:repeating-)?(?:linear|radial|conic)-gradient)$/i.test(name)) &&
+    [...value.matchAll(/var\s*\(([^),]*)/gi)].every(([, name]) => name.trim().startsWith("--resume-"));
+}
+
+/** 将规则逐条格式化，给常见元素和变量保留直接修改时需要的提示。 */
+function formatRules(rules: PaperRules, annotate = false) {
+  return Array.from(rules, ([selector, declarations]) => {
+    const target = selector.replace(/\.(?:resume-paper|theme-[\w-]+)\s+/g, "");
+    const note = annotate
+      ? themeHeadingNotes[selector] ?? ruleNotes.find(([pattern]) => pattern.test(target))?.[1]
+      : undefined;
+    const lines = Array.from(declarations, ([property, value]) => {
+      const hint = annotate ? variableNotes[property] : undefined;
+      return (hint ? `  /* ${hint} */\n` : "") + `  ${property}: ${value};`;
+    });
+    return (note ? `/* ${note} */\n` : "") + `${selector} {\n${lines.join("\n")}\n}`;
+  }).join("\n\n");
+}
+
+/** 从当前纸面提取可编辑声明，将草稿里已保存的修改合并回对应规则。 */
+export function readPaperStyles(paper?: HTMLElement | null, saved = "") {
+  const defaults: PaperRules = new Map();
+  if (paper) {
+    defaults.set(".resume-paper", new Map(Array.from(paper.style).flatMap((property) => {
+      const value = paper.style.getPropertyValue(property).trim();
+      return isEditableDeclaration(property, value) ? [[property, value]] : [];
+    })));
+    for (const sheet of document.styleSheets) {
+      if (sheet.ownerNode instanceof Element && sheet.ownerNode.closest(".resume-paper")) continue;
+      let entries: CSSRuleList;
+      try {
+        entries = sheet.cssRules;
+      } catch {
+        // 跨域样式表无法读取，继续收集本站的纸面样式。
+        continue;
+      }
+      for (const rule of entries) {
+        if (!(rule instanceof CSSStyleRule) || !isPaperSelector(rule.selectorText) || !/\.(?:resume-|theme-)/.test(rule.selectorText)) continue;
+        // 编辑把手和拖放反馈只属于工作台，不能写进模板。
+        if (/resume-design|paper-drop|paper-(?:resize|column)-handle|resume-column-resizer|parallel-resizer|resume-photo-(?:resize|control)/.test(rule.selectorText)) continue;
+        if (!paper.matches(rule.selectorText) && !paper.querySelector(rule.selectorText)) continue;
+        const declarations = defaults.get(rule.selectorText) ?? new Map<string, string>();
+        for (const property of rule.style) {
+          const value = rule.style.getPropertyValue(property).trim();
+          if (!rule.style.getPropertyPriority(property) && isEditableDeclaration(property, value)) {
+            declarations.set(property, value);
+          }
+        }
+        if (declarations.size) defaults.set(rule.selectorText, declarations);
       }
     }
   }
-  return [
-    `/* 当前纸张参数，随工作台里的配色、字体、纸张和分栏设置更新。 */\n.resume-paper {\n${variables.join("\n\n")}\n}`,
-    ...rules,
-  ].join("\n\n");
+  const edited = new Map(defaults);
+  for (const [selector, declarations] of readRules(saved) ?? []) {
+    edited.set(selector, new Map([...(defaults.get(selector) ?? []), ...declarations]));
+  }
+  return { defaults: formatRules(defaults), source: formatRules(edited, true) };
+}
+
+/** 仅保存与默认样式不同的声明。移除声明后，纸面恢复使用对应的默认规则。 */
+export function createPaperBaseCss(defaults: string, draft: string) {
+  const baseline = readRules(defaults);
+  const rules = readRules(draft);
+  if (!baseline || !rules) return null;
+  for (const [selector, declarations] of rules) {
+    for (const [property, value] of declarations) {
+      if (baseline.get(selector)?.get(property) === value) {
+        declarations.delete(property);
+      } else if (!isEditableDeclaration(property, value) ||
+        (typeof CSS !== "undefined" && !CSS.supports(property, value))) {
+        return null;
+      }
+    }
+    if (declarations.size && typeof CSS !== "undefined" && !CSS.supports(`selector(:is(${selector}))`)) return null;
+    if (!declarations.size) rules.delete(selector);
+  }
+  return formatRules(rules);
+}
+
+/** 给基础改动加纸面作用域，包含纸张根节点，禁止组合选择器命中纸外内容。 */
+export function scopePaperBaseCss(css: string, scope = ".resume-paper") {
+  return Array.from(readRules(css) ?? [], ([selector, declarations]) => {
+    const safe = [...declarations].flatMap(([property, value]) => {
+      if (!isEditableDeclaration(property, value)) return [];
+      // 纸张参数来自行内变量，根节点上的同名变量需要覆盖其默认值。
+      const priority = selector === ".resume-paper" && property.startsWith("--resume-") ? " !important" : "";
+      return [`${property}:${value}${priority};`];
+    });
+    return safe.length ? `:is(${selector}):where(${scope}, ${scope} *){${safe.join("")}}` : "";
+  }).join("\n");
 }

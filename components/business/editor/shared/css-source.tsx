@@ -10,6 +10,8 @@ export type CssSourceProps = {
   maxLength: number;
   onLimit: () => void;
   readOnly?: boolean;
+  /** 供辅助技术区分基础和自定义编辑区。 */
+  label?: string;
   className?: string;
 };
 

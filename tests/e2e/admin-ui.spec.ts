@@ -1,4 +1,4 @@
-import { test, expect as baseExpect, type Page } from "@playwright/test";
+import { test, expect as baseExpect, type Locator, type Page } from "@playwright/test";
 import { configSchema } from "@/features/admin/settings/schema";
 
 // Visual/interaction fixtures stay inside the browser; no real admin writes.
@@ -625,6 +625,16 @@ test("后台管理：HeroUI 表单、表格、弹窗与导航", async ({ page })
   expect(errors).toEqual([]);
 });
 
+/** 通过 CodeMirror 的复制事件读取完整源码，包括滚动区域外的行。 */
+async function readCssSource(editor: Locator) {
+  await editor.press("ControlOrMeta+a");
+  return editor.evaluate((content) => {
+    const clipboardData = new DataTransfer();
+    content.dispatchEvent(new ClipboardEvent("copy", { bubbles: true, cancelable: true, clipboardData }));
+    return clipboardData.getData("text/plain");
+  });
+}
+
 /** 验证双栏基础样式写入可编辑栏位，纸面和基础 CSS 反映同一布局。 */
 test("模板管理：双栏基础样式同步正文与纸面", async ({ page }) => {
   await fixture(page, "admin", {
@@ -666,8 +676,46 @@ test("模板管理：双栏基础样式同步正文与纸面", async ({ page }) 
 
   await page.getByRole("button", { name: "模板 CSS", exact: true }).click();
   const css = page.getByRole("dialog", { name: "模板 CSS", exact: true });
+  const customCss = css.getByRole("textbox", { name: "自定义 CSS" });
+  const livePreview = css.getByRole("region", { name: "实时纸面预览" });
+  const liveHeading = livePreview.getByRole("heading", { name: "工作经历" });
+  const heading = paper.getByRole("heading", { name: "工作经历" });
+  const originalSize = await paper.locator("h2", { hasText: "工作经历" }).evaluate((element) => getComputedStyle(element).fontSize);
+  await expect(liveHeading).toHaveCSS("font-size", originalSize);
+  // 桌面将两块操作区并排，扩大编辑区并保留完整的可滚动纸面。
+  const editorBox = await customCss.boundingBox();
+  const previewBox = await livePreview.boundingBox();
+  expect(editorBox!.height).toBeGreaterThan(400);
+  expect(previewBox!.x).toBeGreaterThan(editorBox!.x + editorBox!.width);
+  await customCss.fill("h2 { letter-spacing: 3px; }");
+  await expect(liveHeading).toHaveCSS("letter-spacing", "3px");
   await css.getByRole("tab", { name: "基础样式" }).click();
-  await expect(css.getByLabel("当前纸张基础 CSS")).toContainText("编辑器与纸面共用的独立双栏");
+  const baseCss = css.getByRole("textbox", { name: "当前纸张基础 CSS" });
+  const source = await readCssSource(baseCss);
+  expect(source).toContain("编辑器与纸面共用的独立双栏");
+  // 基础样式支持直接编辑现有声明，章节标题的可见样式随之更新。
+  const edit = source.replace("font-size: 1.16em;", "font-size: 1.5em;");
+  expect(edit).not.toBe(source);
+  await baseCss.fill(edit);
+  await expect(liveHeading).toHaveCSS("font-size", "18px");
+  await expect(liveHeading).toHaveCSS("letter-spacing", "3px");
+  await css.getByRole("button", { name: "应用 CSS" }).click();
+  await expect(heading).toHaveCSS("font-size", "18px");
+  await expect(heading).toHaveCSS("letter-spacing", "3px");
+  await page.getByRole("button", { name: "模板 CSS", exact: true }).click();
+  await css.getByRole("tab", { name: "基础样式" }).click();
+  expect(await readCssSource(baseCss)).toContain("font-size: 1.5em;");
+  await css.getByRole("button", { name: "取消", exact: true }).click();
+
+  // 草稿只保存改动过的基础声明，自定义规则仍保存到原字段。
+  const draftRequest = page.waitForRequest((request) =>
+    request.method() === "POST" && request.url().endsWith("/admin/templates"),
+  );
+  await page.getByRole("button", { name: "保存草稿", exact: true }).click();
+  expect((await draftRequest).postDataJSON().template.appearance).toMatchObject({
+    css: "h2 { letter-spacing: 3px; }",
+    baseCss: ".resume-paper h2 {\n  font-size: 1.5em;\n}",
+  });
 });
 
 /** 窄屏可从索引切换分组，在词条卡片中搜索和编辑。 */
@@ -938,13 +986,14 @@ test("模板管理：V2 设计工作区直接分栏并保存", async ({ page }) 
   const cssSource = cssDialog.getByRole("textbox", { name: "自定义 CSS" });
   await cssSource.fill(css);
   await expect(cssSource.locator(".cm-line span").getByText("h2", { exact: true })).toBeVisible();
-  await expect(cssDialog.locator(".cm-lineNumbers")).toBeVisible();
+  await expect(cssDialog.getByRole("tabpanel", { name: "自定义 CSS" }).locator(".cm-lineNumbers")).toBeVisible();
   await cssDialog.getByRole("tab", { name: "基础样式" }).click();
   await expect(cssSource).toBeHidden();
   // 检查中文注释是否紧贴对应的纸张变量和基础规则。
   const baseCss = cssDialog.getByLabel("当前纸张基础 CSS");
-  await expect(baseCss).toContainText(/\/\* 左栏占[^\n]+\n\s*--resume-left-ratio:/);
-  await expect(baseCss).toContainText(/\/\* 章节标题[^\n]+\n\.resume-paper h2/);
+  const source = await readCssSource(baseCss);
+  expect(source).toMatch(/\/\* 左栏占[^\n]+\n\s*--resume-left-ratio:/);
+  expect(source).toMatch(/\/\* 章节标题[^\n]+\n\.resume-paper h2/);
   await cssDialog.getByRole("tab", { name: "自定义 CSS" }).click();
   await cssSource.press("ControlOrMeta+z");
   await expect(cssSource).not.toContainText("letter-spacing: 3px;");

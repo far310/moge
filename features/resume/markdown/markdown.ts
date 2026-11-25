@@ -371,10 +371,12 @@ export function swapResumeLayout(markdown: string, leftStart: number, rightStart
     markdown.slice(rightStart + right.content.length);
 }
 
+/** 纸张 CSS 可调整的常规排版属性。 */
+export const paperCssProperty =
+  /^(?:color|background-color|font-(?:family|size|weight|style)|line-height|letter-spacing|word-spacing|text-(?:align|decoration|transform|indent)|white-space|vertical-align|border(?:-(?:top|right|bottom|left|color|style|width|radius))?|padding(?:-(?:top|right|bottom|left))?|margin(?:-(?:top|right|bottom|left))?|list-style-type|break-(?:before|after|inside)|page-break-(?:before|after|inside))$/;
+
 /** 清理自定义纸张样式，并限定到传入的可信纸张选择器。 */
 export function scopeCss(css: string, scope = ".resume-paper") {
-  const allowed =
-    /^(?:color|background-color|font-(?:family|size|weight|style)|line-height|letter-spacing|word-spacing|text-(?:align|decoration|transform|indent)|white-space|vertical-align|border(?:-(?:top|right|bottom|left|color|style|width|radius))?|padding(?:-(?:top|right|bottom|left))?|margin(?:-(?:top|right|bottom|left))?|list-style-type|break-(?:before|after|inside)|page-break-(?:before|after|inside))$/;
   return css
     .replace(/\/\*[\s\S]*?\*\//g, "")
     .split("}")
@@ -390,7 +392,7 @@ export function scopeCss(css: string, scope = ".resume-paper") {
         const property = declaration.slice(0, colon).trim().toLowerCase(),
           value = declaration.slice(colon + 1).trim();
         if (
-          !allowed.test(property) ||
+          !paperCssProperty.test(property) ||
           !value ||
           /[\\@{}<>]/.test(value) ||
           /(?:url|expression|image|attr|var|env)\s*\(/i.test(value) ||

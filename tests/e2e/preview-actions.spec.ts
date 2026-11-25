@@ -232,7 +232,10 @@ test("预览入口有悬停反馈，排版、图标、CSS 与字体设置可用"
   await page.getByRole("button", { name: "设置 CSS", exact: true }).click();
   const css = page.getByRole("dialog", { name: "设置 CSS", exact: true });
   const cssSource = css.getByRole("textbox", { name: "自定义 CSS" });
+  const originalColor = await page.getByTestId("resume-paper").locator("h2").evaluate((element) => getComputedStyle(element).color);
   await cssSource.fill("h2 { color: #123456; }");
+  await expect(css.getByRole("region", { name: "实时纸面预览" }).locator("h2")).toHaveCSS("color", "rgb(18, 52, 86)");
+  await expect(page.getByTestId("resume-paper").locator("h2")).toHaveCSS("color", originalColor);
   await css.getByRole("button", { name: "取消", exact: true }).click();
   await page.getByRole("button", { name: "设置 CSS", exact: true }).click();
   // 取消后恢复占位提示，超长输入也不能覆写当前草稿。
@@ -431,6 +434,19 @@ test("手机预览入口可用，专注写作可以返回预览", async ({ page 
       });
       await page.keyboard.press("Escape");
     } else {
+      if (label === "设置 CSS") {
+        // 在手机弹窗内切换并编辑基础样式，取消后返回纸面。
+        await dialog.getByRole("tab", { name: "基础样式" }).click();
+        const base = dialog.getByRole("textbox", { name: "当前纸张基础 CSS" });
+        await expect(base).toContainText("--resume-color:");
+        await base.fill(".resume-paper h2 { font-size: 1.3em; }");
+        const preview = dialog.getByRole("region", { name: "实时纸面预览" });
+        await expect(preview.locator("h2")).toHaveCSS("font-size", "15.6px");
+        const editorBox = await base.boundingBox();
+        const previewBox = await preview.boundingBox();
+        expect(previewBox!.y).toBeGreaterThan(editorBox!.y + editorBox!.height);
+        expect(previewBox!.y + previewBox!.height).toBeLessThan(844);
+      }
       await dialog.getByRole("button", { name: "关闭", exact: true }).click();
     }
   }

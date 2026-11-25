@@ -7,6 +7,7 @@ import {
   restoreSnapshot,
 } from "../features/resume/model/model";
 import { checkMarkdown, fixIssues } from "../features/resume/markdown/checker";
+import { createPaperBaseCss, scopePaperBaseCss } from "../features/resume/rendering/paper-styles";
 import { splitLayout, scopeCss } from "../features/resume/markdown/markdown";
 import { templates } from "../features/templates/config/templates";
 import { getPaperSize, paperSizes } from "../features/resume/rendering/paper";
@@ -120,6 +121,18 @@ describe("内容解析与纠错", () => {
     ).not.toContain("example.com");
     expect(scopeCss("~ .platform-panel {color:red}")).toBe("");
     expect(scopeCss("h2 {color:blue}")).toContain("color:blue");
+  });
+  /** 基础编辑记录差异，并阻止选择器越过当前纸面。 */
+  it("基础样式仅保存改动并限定在当前纸面", () => {
+    const defaults = ".resume-paper { --resume-color: #365179; } .resume-paper h2 { font-size: 1.16em; }";
+    const before = createPaperBaseCss(defaults, defaults);
+    const after = createPaperBaseCss(defaults, defaults.replace("1.16em", "1.3em"));
+    expect(before).toBe("");
+    expect(after).toBe(".resume-paper h2 {\n  font-size: 1.3em;\n}");
+    expect(createPaperBaseCss(defaults, "")).toBe("");
+    expect(scopePaperBaseCss(after!, ".paper-a")).toBe(":is(.resume-paper h2):where(.paper-a, .paper-a *){font-size:1.3em;}");
+    expect(scopePaperBaseCss("h2), body, :is(h2 { color: red; }")).toBe("");
+    expect(scopePaperBaseCss('h2 { background: image-set("x"); color: blue; }')).not.toContain("image-set");
   });
 });
 

@@ -1,4 +1,6 @@
 import { scopeCss, splitLayout } from '@/features/resume/markdown/markdown';
+import { scopePaperBaseCss } from "@/features/resume/rendering/paper-styles";
+import { hash } from "@/server/security/crypto";
 import type { CommunityDraft } from "@/types/business/templates/community";
 function escapeHtml(value: string) {
   return value.replace(/[&<>"']/g, (c) => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]!));
@@ -30,6 +32,7 @@ function markdown(value: string) {
   if (list) out.push('</ul>');
   return out.join('');
 }
+/** 为社区卡片生成纸面预览，同页不同作品的 CSS 通过外观摘要隔离。 */
 export function renderCommunityPreview(draft: CommunityDraft) {
   const a = draft.appearance;
   const body = splitLayout(draft.markdown)
@@ -38,5 +41,13 @@ export function renderCommunityPreview(draft: CommunityDraft) {
   const photo = a.photo && /^data:image\/(png|jpeg|webp);base64,/.test(a.photo)
     ? '<img src="' + a.photo + '" alt="示例照片" style="width:80px;height:100px;object-fit:cover;float:right" />'
     : '';
-  return '<article class="resume-paper theme-' + (a.layout || 'classic') + ' font-' + a.font + '" style="--resume-color:' + a.color + ';color:#182033;background-color:' + a.paperColor + ';font-size:' + a.fontSize + 'px;line-height:' + a.lineHeight + ';padding:' + a.pagePadding + 'px;width:794px;min-height:1123px"><style>' + scopeCss(a.css) + '</style>' + photo + body + '</article>';
+  // 内联变量承载草稿值，实际排版规则留在样式表中，基础改动才可覆盖计量和颜色。
+  const styleId = hash(JSON.stringify(a));
+  const scope = `.resume-paper[data-community-style="${styleId}"]`;
+  const css = [
+    `.resume-paper:where(${scope}){color:#182033;background-color:var(--resume-paper-color);font-size:var(--resume-size);line-height:var(--resume-line);padding:var(--resume-padding);width:794px;min-height:1123px}`,
+    scopePaperBaseCss(a.baseCss ?? "", scope),
+    scopeCss(a.css, scope),
+  ].join("\n");
+  return `<article class="resume-paper theme-${a.layout || "classic"} font-${a.font}" data-community-style="${styleId}" style="--resume-color:${a.color};--resume-paper-color:${a.paperColor};--resume-size:${a.fontSize}px;--resume-line:${a.lineHeight};--resume-padding:${a.pagePadding}px"><style>${css}</style>${photo}${body}</article>`;
 }
