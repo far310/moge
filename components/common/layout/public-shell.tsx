@@ -6,6 +6,7 @@ import { useState, useEffect } from "react";
 import { Button, Modal } from "@heroui/react";
 import { cn } from "cn";
 import { siteLinks } from "@/config/navigation";
+import { SocialShare } from "./social-share";
 /** 渲染指向首页的墨格品牌标识。
  * @param className 追加到品牌链接的样式类，供局部页面调整品牌占比。
  * @returns 可访问的首页品牌链接。
@@ -86,8 +87,10 @@ export function Header() {
     </>
   );
 }
-/** 渲染公共站点页脚。 */
+/** 渲染公共站点页脚，并提供当前页面的分享入口。 */
 export function Footer() {
+  const path = usePathname();
+  const title = path === "/help" ? "墨格 MOGE 使用指南" : "墨格 MOGE · 在线 Markdown 简历制作";
   return (
     <footer className="site-footer mg-footer">
       <div>
@@ -102,6 +105,7 @@ export function Footer() {
         </Link>
       </nav>
       <div className="mg-footer-meta">
+        <SocialShare path={path} title={title} />
         <span>认真表达，从容出发。</span>
         <small>© {new Date().getFullYear()} 墨格 MOGE</small>
       </div>

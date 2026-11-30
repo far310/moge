@@ -16,7 +16,7 @@ import {
 } from "../resume/documents";
 import type { User } from "@/server/auth/session";
 import { getConfig } from "../settings/config";
-import { resumeSchema } from "@/features/resume/model/model";
+import { paperAppearanceSchema, resumeSchema } from "@/features/resume/model/model";
 import type { Resume } from "@/types/business/resume/model";
 
 async function newShortCode(tx: TX): Promise<string> {
@@ -57,6 +57,7 @@ export async function listShares(user: User, id: string) {
   });
 }
 
+/** 保存预览或协作分享设置，发布预览时以当前纸面生成快照。 */
 export async function setShare(
   user: User,
   id: string,
@@ -78,7 +79,7 @@ export async function setShare(
     const allowPdf =
       mode === "preview" &&
       (pdf ?? existing?.pdf ?? (await getConfig()).sharing.pdf);
-    const snap =
+    const current =
       mode === "preview" && (publish || !existing)
         ? localSnapshot
           ? resumeSchema.parse({
@@ -87,7 +88,11 @@ export async function setShare(
               createdAt: document.resume.createdAt,
             })
           : (await materialize(id, tx)).resume
-        : existing?.snapshot;
+        : undefined;
+    // 公开预览只需要当前纸面，切换基础样式用的暂存随原稿保存。
+    const snap = current
+      ? { ...current, appearance: paperAppearanceSchema.parse(current.appearance) }
+      : existing?.snapshot;
     const shortCode =
       mode === "preview"
         ? (existing?.shortCode ?? (await newShortCode(tx)))

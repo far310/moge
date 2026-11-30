@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { appearanceSchema, defaultAppearance } from '@/features/resume/model/model';
+import { paperAppearanceSchema, defaultAppearance } from '@/features/resume/model/model';
 import { templateCustomAppearanceSchema, templateSampleMarkdown } from '../config/template-workbench';
 import { generalTemplateLabel } from '../config/template-dictionary';
 import type { AuthorTemplate } from "@/types/business/templates/community";
@@ -11,7 +11,7 @@ export const communityDraftSchema = z.object({
   role: z.string().trim().max(100).optional(),
   category: z.string().trim().min(1).max(50).default(generalTemplateLabel),
   markdown: z.string().min(1).max(150000),
-  appearance: appearanceSchema,
+  appearance: paperAppearanceSchema,
   // 切换基础主题时暂存自定义外观，公开版本仅保留最终外观。
   customAppearance: templateCustomAppearanceSchema.nullable().optional(),
   price: z.number().int().min(0).max(1000000).default(0),

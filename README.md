@@ -17,6 +17,7 @@ pnpm dev
 访问 http://127.0.0.1:3000 。生产运行使用 `pnpm build` 和 `pnpm start`。钱包等 `NEXT_PUBLIC_*` 变量会进入前端构建，修改后应重新构建。
 
 本地开发使用 Webpack 热更新，避开 Turbopack 在浏览器加载脚本期间收到新版本时可能触发的连续整页重载。
+需要缩短本地首次编译时，可以用 `pnpm dev:turbo` 启动工作台。
 
 ## 功能
 
@@ -42,7 +43,7 @@ pnpm dev
 | -------------------------------------------- | ----------------------------------------------------------- |
 | `DATABASE_URL` / `DATABASE_SSL`              | Supabase PostgreSQL 的直接或 session pooler 连接 / TLS 校验 |
 | `APP_ORIGIN`                                 | 唯一允许的站点 Origin，包含协议和端口                       |
-| `NEXT_PUBLIC_APP_ORIGIN`                     | 同一站点地址，用于钱包元信息                                |
+| `NEXT_PUBLIC_APP_ORIGIN`                     | 同一站点地址，用于钱包元信息、SEO 标准链接和社交卡片          |
 | `NEXT_PUBLIC_REOWN_PROJECT_ID`               | Reown 项目标识；在 Reown 配置本站域名                       |
 | `ADMIN_WALLET`                               | 固定管理员 EVM 地址；只允许部署配置更换                     |
 | `ENCRYPTION_KEY`                             | 32 个随机字节的 64 位十六进制值，用于 AI 密钥加密           |
@@ -74,6 +75,8 @@ docker compose up -d
 本机连接端口为 54329；将对应连接字符串填入 `.env.local`，本地数据库设置 `DATABASE_SSL=false`。集成测试会创建随机命名的临时数据库，连接用户需有 CREATEDB 权限；脚本拒绝远程数据库。
 
 ## 部署进程
+
+自己的服务器从零上线见[服务器自托管手册](docs/self-hosting.md)。方案对比和 Vercel 混合部署见[生产部署手册](docs/deployment.md)。
 
 需要同时运行三个进程：
 

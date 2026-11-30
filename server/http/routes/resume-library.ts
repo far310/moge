@@ -42,12 +42,14 @@ export async function resumeLibraryRoute(
       .object({
         resume: z.unknown().optional(),
         templateId: z.string().optional(),
+        title: z.string().trim().max(80).optional(),
         requestId: z.string().uuid().optional(),
       })
       .parse(await body(request));
     await rateLimit("create:" + user.id, 40);
+    // 使用模板时，名称可由新建弹窗指定；正文与版式取已发布快照。
     const d = b.templateId
-      ? await fromTemplate(user, b.templateId, b.requestId)
+      ? await fromTemplate(user, b.templateId, b.requestId, b.title)
       : await createCloud(
           user,
           await freezeAssets(user, parseResumeInput(b.resume)),

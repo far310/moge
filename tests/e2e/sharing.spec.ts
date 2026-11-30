@@ -116,6 +116,23 @@ test("本地编辑器发布、复制、更新、撤销和重新开启分享", as
   const input = dialog.getByRole("textbox", { name: "预览链接" });
   await expect(input).toHaveValue(new RegExp("/s/" + fixture.shortCode + "$"));
   const url = await input.inputValue();
+  // 社交入口仅传递已发布的短链接，微信二维码在浏览器本地生成。
+  const x = await dialog
+    .getByRole("link", { name: "X / Twitter" })
+    .getAttribute("href");
+  expect(new URL(x!).searchParams.get("url")).toBe(url);
+  const linkedIn = await dialog
+    .getByRole("link", { name: "LinkedIn" })
+    .getAttribute("href");
+  expect(new URL(linkedIn!).searchParams.get("url")).toBe(url);
+  const wechat = dialog.getByRole("button", { name: "微信扫码" });
+  await wechat.click();
+  const qr = dialog.getByRole("img", { name: "分享链接二维码" });
+  await expect(qr).toBeVisible();
+  await expect
+    .poll(() => qr.evaluate((image: HTMLImageElement) => image.naturalWidth))
+    .toBeGreaterThan(0);
+  await wechat.click();
   await dialog.getByRole("button", { name: "复制链接" }).click();
   expect(await page.evaluate(() => localStorage.getItem("copied-link"))).toBe(
     url,
@@ -130,6 +147,7 @@ test("本地编辑器发布、复制、更新、撤销和重新开启分享", as
   ).toBeEnabled();
   await dialog.getByRole("button", { name: "关闭分享", exact: true }).click();
   await expect(dialog.getByRole("button", { name: "复制链接" })).toBeDisabled();
+  await expect(dialog.getByRole("button", { name: "微信扫码" })).toHaveCount(0);
   await dialog.getByRole("button", { name: "重新开启并发布" }).click();
   await expect(input).toHaveValue(url);
   await dialog.getByRole("button", { name: "关闭", exact: true }).click();
@@ -155,6 +173,14 @@ test("本地编辑器发布、复制、更新、撤销和重新开启分享", as
       .evaluate((image) => image.getBoundingClientRect().width <= 24),
   ).toBe(true);
   await expect(page.getByTestId("resume-paper")).toBeVisible();
+  // 手机阅读页也能打开同一份短链接的分享面板。
+  await page.getByRole("button", { name: "分享此页" }).click();
+  const social = page.getByRole("dialog", { name: "分享此页" });
+  await social.getByRole("button", { name: "微信扫码" }).click();
+  await expect(social.getByRole("textbox", { name: "分享地址" })).toHaveValue(
+    url,
+  );
+  await social.getByRole("button", { name: "关闭", exact: true }).click();
   // 手机仅缩小整张 A5 纸；模板的栏数、字号和边距仍按发布值计算。
   const native = getPaperSize("a5");
   const viewportWidth = await page

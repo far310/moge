@@ -592,12 +592,13 @@ async function main() {
   const { data: sourced } = await request(
     "resumes",
     "POST",
-    { templateId: template.id },
+    { templateId: template.id, title: "用发布模板创建的简历" },
     c.cookie,
     201,
   );
   const { resume: sourcedResume } = await materialize(sourced.id);
-  // 新简历从实际协作文档投影读取，确认完整 V2 外观已进入原稿。
+  // 从实际协作文档投影确认自定义名称、正文和完整 V2 外观已进入原稿。
+  assert.equal(sourcedResume.title, "用发布模板创建的简历");
   assert.deepEqual(sourcedResume.appearance, appearance);
   assert.equal(sourcedResume.markdown, template.markdown);
   await request("resumes/" + sourced.id, "DELETE", undefined, c.cookie);

@@ -436,9 +436,27 @@
       color: var(--muted);
     }
   }
+  /* 起点选项保留整行点击范围，选中后用边框和底色标识。 */
+  .mg-create-options {
+    gap: 8px;
+
+    [data-slot="radio"] {
+      width: 100%;
+      border: 1px solid var(--separator);
+      border-radius: 12px;
+    }
+
+    [data-slot="radio"][data-selected] {
+      border-color: color-mix(in oklab, var(--accent) 45%, var(--separator));
+      background: color-mix(in oklab, var(--accent) 7%, var(--surface));
+    }
+  }
   .mg-create-options [data-slot="radio-content"] {
+    width: 100%;
     align-items: center;
     gap: 10px;
+    min-height: 56px;
+    padding: 8px 12px;
     > svg {
       width: 18px;
       flex: none;
@@ -473,6 +491,12 @@
       background: var(--background);
       white-space: pre-wrap;
       overflow-wrap: anywhere;
+    }
+  }
+
+  @media (max-width: 480px) {
+    .mg-create-form .dialog-actions .primary-btn {
+      flex: 1;
     }
   }
 }

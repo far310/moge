@@ -1,4 +1,4 @@
-import { appearanceSchema, defaultAppearance } from "@/features/resume/model/model";
+import { customBaseAppearanceSchema, defaultAppearance } from "@/features/resume/model/model";
 import { themes } from "@/features/resume/config/themes";
 import type { Appearance, Resume } from "@/types/business/resume/model";
 
@@ -33,12 +33,4 @@ export const templatePlugins: Resume["plugins"] = [
 ];
 
 /** 预设替换时暂存的自定义字段，仅供草稿恢复样式。 */
-export const templateCustomAppearanceSchema = appearanceSchema.pick({
-  theme: true,
-  layout: true,
-  paperVariant: true,
-  color: true,
-  font: true,
-  css: true,
-  baseCss: true,
-});
+export const templateCustomAppearanceSchema = customBaseAppearanceSchema;

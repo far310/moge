@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev --webpack --hostname 127.0.0.1",
+    "dev:turbo": "next dev --turbopack --hostname 127.0.0.1",
     "build": "next build --webpack",
     "start": "next start --hostname 127.0.0.1",
     "typecheck": "tsc --noEmit && pnpm check:boundaries",
@@ -99,6 +100,7 @@
     "pg": "^8.23.1",
     "pino-pretty": "^13.2.0",
     "postcss": "^8.5.32",
+    "qrcode-generator": "1.5.2",
     "react": "19",
     "react-dom": "19",
     "react-hook-form": "^7.92.0",

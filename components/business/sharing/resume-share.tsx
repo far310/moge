@@ -17,6 +17,7 @@ import { useSession } from "@/features/account/session/queries";
 import { useStatus } from "@/features/platform/availability/queries";
 import { Dialog } from "@/components/ui/overlay/dialog";
 import { useNotice } from "@/components/common/feedback/notice-provider";
+import { SocialShareActions } from "@/components/common/layout/social-share";
 import { WalletControl } from "../account/wallet/wallet";
 import styles from "./resume-share.module.css";
 
@@ -74,6 +75,7 @@ export function ResumeShare({
   );
 }
 
+/** 管理简历发布和协作设置，社交分享入口仅接收已启用的预览地址。 */
 function ShareDialog({
   resume,
   cloudDocumentId,
@@ -299,6 +301,9 @@ function ShareDialog({
                   </Button>
                 </div>
               </TextField>
+            )}
+            {share?.enabled && (
+              <SocialShareActions key={url} url={url} title="墨格 MOGE · 简历预览" />
             )}
             <Switch
               isSelected={share?.pdf ?? pdf}

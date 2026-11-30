@@ -1,6 +1,125 @@
 import { expect, sourceValue } from "./helpers/markdown-source";
 import { test, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
+import { createResume, defaultAppearance } from "@/features/resume/model/model";
+
+const pickerTemplate = {
+  id: "resume-picker-template",
+  name: "作品集 · 留白",
+  role: "产品设计师",
+  category: "设计创意",
+  catalogCategory: "设计创意",
+  style: "留白 · 极简",
+  theme: "minimal",
+  color: "#663399",
+  description: "设计师示例",
+  markdown: "# 模板中的示例姓名",
+  publishedAppearance: { ...defaultAppearance, theme: "minimal", layout: "minimal", color: "#663399", paperColor: "#fffaf0" },
+};
+
+/** 手机端可以在同一个弹窗内挑模板、填写名称并进入新简历。 */
+test("手机新建简历时可以选择平台模板", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.route("**/api/templates", (route) => route.fulfill({ json: [pickerTemplate] }));
+  await page.route("**/api/platform/auth/session", (route) =>
+    route.fulfill({ json: { user: { id: "picker-test", wallet: "0x1234567890123456789012345678901234567890", credits: 0, vip: false } } }),
+  );
+  await page.route("**/api/platform/resumes", (route) => route.fulfill({
+    json: route.request().method() === "POST" ? { id: "from-picker" } : [],
+  }));
+  await page.goto("/resumes");
+  await page.getByRole("button", { name: "新建简历", exact: true }).last().click();
+  const form = page.getByRole("dialog", { name: "新建简历" });
+  await form.getByRole("textbox", { name: "简历名称（可选）" }).fill("我的设计简历");
+  await form.getByText("使用平台模板", { exact: true }).click();
+  await form.getByRole("button", { name: "选择模板", exact: true }).click();
+  const picker = page.getByRole("dialog", { name: "选择模板" });
+  const search = picker.getByRole("searchbox", { name: "搜索平台模板" });
+  const card = picker.getByRole("button", { name: pickerTemplate.name });
+  const confirm = picker.getByRole("button", { name: "使用此模板" });
+  await search.fill("产品设计师");
+  await card.click();
+  await expect(picker.locator(".template-stage")).toBeVisible();
+  expect(await picker.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBeTruthy();
+  // 搜索暂时隐藏卡片时，不能确认之前选中的模板。
+  await search.fill("无匹配模板");
+  await expect(confirm).toBeDisabled();
+  await search.clear();
+  await expect(card).toHaveAttribute("aria-pressed", "true");
+  await confirm.click();
+  await expect(form).toContainText(pickerTemplate.name);
+  await form.getByRole("button", { name: "更换模板" }).click();
+  await expect(card).toHaveAttribute("aria-pressed", "true");
+  await picker.getByRole("button", { name: "返回新建简历" }).click();
+  const request = page.waitForRequest((req) => req.url().endsWith("/api/platform/resumes") && req.method() === "POST");
+  await form.getByRole("button", { name: "创建并开始编辑" }).click();
+  expect((await request).postDataJSON()).toMatchObject({ templateId: pickerTemplate.id, title: "我的设计简历" });
+  await expect(page).toHaveURL(/\/editor-v2\/from-picker$/);
+});
+
+/** 简历和模板共用基础样式，已暂存的自定义纸面刷新后仍能恢复。 */
+test("简历切换基础样式后可恢复自定义纸面", async ({ page }) => {
+  const resume = createResume("自定义纸面", "# 原稿姓名\n\n## 工作经历\n我的项目\n", {
+    layout: "line",
+    templateBaseStyle: "custom",
+    color: "#663399",
+    baseCss: "h2 { letter-spacing: 2px; }",
+  });
+  await page.addInitScript((value) => {
+    if (sessionStorage.getItem("resume-base-style-installed")) return;
+    localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [value] }));
+    sessionStorage.setItem("resume-base-style-installed", "1");
+  }, resume);
+  const settings = page.getByRole("dialog", { name: "简历设置", exact: true });
+  const custom = settings.getByRole("button", { name: "自定义", exact: true });
+  const minimal = settings.locator(".theme-option").filter({ has: page.locator(".theme-mini-minimal") });
+  const paper = page.getByTestId("resume-paper");
+  await page.goto("/editor-v2/" + resume.id);
+  await page.getByRole("button", { name: "展开排版设置" }).filter({ visible: true }).click();
+  await settings.getByRole("radio", { name: "基础样式" }).click();
+  // 基础样式面板只展示样式卡片，平台模板由编辑器顶栏打开。
+  await expect(settings.getByRole("heading", { name: "选择基础样式", exact: true })).toBeVisible();
+  await expect(settings.getByRole("button", { name: "浏览平台模板" })).toHaveCount(0);
+  await expect(custom).toHaveAttribute("aria-pressed", "true");
+  await minimal.click();
+  await expect(paper).toHaveClass(/theme-minimal/);
+  await page.reload();
+  await page.getByRole("button", { name: "展开排版设置" }).filter({ visible: true }).click();
+  await settings.getByRole("radio", { name: "基础样式" }).click();
+  await expect(minimal).toHaveAttribute("aria-pressed", "true");
+  await custom.click();
+  await expect(paper.getByRole("heading", { name: "工作经历" })).toHaveCSS("letter-spacing", "2px");
+  await expect(page.getByTestId("markdown-source")).toHaveMarkdown(resume.markdown);
+});
+
+/** 编辑器只更换外观，保留正文，并在应用前保存原来的版本。 */
+test("编辑器选择平台模板后保留原稿与历史版本", async ({ page }) => {
+  await page.route("**/api/templates", (route) => route.fulfill({ json: [pickerTemplate] }));
+  const portrait = "/templates/sample-portrait.jpg";
+  const resume = createResume("原简历", "# 原稿姓名\n\n## 工作经历\n我的项目\n", { photo: portrait });
+  await page.addInitScript((value) => {
+    if (sessionStorage.getItem("resume-picker-installed")) return;
+    localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [value] }));
+    sessionStorage.setItem("resume-picker-installed", "1");
+  }, resume);
+  await page.goto("/editor-v2/" + resume.id);
+  await page.getByRole("button", { name: "选择模板", exact: true }).click();
+  const picker = page.getByRole("dialog", { name: "选择模板" });
+  await picker.getByRole("button", { name: pickerTemplate.name }).click();
+  await picker.getByRole("button", { name: "应用版式" }).click();
+  await expect(picker).toHaveCount(0);
+  await expect(page.getByTestId("resume-paper")).toHaveClass(/theme-minimal/);
+  await expect(page.getByTestId("resume-paper").getByRole("img", { name: /^证件照/ })).toHaveAttribute("src", portrait);
+  await expect(page.getByTestId("markdown-source")).toHaveMarkdown(resume.markdown);
+  await page.getByRole("button", { name: "历史版本", exact: true }).click();
+  await expect(page.getByRole("button", { name: /更换模板前备份/ })).toBeVisible();
+  await page.getByRole("dialog").getByRole("button", { name: "关闭", exact: true }).click();
+  // 窄屏工具栏仍能打开同一选择器，卡片可正常浏览。
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "选择模板", exact: true }).click();
+  await expect(picker.getByRole("button", { name: pickerTemplate.name })).toBeVisible();
+  expect(await picker.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBeTruthy();
+});
 
 test("工作台首访引导、最近编辑、搜索与卡片菜单", async ({ page }) => {
   const errors: string[] = [];

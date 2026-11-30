@@ -117,11 +117,9 @@ export function CssDesignDialog({ template, editable, markdown, appearance, styl
   const [base, setBase] = useState(styles.source);
   const [preview, setPreview] = useState({ css: appearance.css, baseCss: appearance.baseCss });
   const [applying, setApplying] = useState(false);
-  // 只有模板专属的基础规则才决定初始页签，纸面的通用规则仍可手动打开。
-  const hasBase = template ? styles.hasTemplateBase : Boolean(appearance.baseCss?.trim());
-  const [activeTab, setActiveTab] = useState(
-    hasBase && (template || !appearance.css.trim()) ? "base" : "custom",
-  );
+  // 两个工作区都优先展示当前纸面专属的基础规则。
+  const hasBase = styles.hasTemplateBase;
+  const [activeTab, setActiveTab] = useState(hasBase ? "base" : "custom");
   // 两个源码区分别记录光标规则，切换页签时恢复相应的预览提示。
   const [customSelector, setCustomSelector] = useState("");
   const [baseSelector, setBaseSelector] = useState("");

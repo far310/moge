@@ -1,15 +1,23 @@
+import {
+  homeDescription,
+  homeTitle,
+  metadataBase,
+  noIndex,
+  siteName,
+} from "./_seo/metadata";
 import type { Metadata } from "next";
 import { Providers } from "@/app/providers";
 import "@/styles/core/globals.css";
 import "@/components/common/navigation/styles/navigation.scss";
+/** 设置站点品牌、标准域名及默认索引策略。 */
 export const metadata: Metadata = {
-  title: {
-    default: "墨格 MOGE · 把经历，写成一张能投的纸。",
-    template: "%s · 墨格 MOGE",
-  },
-  description:
-    "专注内容，自由排版。墨格是一个云端 Markdown 简历工作台，支持实时预览、主题定制、协作与导出。",
+  metadataBase,
+  title: { default: homeTitle, template: "%s · " + siteName },
+  description: homeDescription,
+  robots: noIndex,
 };
+
+/** 渲染中文文档及全站共用服务。 */
 export default function RootLayout({
   children,
 }: {

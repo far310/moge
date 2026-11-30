@@ -38,9 +38,9 @@ const paperImageTransform = z.object({
 const paperPercent = z.number().min(0).max(100);
 
 /** 简历外观随本地、云端、模板及分享快照保存，旧稿可缺省自由布局和纸张图片。 */
-export const appearanceSchema = z.object({
+export const paperAppearanceSchema = z.object({
   theme: z.string().default("moge"),
-  // 模板工作台记录基础样式选项，切回自定义时从草稿取回曾使用的样式。
+  // 两个工作区都记录基础样式选项，旧稿按原有主题与纸面版式推断。
   templateBaseStyle: z.enum(["custom", "preset"]).optional(),
   layout: z
     .enum(["classic", "minimal", "line", "serif", "bold", "columns"])
@@ -129,6 +129,21 @@ export const appearanceSchema = z.object({
   // 基础样式只保存偏离内置版式的声明，旧稿缺省时继续使用内置样式。
   baseCss: z.string().max(12000).optional(),
   css: z.string().default(""),
+});
+/** 切换到预设时需要保留的自定义样式，不包含照片或正文布局记录。 */
+export const customBaseAppearanceSchema = paperAppearanceSchema.pick({
+  theme: true,
+  layout: true,
+  paperVariant: true,
+  color: true,
+  font: true,
+  css: true,
+  baseCss: true,
+});
+
+/** 原稿附带可恢复的自定义样式，模板发布校验仅使用纸面外观。 */
+export const appearanceSchema = paperAppearanceSchema.extend({
+  customBaseAppearance: customBaseAppearanceSchema.optional(),
 });
 export const resumeSchema = z.object({
   id: z.string(),

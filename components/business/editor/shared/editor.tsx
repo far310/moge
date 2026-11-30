@@ -13,6 +13,7 @@ import { EditorPreviewHighlight } from "./editor-preview-highlight";
 import { EditorPaperPages } from "./editor-paper-pages";
 import { PaperViewToggle } from "./paper-view-toggle";
 import { PaperTableTools } from "../v2/template/paper-table-tools";
+import { ResumeTemplateDialog } from "./resume-template-dialog";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import {
@@ -82,6 +83,7 @@ import {
   SquareCode,
   CaseSensitive,
   LoaderCircle,
+  LayoutTemplate,
 } from "lucide-react";
 import { Brand } from "@/components/common/layout/public-shell";
 import { BrandLoading } from "@/components/common/loading/folded-paper-loader";
@@ -110,7 +112,9 @@ import { useLibrary, updateResume, saveVersion as saveLocalVersion, restoreVersi
 import { downloadFile } from "@/lib/browser/download-file";
 import { defaultAppearance, fileName, pluginIds } from "@/features/resume/model/model";
 import { templateBaseStyle } from "@/features/templates/config/template-workbench";
+import { applyPublishedTemplateAppearance } from "@/features/templates/config/published-appearance";
 import type { Appearance, Resume, Snapshot } from "@/types/business/resume/model";
+import type { ResumeTemplate } from "@/types/business/templates/catalog";
 import { themes } from "@/features/resume/config/themes";
 import { checkMarkdown, fixIssues, writingHints } from "@/features/resume/markdown/checker";
 import {
@@ -144,6 +148,7 @@ type ModalName =
   | "section"
   | "css"
   | "translate"
+  | "template"
   | null;
 
 /** 双栏展开时沿用左栏占比的本地偏好，限制两栏的最小可用宽度。 */
@@ -230,6 +235,8 @@ function EditorWorkspace({ id, cloud, local, template }: {
   const [tab, setTab] = useState<"theme" | "style" | "plugins">("style");
   const [modal, setModal] = useState<ModalName>(null);
   const [settings, setSettings] = useState(false);
+  const [applyingTemplate, setApplyingTemplate] = useState(false);
+  const templateApplication = useRef(false);
   const [mobile, setMobile] = useState<"edit" | "preview">("edit");
   const [format, setFormat] = useState<"pdf" | "png" | "md">("pdf");
   const [busy, setBusy] = useState(false);
@@ -547,8 +554,9 @@ function EditorWorkspace({ id, cloud, local, template }: {
   // 图片读取和滑块更新可能交错，写入时始终基于最新外观合并。
   const latestAppearance = useRef(appearance);
   useLayoutEffect(() => { latestAppearance.current = appearance; }, [appearance]);
-  // 编辑器与平台精选用同一个选中规则解释草稿和发布外观。
-  const customBaseStyle = templateBaseStyle(appearance).id === "custom";
+  // 旧简历的自定义 CSS 可能没有基础样式标记，需要作为自定义样式暂存。
+  const customBaseStyle = templateBaseStyle(appearance).id === "custom" ||
+    (!template && !appearance.templateBaseStyle && Boolean(appearance.css || appearance.baseCss));
   const paper = getPaperSize(appearance.paperSize);
   const density = densityPresets.find(
     (preset) =>
@@ -582,6 +590,11 @@ function EditorWorkspace({ id, cloud, local, template }: {
       template ? Promise.resolve(true) : cloud ? cloud.saveVersion(label) : saveLocalVersion(id, label),
     [cloud, id, template],
   );
+  // 等待备份时协作权限和插件仍可能变化，提交时读取当前简历状态。
+  const templateTarget = useRef({ id, editable, plugins: resume?.plugins, persistResume });
+  useLayoutEffect(() => {
+    templateTarget.current = { id, editable, plugins: resume?.plugins, persistResume };
+  }, [id, editable, resume?.plugins, persistResume]);
   const restoreEditorVersion = useCallback(
     (snapshot: Snapshot) =>
       cloud
@@ -790,6 +803,35 @@ function EditorWorkspace({ id, cloud, local, template }: {
     setModal(null);
   }
 
+  /** 为普通简历先保存历史版本，再将模板版式应用到原稿。 */
+  async function applyResumeTemplate(selected: ResumeTemplate) {
+    if (!editable || template || !resume || templateApplication.current) return;
+    templateApplication.current = true;
+    setApplyingTemplate(true);
+    try {
+      if (!(await saveEditorVersion("更换模板前备份"))) {
+        if (!cloud) notice("保存原版式失败，请重试");
+        return;
+      }
+      const target = templateTarget.current;
+      if (target.id !== id || !target.editable || !target.plugins) return;
+      const next = applyPublishedTemplateAppearance(latestAppearance.current, selected);
+      const enableCss = (next.css || next.baseCss) && !target.plugins.includes("css");
+      latestAppearance.current = next;
+      target.persistResume({
+        appearance: next,
+        ...(enableCss ? { plugins: [...target.plugins, "css"] } : {}),
+      });
+      setModal(null);
+      notice("模板版式已应用");
+    } catch (cause) {
+      notice((cause as Error).message || "应用模板失败，请重试");
+    } finally {
+      templateApplication.current = false;
+      setApplyingTemplate(false);
+    }
+  }
+
   /** 移动后按真实源码位置重新定位章节，兼容顶层章节携带双栏一起移动。 */
   function moveSection(from: number, to: number) {
     const result = moveResumeSection(markdown, from, to);
@@ -872,7 +914,7 @@ function EditorWorkspace({ id, cloud, local, template }: {
     persistResume({ appearance: { ...appearance, columnWidths: { ...appearance.columnWidths, [key]: left } } });
   }, [appearance, editable, persistResume]);
 
-  /** 应用内置基础样式，模板草稿同时记录选中状态。双栏与工具栏共用可编辑栏位。 */
+  /** 应用基础样式预设，并按当前工作区暂存自定义外观。双栏与工具栏共用可编辑栏位。 */
   function applyTheme(theme: (typeof themes)[number]) {
     if (!editable) return;
     const next = theme.style === "columns" ? applyMarkdownColumnStyle(markdown) : markdown;
@@ -884,7 +926,9 @@ function EditorWorkspace({ id, cloud, local, template }: {
       theme: theme.id,
       layout: theme.style,
       // 模板专属规则会覆盖预设，切换期间将两份 CSS 随自定义外观暂存。
-      ...(template ? { templateBaseStyle: "preset" as const, baseCss: "", css: "" } : {}),
+      templateBaseStyle: "preset",
+      baseCss: "",
+      css: "",
       paperVariant: null,
       color: theme.color,
       font: theme.style === "serif" ? "serif" : appearance.font,
@@ -897,26 +941,37 @@ function EditorWorkspace({ id, cloud, local, template }: {
         patch.columnWidths = remapColumnStyleWidths(markdown, saved, appearance.columnWidths);
       }
     }
-    if (template && customBaseStyle) {
-      const { theme, layout, paperVariant, color, font, css, baseCss } = appearance;
+    if (customBaseStyle) {
+      const current = latestAppearance.current;
+      const { theme, layout, paperVariant, color, font, css, baseCss } = current;
+      const customAppearance = { theme, layout, paperVariant, color, font, css, baseCss };
+      if (!template) {
+        setAppearance({ ...patch, customBaseAppearance: customAppearance });
+        return;
+      }
       template.update({
-        appearance: { ...appearance, ...patch },
-        customAppearance: { theme, layout, paperVariant, color, font, css, baseCss },
+        appearance: { ...current, ...patch },
+        customAppearance,
       });
     } else {
       setAppearance(patch);
     }
   }
 
-  /** 恢复切换预设前的自定义样式，旧草稿缺少暂存字段时使用模板原始版式。 */
+  /** 恢复切换预设前的自定义样式，缺少暂存的旧稿使用当前工作区默认外观。 */
   function restoreCustomBaseStyle() {
-    if (!template || !editable || customBaseStyle) return;
-    const { theme, layout, paperVariant, color, font, css, baseCss } =
-      template.customAppearance ?? template.defaultAppearance;
-    template.update({
-      appearance: { ...appearance, theme, layout, paperVariant, color, font, css, baseCss, templateBaseStyle: "custom" },
-      customAppearance: null,
-    });
+    if (!editable || customBaseStyle) return;
+    const current = latestAppearance.current;
+    const original = template
+      ? template.customAppearance ?? template.defaultAppearance
+      : current.customBaseAppearance ?? defaultAppearance;
+    const { theme, layout, paperVariant, color, font, css, baseCss } = original;
+    const patch = { theme, layout, paperVariant, color, font, css, baseCss, templateBaseStyle: "custom" as const };
+    if (template) {
+      template.update({ appearance: { ...current, ...patch }, customAppearance: null });
+    } else {
+      setAppearance({ ...patch, customBaseAppearance: undefined });
+    }
   }
   /** 将比例应用到纸面双栏，移除覆盖这个值的双栏实例比例，保留局部左右布局。 */
   function setSidebarWidth(sidebarWidth: number) {
@@ -1119,7 +1174,7 @@ function EditorWorkspace({ id, cloud, local, template }: {
         onChange={setTab}
         className="settings-tabs"
         options={[
-          { id: "theme", label: template ? "基础样式" : "模板", icon: <Palette size={16} /> },
+          { id: "theme", label: "基础样式", icon: <Palette size={16} /> },
           { id: "style", label: "排版", icon: <SlidersHorizontal size={16} /> },
           ...(!template ? [{ id: "plugins" as const, label: "偏好", icon: <Puzzle size={16} /> }] : []),
         ]}
@@ -1128,26 +1183,25 @@ function EditorWorkspace({ id, cloud, local, template }: {
         {tab === "theme" ? (
           <>
             <div className="settings-section-title">
-              <h3>{template ? "选择基础样式" : "选择模板"}</h3>
+              <h3>选择基础样式</h3>
             </div>
             <div className="theme-options">
-              {template && (
-                <Button
-                  variant="ghost"
-                  aria-label="自定义"
-                  aria-pressed={customBaseStyle}
-                  className={cn("theme-option", { active: customBaseStyle })}
-                  onPress={restoreCustomBaseStyle}
-                >
-                  <div className="theme-mini grid place-items-center text-muted" aria-hidden="true">
-                    <Code2 size={22} />
-                  </div>
-                  <div className="studio-template-copy"><span>自定义</span></div>
-                  {customBaseStyle && <span className="theme-check" aria-hidden="true"><Check size={11} /></span>}
-                </Button>
-              )}
+              {/* 简历和模板共用自定义与预设卡片及其选中状态。 */}
+              <Button
+                variant="ghost"
+                aria-label="自定义"
+                aria-pressed={customBaseStyle}
+                className={cn("theme-option", { active: customBaseStyle })}
+                onPress={restoreCustomBaseStyle}
+              >
+                <div className="theme-mini grid place-items-center text-muted" aria-hidden="true">
+                  <Code2 size={22} />
+                </div>
+                <div className="studio-template-copy"><span>自定义</span></div>
+                {customBaseStyle && <span className="theme-check" aria-hidden="true"><Check size={11} /></span>}
+              </Button>
               {themes.map((t) => {
-                const selected = appearance.theme === t.id && (!template || !customBaseStyle);
+                const selected = appearance.theme === t.id && !customBaseStyle;
                 return (
                   <Button
                     variant="ghost"
@@ -1562,6 +1616,12 @@ function EditorWorkspace({ id, cloud, local, template }: {
               </span>
             </div>
             <div className="editor-header-tools">
+              {editable && (
+                <Button size="sm" variant="ghost" aria-label="选择模板" onPress={() => setModal("template")}>
+                  <LayoutTemplate size={15} />
+                  <span>选择模板</span>
+                </Button>
+              )}
               <Dropdown>
                 <Button size="sm" variant="ghost" aria-label="文件">
                   <FileText size={15} />
@@ -2337,6 +2397,13 @@ function EditorWorkspace({ id, cloud, local, template }: {
           </Drawer.Dialog>
         </Drawer.Content>
       </Drawer.Backdrop>
+      {modal === "template" && !template && (
+        <ResumeTemplateDialog
+          pending={applyingTemplate}
+          onClose={() => setModal(null)}
+          onApply={(selected) => void applyResumeTemplate(selected)}
+        />
+      )}
       <Dialog
         open={modal === "section"}
         onClose={() => setModal(null)}
@@ -2457,7 +2524,16 @@ function EditorWorkspace({ id, cloud, local, template }: {
                   customAppearance: null,
                 });
               } else {
-                setAppearance({ ...defaultAppearance, baseCss: "", paperVariant: null, photo: appearance.photo });
+                // 同时清除旧预设标记和自定义样式暂存，避免恢复已重置的样式。
+                setAppearance({
+                  ...defaultAppearance,
+                  layout: defaultAppearance.layout,
+                  templateBaseStyle: "custom",
+                  customBaseAppearance: undefined,
+                  baseCss: "",
+                  paperVariant: null,
+                  photo: appearance.photo,
+                });
               }
               setResetStyle(false);
               notice("已恢复默认排版");

@@ -60,7 +60,8 @@ export async function newSubmission(user: User, sourceId?: string, value?: unkno
     const d = await owner(user,sourceId);
     requireThat(d.sourceKind !== 'community',409,'社区模板创建的简历不能再次投稿，请提交原创版式');
     const live = (await materialize(sourceId)).resume;
-    draft = {...draft,name:live.title,markdown:live.markdown,appearance:live.appearance};
+    // 投稿只导入当前纸面，简历的自定义样式暂存继续留在原稿中。
+    draft = {...draft,name:live.title,markdown:live.markdown,appearance:communityDraftSchema.shape.appearance.parse(live.appearance)};
     draft = await freezeAssets(user,draft) as CommunityDraft;
   }
   if (coverImage) draft = { ...draft, coverImage: templateCoverImageSchema.parse(coverImage) };

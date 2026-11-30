@@ -6,7 +6,7 @@ import { collectionTemplates } from "./collection/catalog";
 import { templates as existingTemplates } from "@/features/templates/config/templates";
 import { themes } from "@/features/resume/config/themes";
 import { publishedThemes, themeSchema } from "./themes";
-import { appearanceSchema, createResume } from "@/features/resume/model/model";
+import { paperAppearanceSchema as appearanceSchema, createResume } from "@/features/resume/model/model";
 import { templateBaseStyle, templateCustomAppearanceSchema } from "@/features/templates/config/template-workbench";
 import { hash } from "@/server/security/crypto";
 import { requireThat } from "@/server/http/problem";
@@ -318,8 +318,8 @@ export async function publishTemplate(
   });
   await log(wallet, active ? "template.publish" : "template.unpublish", id);
 }
-/** 从已发布模板创建简历，使用发布时固化的内容与外观。 */
-export async function fromTemplate(user: User, id: string, requestId?: string) {
+/** 使用模板的发布快照创建简历，可指定名称，留空时使用目录名称。 */
+export async function fromTemplate(user: User, id: string, requestId?: string, title?: string) {
   const [row] = await db()
     .select()
     .from(templateRows)
@@ -345,7 +345,7 @@ export async function fromTemplate(user: User, id: string, requestId?: string) {
     css: t.css ?? legacy?.css,
     fit: t.style === "一页纸",
   });
-  const resume = createResume(t.name + " · 我的简历", t.markdown, appearance);
+  const resume = createResume(title?.trim() || t.name + " · 我的简历", t.markdown, appearance);
   // 继承旧模板自定义样式的简历仍按编辑器的样式开关渲染。
   // 模板带有任一类 CSS 时，创建的简历保留样式入口。
   if (appearance.baseCss || appearance.css) resume.plugins.push("css");

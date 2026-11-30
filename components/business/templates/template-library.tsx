@@ -1,9 +1,9 @@
 "use client";
-import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/http/platform-client";
 import { useSession } from "@/features/account/session/queries";
 import { useNotice } from "@/components/common/feedback/notice-provider";
-import { useState, useEffect, useRef, type CSSProperties } from "react";
+import { SocialShare } from "@/components/common/layout/social-share";
+import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Button, Tabs } from "@heroui/react";
@@ -27,9 +27,11 @@ import { WalletControl } from "../account/wallet/wallet";
 import { CommunityMarket } from "./community/market";
 import { ResumePaper } from "../resume/resume-paper";
 import type { ResumeTemplate } from "@/types/business/templates/catalog";
-import { defaultAppearance, fileName } from "@/features/resume/model/model";
+import { fileName } from "@/features/resume/model/model";
 import { downloadFile } from "@/lib/browser/download-file";
-import { getPaperSize } from "@/features/resume/rendering/paper";
+import { TemplateThumbnail } from "./template-thumbnail";
+import { publishedTemplateAppearance } from "@/features/templates/config/published-appearance";
+import { usePublishedTemplates } from "@/features/templates/config/published-queries";
 
 /** 筛选的全选项使用固定标识，与作者实际保存的分类和风格名称区分。 */
 const allTemplates = "__all_templates__";
@@ -45,58 +47,6 @@ function catalogFacetOptions(
     ...labels.map((label) => ({ id: label, label, disabled: !available.has(label) })),
   ];
 }
-/** 卡片和详情共用发布外观，旧版模板仍兼容关联主题。 */
-function templateAppearance(template: ResumeTemplate) {
-  return (
-    template.publishedAppearance ?? {
-      ...defaultAppearance,
-      theme: template.theme,
-      layout: template.publishedTheme?.style,
-      sidebarWidth: template.sidebarWidth,
-      css: template.publishedTheme?.css || "",
-      color: template.color,
-    }
-  );
-}
-
-/** 卡片优先显示发布封面，缺少图片或加载失败时按真实纸型渲染正文。 */
-function TemplateThumbnail({ template }: { template: ResumeTemplate }) {
-  const appearance = templateAppearance(template);
-  const paper = getPaperSize(appearance.paperSize);
-  const [failedCover, setFailedCover] = useState<string>();
-  const cover = template.cover;
-  return (
-    <div
-      className="template-stage"
-      style={
-        {
-          aspectRatio: `${paper.width} / ${paper.height}`,
-          "--template-paper-width": `${paper.width}px`,
-        } as CSSProperties
-      }
-    >
-      {cover && cover !== failedCover ? (
-        <img
-          className="template-cover"
-          src={cover}
-          alt=""
-          referrerPolicy="no-referrer"
-          loading="lazy"
-          onError={() => setFailedCover(cover)}
-        />
-      ) : (
-        <div className="template-paper-scale" aria-hidden="true" inert>
-          <ResumePaper
-            markdown={template.markdown}
-            appearance={appearance}
-            compact
-          />
-        </div>
-      )}
-    </div>
-  );
-}
-
 /** 展示模板中心封面和发布入口，支持切换来源、筛选模板并按批次浏览平台目录。 */
 export function TemplateLibrary() {
   const router = useRouter();
@@ -119,14 +69,7 @@ export function TemplateLibrary() {
     isPending,
     isError,
     refetch,
-  } = useQuery<ResumeTemplate[]>({
-    queryKey: ["templates"],
-    queryFn: async () => {
-      const response = await fetch("/api/templates");
-      if (!response.ok) throw Error("模板加载失败");
-      return response.json();
-    },
-  });
+  } = usePublishedTemplates();
   useEffect(() => {
     const id = params.get("template");
     if (id && templates.length) {
@@ -215,9 +158,13 @@ export function TemplateLibrary() {
           <div className="template-library-cover-copy">
             <h1>模板中心</h1>
             <p>浏览社区原创与平台精选，找到适合你的简历版式。</p>
-            <Link className="workspace-action-link" href="/my-templates/new">
-              <Plus size={16} aria-hidden="true" /> 发布原创模板
-            </Link>
+            {/* 目录分享使用固定地址，免登录即可打开。 */}
+            <div className="flex flex-wrap items-center gap-2">
+              <Link className="workspace-action-link" href="/my-templates/new">
+                <Plus size={16} aria-hidden="true" /> 发布原创模板
+              </Link>
+              <SocialShare path="/templates" title="墨格 MOGE 简历模板" />
+            </div>
           </div>
         </header>
         <Tabs
@@ -414,7 +361,7 @@ export function TemplateLibrary() {
                 ) : (
                   <ResumePaper
                     markdown={selected.markdown}
-                    appearance={templateAppearance(selected)}
+                    appearance={publishedTemplateAppearance(selected)}
                   />
                 )}
               </div>

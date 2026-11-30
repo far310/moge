@@ -119,6 +119,7 @@ export function Dashboard() {
       actionIds.current.set(key, crypto.randomUUID());
     return actionIds.current.get(key)!;
   }
+  /** 执行简历库的管理操作，并统一反馈请求失败。 */
   async function act(d: CloudRow, key: string) {
     if (busy) return;
     if (key === "rename") {
@@ -153,16 +154,13 @@ export function Dashboard() {
           "text/markdown",
         );
       }
-      if (key === "save") {
-        await api("resumes/" + d.id + "/history", "POST");
-        notice("已保存云端历史版本");
-      }
     } catch (e) {
       notice((e as Error).message);
     } finally {
       setBusy(false);
     }
   }
+  /** 卡片和列表共用管理菜单，历史快照在编辑器中查看和创建。 */
   function actions(d: CloudRow) {
     return (
       <Dropdown>
@@ -191,10 +189,6 @@ export function Dashboard() {
             <Dropdown.Item id="download" textValue="下载 Markdown">
               <Download size={15} />
               <Label>下载 Markdown</Label>
-            </Dropdown.Item>
-            <Dropdown.Item id="save" textValue="保存版本">
-              <Cloud size={15} />
-              <Label>保存云端版本</Label>
             </Dropdown.Item>
             <Dropdown.Item id="publish" textValue="转为原创模板">
               <LayoutGrid size={15} />
@@ -294,7 +288,8 @@ export function Dashboard() {
             <p>在云端管理简历，随时接着写。</p>
           </div>
           <div className="mg-dashboard-actions">
-            {u && (
+            {/* 导航时会话可能先于页面完成加载，等水合后再显示账号操作。 */}
+            {hydrated && u && (
               <Button variant="outline" onPress={() => input.current?.click()}>
                 <Upload size={15} />
                 导入简历
