@@ -9,14 +9,14 @@ import {
 } from "@/features/resume/markdown/text-colors";
 import { readResumeFontTag } from "@/features/resume/markdown/text-fonts";
 
-/** 查找匹配的闭合标签；同名字体、颜色标签可嵌套，代码和转义中的标签不是边界。 */
-export function findInlineFormatEnd(content: string, tag: "span" | "mark") {
-  const boundaries = /\\[\s\S]|(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)|<\/?(?:span|mark)\b[^>]*>/g;
+/** 查找匹配的闭合标签；同名下划线、字体和颜色标签可嵌套，代码和转义中的标签不是边界。 */
+export function findInlineFormatEnd(content: string, tag: "span" | "mark" | "u") {
+  const boundaries = /\\[\s\S]|(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)|<\/?(?:span|mark|u)\b[^>]*>/g;
   let depth = 1;
   for (const match of content.matchAll(boundaries)) {
     const value = match[0];
     if (value === `</${tag}>` && --depth === 0) return match.index;
-    if (readResumeColorTag(value)?.tag === tag || (tag === "span" && (readResumeFontTag(value) || readResumeTextSizeTag(value)))) depth++;
+    if ((tag === "u" && value === "<u>") || readResumeColorTag(value)?.tag === tag || (tag === "span" && (readResumeFontTag(value) || readResumeTextSizeTag(value)))) depth++;
   }
   return -1;
 }

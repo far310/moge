@@ -1,0 +1,74 @@
+/*
+ * 136 · 朱金设计 · 双栏
+ * 姓名与职业置于页首，黄色网址条和教育、技能侧栏对应参考图 136。
+ */
+
+@charset "UTF-8";
+.resume-paper[data-paper-variant=gold-studio] {
+  color: #252423;
+  --studio-gold: #f9ca4e;
+}
+.resume-paper[data-paper-variant=gold-studio] .resume-page-header {
+  min-height: 112px;
+  padding: 7px 126px 14px 15px;
+  border-top: 1px solid #e9e8e3;
+}
+.resume-paper[data-paper-variant=gold-studio] .resume-page-header h1 {
+  font-size: 2.35em;
+  font-weight: 500;
+}
+.resume-paper[data-paper-variant=gold-studio] .resume-page-header p {
+  font-weight: 650;
+  color: #55514a;
+}
+.resume-paper[data-paper-variant=gold-studio] .resume-page-header .resume-row {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+.resume-paper[data-paper-variant=gold-studio] .resume-page-header a {
+  display: inline-block;
+  padding: 5px 12px;
+  background: var(--studio-gold);
+  color: #171717;
+  font-weight: 700;
+  text-decoration: none;
+}
+.resume-paper[data-paper-variant=gold-studio] .resume-two-column {
+  --resume-column-gap: 41px;
+}
+.resume-paper[data-paper-variant=gold-studio] .resume-two-column > [data-column] {
+  padding: 0;
+}
+.resume-paper[data-paper-variant=gold-studio] .resume-two-column > [data-column=left] h1 {
+  width: fit-content;
+  padding: 8px 13px;
+  background: var(--studio-gold);
+  color: #2b2416;
+  font-size: 0.95em;
+  letter-spacing: 0.08em;
+}
+.resume-paper[data-paper-variant=gold-studio] .resume-two-column > [data-column=left] h2 {
+  border-top: 1px solid #594f3e;
+  padding-top: 0.65em;
+}
+.resume-paper[data-paper-variant=gold-studio] .resume-two-column > [data-column=left] h3 {
+  margin-top: 1.2em;
+}
+.resume-paper[data-paper-variant=gold-studio] .resume-two-column > [data-column=left] p {
+  margin-block: 0.55em;
+}
+.resume-paper[data-paper-variant=gold-studio] h2 {
+  border-bottom: 0;
+  color: #23211d;
+  font-size: 1.4em;
+}
+.resume-paper[data-paper-variant=gold-studio] h3 {
+  font-size: 1.1em;
+  letter-spacing: 0.08em;
+}
+.resume-paper[data-paper-variant=gold-studio] h3::before {
+  content: "▪";
+  margin-inline-end: 0.6em;
+}
+.resume-paper[data-paper-variant=gold-studio] li {
+  list-style-type: square;
+}

@@ -1,0 +1,41 @@
+/* 原图 1-035。墨绿通栏页眉、左上肖像与灰色章节带。 */
+.resume-paper {
+  background-image: linear-gradient(to bottom, #31736d 190px, #fff 190px);
+  border-bottom: 9px solid #31736d;
+}
+.resume-paper > section:first-of-type,
+.resume-paper [data-paper-header] section {
+  padding-left: 133px;
+  padding-bottom: 28px;
+  margin-bottom: 24px;
+  color: #fff;
+}
+.resume-paper > section:first-of-type h1,
+.resume-paper [data-paper-header] section h1,
+.resume-paper > section:first-of-type p,
+.resume-paper [data-paper-header] section p,
+.resume-paper > section:first-of-type .resume-icon-inline,
+.resume-paper [data-paper-header] section .resume-icon-inline {
+  color: #fff;
+}
+.resume-paper > section:first-of-type h1,
+.resume-paper [data-paper-header] section h1 {
+  font-size: 33px;
+  letter-spacing: 3px;
+}
+.resume-paper h2 {
+  background-color: #eef0ef;
+  color: #2b5c54;
+  padding: 4px 10px;
+  border-bottom: 0;
+  margin-top: 22px;
+}
+.resume-paper .resume-photo {
+  border: 3px solid #b7d4ce;
+  border-radius: 0;
+}
+
+/* 本版已为可拖动照片预留位置，关闭额外的浮动绕排。 */
+.resume-paper .resume-photo-space {
+  display: none;
+}

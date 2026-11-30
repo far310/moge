@@ -1,0 +1,56 @@
+/* 原图 1-130。独立纸面样式按参考图的布局、色块与网格边界制作。 */
+.resume-paper {
+  color: #182432;
+  padding: 0;
+  background-image: linear-gradient(to bottom left, #233242 50%, transparent 50%), linear-gradient(#233242, #233242), linear-gradient(to right, #f2f2f2 calc(100% * var(--resume-left-ratio)), #182432 calc(100% * var(--resume-left-ratio)));
+  background-position: right top 143px, right top, top center;
+  background-repeat: no-repeat;
+  background-size: calc(100% * (1 - var(--resume-left-ratio))) 40px, calc(100% * (1 - var(--resume-left-ratio))) 143px, 100% 100%;
+}
+.resume-paper h1 {
+  color: #2d3e50;
+  font-size: 29px;
+  text-align: left;
+  font-weight: 700;
+  letter-spacing: 1px;
+}
+.resume-paper h3 {
+  color: #182432;
+  margin: 7px 0 3px;
+}
+.resume-paper p, .resume-paper li {
+  margin-block: 3px;
+}
+.resume-paper h2 {
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 700;
+  padding-bottom: 4px;
+  margin: 19px 0 7px;
+  border-bottom: 1px solid #cdd0d3;
+  background-image: linear-gradient(to right, #2d3e50 141px, #f2f2f2 141px);
+  border-radius: 0;
+  padding: 3px 10px;
+}
+.resume-paper .resume-two-column {
+  --resume-column-gap: 0px;
+}
+.resume-paper .resume-two-column [data-column="left"] {
+  padding: 32px 24px 46px 38px;
+}
+.resume-paper .resume-two-column [data-column="right"] {
+  padding: 32px 34px 46px 23px;
+  border-left: 1px solid #adb3b9;
+  color: #fbfcfd;
+  padding-top: 159px;
+}
+.resume-paper .resume-two-column [data-column="right"] :is(h1, h2, h3, a) {
+  color: #fbfcfd;
+  background-image: none;
+}
+.resume-paper .resume-photo-space {
+  display: none;
+}
+.resume-paper .resume-photo {
+  border-radius: 0;
+}

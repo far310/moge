@@ -28,8 +28,8 @@ export function getSectionTagTitle(title: string) {
 /** 提取章节名时，只移除成对的简历行内样式标签，保留文字和原稿偏移。 */
 function stripSectionInlineFormats(source: string) {
   // 转义和行内代码先作为整体匹配，避免把其中的字面标签误识别为样式。
-  const boundaries = /\\[\s\S]|(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)|<\/?(?:span|mark)\b[^>]*>/g;
-  const openings: { tag: "span" | "mark"; offset: number }[] = [];
+  const boundaries = /\\[\s\S]|(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)|<\/?(?:span|mark|u)\b[^>]*>/g;
+  const openings: { tag: "span" | "mark" | "u"; offset: number }[] = [];
   const pairedOffsets = new Set<number>();
   for (const { 0: value, index } of source.matchAll(boundaries)) {
     const current = openings.at(-1);
@@ -40,7 +40,7 @@ function stripSectionInlineFormats(source: string) {
     } else {
       const tag =
         readResumeColorTag(value)?.tag ??
-        (readResumeFontTag(value) || readResumeTextSizeTag(value) ? "span" : undefined);
+        (readResumeFontTag(value) || readResumeTextSizeTag(value) ? "span" : value === "<u>" ? "u" : undefined);
       if (tag) openings.push({ tag, offset: index });
     }
   }

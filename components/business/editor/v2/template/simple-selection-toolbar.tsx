@@ -3,6 +3,7 @@
 import { closeHistory } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { TextSelection } from "@tiptap/pm/state";
+import { CellSelection } from "@tiptap/pm/tables";
 import { useEditorState, type Editor } from "@tiptap/react";
 import { parseColor, type Color } from "@heroui/react";
 import { Bold, CaseLower, CaseUpper, ChevronDown, ChevronRight, Code2, Copy, Ellipsis, Eraser, Heading1, Heading2, Heading3, Heading4, Italic, List, ListOrdered, ListTodo, PaintBucket, Pilcrow, Sparkles, Strikethrough, Type, Underline } from "lucide-react";
@@ -61,9 +62,15 @@ function changeSelectionCase(editor: Editor, convert: (text: string) => string) 
   editor.view.dispatch(closeHistory(tr));
 }
 
-/** 只为实际包含文字的选区提供格式工具，不抢占表格或图片节点选区。 */
+/** 为文字选区提供原有工具；框选单元格或整块时只提供适用于其范围的 AI 菜单。 */
 function readFormatRange(editor: Editor) {
   const { selection, doc } = editor.state;
+  if (!selection.empty && !(selection instanceof TextSelection)) {
+    const target = readTextSelection(editor);
+    if (!target) return null;
+    const anchor = selection instanceof CellSelection ? selection.$headCell.pos : target.from;
+    return { from: target.from, to: target.to, block: "paragraph", skillLabel: false, ai: true, aiOnly: true, anchor };
+  }
   if (!(selection instanceof TextSelection) || selection.empty || !doc.textBetween(selection.from, selection.to, "\n").trim()) return null;
   const fonts = new Set<string>();
   doc.nodesBetween(selection.from, selection.to, (node) => {
@@ -72,7 +79,7 @@ function readFormatRange(editor: Editor) {
   const level = editor.getAttributes("heading").level;
   const block = ["taskList", "orderedList", "bulletList"].find((type) => editor.isActive(type))
     ?? (level && editor.isActive("heading", { level }) ? `h${level}` : "paragraph");
-  return { from: selection.from, to: selection.to, block, skillLabel: ["skillProgressLabel", "skillProgressLevel"].includes(selection.$from.parent.type.name), font: fonts.size === 1 ? fonts.values().next().value : undefined, ai: !!readTextSelection(editor) };
+  return { from: selection.from, to: selection.to, block, skillLabel: ["skillProgressLabel", "skillProgressLevel"].includes(selection.$from.parent.type.name), font: fonts.size === 1 ? fonts.values().next().value : undefined, ai: !!readTextSelection(editor), aiOnly: false, anchor: undefined };
 }
 
 /** 在当前文字选区内找到图标原子节点的位置。 */
@@ -115,10 +122,14 @@ export function SimpleSelectionToolbar({ editor, surface, paused, onOpenAI }: {
   const [iconCustomColor, setIconCustomColor] = useState<Color>(() => parseColor("#5969d8"));
   const from = range?.from;
   const to = range?.to;
-  const iconPositions = from !== undefined && to !== undefined ? selectedIconPositions(editor, from, to) : [];
+  const anchor = range?.anchor;
+  const iconPositions = !range?.aiOnly && from !== undefined && to !== undefined ? selectedIconPositions(editor, from, to) : [];
   const reference = useMemo(() => from === undefined || to === undefined ? null : {
     contextElement: editor.view.dom,
     getBoundingClientRect() {
+      // 表格框选没有原生 DOM 文字范围，菜单跟随最后框选的单元格。
+      const anchorNode = anchor === undefined ? null : editor.view.nodeDOM(anchor);
+      if (anchorNode instanceof Element) return anchorNode.getBoundingClientRect();
       // 以原生选区的整体边界定位，避免长选区时工具条偏在首字一侧。
       const nativeSelection = editor.view.dom.ownerDocument.getSelection();
       if (nativeSelection?.rangeCount && !nativeSelection.isCollapsed
@@ -131,7 +142,7 @@ export function SimpleSelectionToolbar({ editor, surface, paused, onOpenAI }: {
       const { left, top, bottom } = editor.view.coordsAtPos(Math.min(from, editor.state.doc.content.size));
       return new DOMRect(left, top, 1, bottom - top);
     },
-  }, [editor, from, to]);
+  }, [editor, from, to, anchor]);
 
   /** 指针和 Shift+F10 共用菜单；无正文选区和触屏长按保留系统原生行为。 */
   const openContext = useEffectEvent((event: MouseEvent | KeyboardEvent) => {
@@ -238,7 +249,7 @@ export function SimpleSelectionToolbar({ editor, surface, paused, onOpenAI }: {
     if (tr.docChanged) editor.view.dispatch(tr);
   }
 
-  /** 捕获原选区后打开共用面板，浮条和右键菜单本身均不发送正文。 */
+  /** 捕获原选区后打开共用面板，由面板统一发送和审核建议。 */
   function startAI(action: SelectionAction) {
     const selection = readTextSelection(editor);
     if (selection) onOpenAI({ ...selection, mode: "selection", action });
@@ -269,14 +280,16 @@ export function SimpleSelectionToolbar({ editor, surface, paused, onOpenAI }: {
             // 仅按钮阻止鼠标抢走选区，菜单项和链接输入仍可正常获得焦点。
             if (event.target instanceof Element && event.currentTarget.contains(event.target) && event.target.closest("button")) event.preventDefault();
           }}>
+            {/* 润色和其他改写操作共用 AI 改进菜单。 */}
             {range.ai && <DropdownMenu modal={false}>
               <DropdownMenuTrigger asChild>
-                <Button type="button" variant="ghost" className="simple-selection-improve" aria-label="改进选中文字" tooltip="改进文字"><Sparkles className="tiptap-button-icon" /><span>改进</span><ChevronDown className="tiptap-button-dropdown-small" /></Button>
+                <Button type="button" variant="ghost" className="simple-selection-improve" aria-label="改进选中文字" tooltip="改进文字"><Sparkles className="tiptap-button-icon" /><span>AI 改进</span><ChevronDown className="tiptap-button-dropdown-small" /></Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent aria-label="改进选中文字" className="simple-selection-dropdown simple-editor-context-menu simple-improve-menu">
                 <SimpleImproveItems onSelect={startAI} />
               </DropdownMenuContent>
             </DropdownMenu>}
+            {!range.aiOnly && <>
             {/* 技能名称和正文共用行内格式，名称所在块不参与标题或列表转换。 */}
             {!range.skillLabel && <div className="simple-selection-group">
               <DropdownMenu modal={false}>
@@ -338,7 +351,7 @@ export function SimpleSelectionToolbar({ editor, surface, paused, onOpenAI }: {
                 <DropdownMenuSeparator />
                 {caseActions.map(({ label, Icon, convert }) => <DropdownMenuItem key={label} onSelect={() => changeSelectionCase(editor, convert)}><Icon />{label}</DropdownMenuItem>)}
               </DropdownMenuContent>
-            </DropdownMenu>
+            </DropdownMenu></>}
           </div>
         </ContextToolPosition>
       )}

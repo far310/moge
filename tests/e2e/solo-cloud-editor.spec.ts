@@ -5,8 +5,10 @@ import { createResume } from "@/features/resume/model/model";
 import { fromResume, project } from "@/features/editor/collaboration/content";
 import { expect } from "./helpers/markdown-source";
 
-async function soloFixture(page: Page, realtime = false) {
-  const resume = createResume("单人云端原稿", "# 林墨\n\n原来的工作经历。");
+/** 在内存中模拟云端原稿与增量接口。 */
+async function soloFixture(page: Page, realtime = false,
+  resume = createResume("单人云端原稿", "# 林墨\n\n原来的工作经历。"),
+) {
   const doc = fromResume(resume);
   const fixture = {
     doc,
@@ -135,7 +137,7 @@ test("单人云稿在两种编辑模式保存后刷新仍保留", async ({ page 
     }],
   }));
   await page.goto("/resumes");
-  await page.getByRole("link", { name: /接着上次的灵感/ }).click();
+  await page.getByRole("link", { name: "继续编辑", exact: true }).click();
   await expect(page).toHaveURL(`/editor-v2/${fixture.resume.id}`);
   const rich = page.getByRole("textbox", { name: "可视化简历编辑区" });
   await expect(rich).toBeVisible();
@@ -159,6 +161,52 @@ test("单人云稿在两种编辑模式保存后刷新仍保留", async ({ page 
   expect(fixture.joins).toBe(0);
   expect(fixture.sockets).toBe(0);
   expect(errors).toEqual([]);
+  fixture.doc.destroy();
+});
+
+/** 应用译文只提交 Yjs 增量，备份和未改动的节点都保留。 */
+test("逐块翻译通过云端增量写回", async ({ page }) => {
+  const resume = createResume("单人云端原稿", "# 林墨\n\n## 工作经历\n\n原来的工作经历。");
+  const oldPositions = { [JSON.stringify(["工作经历", 0])]: { widthPx: 160 } };
+  resume.appearance.sectionPositions = oldPositions;
+  const fixture = await soloFixture(page, false, resume);
+  const original = project(fixture.doc, fixture.resume).markdown;
+  const heading = fixture.doc.getXmlFragment("default").get(0);
+  const backups: string[] = [];
+  await page.route("**/api/platform/status", (route) => route.fulfill({ json: {
+    database: true, wallet: true, collaboration: false,
+    config: { ai: { translate: { enabled: true, name: "测试翻译服务", inputLimit: 10000, revision: "a".repeat(64) } } },
+  } }));
+  await page.route("**/api/platform/resumes/*/history", (route) => {
+    if (route.request().method() === "POST") {
+      backups.push(project(fixture.doc, fixture.resume).markdown);
+      return route.fulfill({ json: { ok: true } });
+    }
+    return route.fulfill({ json: [] });
+  });
+  await page.route("**/api/platform/ai/translate-document", (route) => route.fulfill({ json: {
+    translations: [{ id: 0, text: "林墨" }, { id: 1, text: "Experience" }, { id: 2, text: "Previous work experience." }],
+  } }));
+  await page.goto("/editor-v2/" + fixture.resume.id);
+  const rich = page.getByRole("textbox", { name: "可视化简历编辑区" });
+  await expect(rich).toContainText("原来的工作经历。");
+  await page.getByRole("button", { name: "翻译简历", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "翻译简历", exact: true });
+  await dialog.getByRole("button", { name: "确认发送并翻译" }).click();
+  await dialog.getByRole("button", { name: "应用译文" }).click();
+  await expect(dialog).toBeHidden();
+  await expect.poll(() => project(fixture.doc, fixture.resume).markdown)
+    .toContain("Previous work experience.");
+  expect(backups).toEqual([original]);
+  expect(fixture.doc.getXmlFragment("default").get(0)).toBe(heading);
+  expect(project(fixture.doc, fixture.resume).appearance.sectionPositions).toEqual({
+    [JSON.stringify(["Experience", 0])]: { widthPx: 160 },
+  });
+  await rich.press("ControlOrMeta+z");
+  await expect.poll(() => project(fixture.doc, fixture.resume)).toMatchObject({
+    markdown: original,
+    appearance: { sectionPositions: oldPositions },
+  });
   fixture.doc.destroy();
 });
 

@@ -1,5 +1,7 @@
 import { z } from 'zod';
-import { appearanceSchema } from '@/features/resume/model/model';
+import { appearanceSchema, defaultAppearance } from '@/features/resume/model/model';
+import { templateCustomAppearanceSchema, templateSampleMarkdown } from '../config/template-workbench';
+import type { AuthorTemplate } from "@/types/business/templates/community";
 /** 校验投稿草稿中的简历内容、外观与定价。 */
 export const communityDraftSchema = z.object({
   name: z.string().trim().min(1).max(80),
@@ -7,5 +9,25 @@ export const communityDraftSchema = z.object({
   category: z.string().trim().min(1).max(50).default('通用'),
   markdown: z.string().min(1).max(150000),
   appearance: appearanceSchema,
+  // 切换基础主题时暂存自定义外观，公开版本仅保留最终外观。
+  customAppearance: templateCustomAppearanceSchema.nullable().optional(),
   price: z.number().int().min(0).max(1000000).default(0),
 });
+
+/** 创建空白社区工作台的初始值，也兼容旧版先建空白草稿的入口。 */
+export const newCommunityDraft = {
+  name: "我的原创模板",
+  description: "",
+  category: "通用",
+  markdown: templateSampleMarkdown,
+  appearance: defaultAppearance,
+  price: 0,
+};
+
+/** 当前修订已审核时显示实际在架状态，更新的稿件仍按草稿或审核状态显示。 */
+export function submissionStatus(row: AuthorTemplate) {
+  if (row.status === "draft" && row.publishedRevision === row.draftRevision) {
+    return row.active ? "已发布" : "已下架";
+  }
+  return { draft: "草稿", pending: "审核中", returned: "退回修改" }[row.status];
+}

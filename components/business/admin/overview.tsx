@@ -255,7 +255,7 @@ export function AdminOverview() {
 
   return (
     <div className="adm-overview">
-      {/* 刷新与发布在窄屏自然换行，保留标题层级。 */}
+      {/* 刷新与系统配置入口在窄屏自然换行，保留标题层级。 */}
       <header className="adm-overview-heading flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-[25px] leading-tight font-semibold tracking-tight sm:text-[29px]">
@@ -277,14 +277,14 @@ export function AdminOverview() {
             <RefreshCw size={14} /> 刷新数据
           </Button>
           <Link
-            href="/admin/releases"
+            href="/admin/settings"
             className={buttonVariants({
               variant: "primary",
               size: "sm",
-              className: "adm-publish-action",
+              className: "adm-settings-action",
             })}
           >
-            配置发布 <ArrowUpRight size={14} />
+            系统配置 <ArrowUpRight size={14} />
           </Link>
         </div>
       </header>
@@ -351,7 +351,7 @@ export function AdminOverview() {
                   </Card.Description>
                 </div>
               </div>
-              <Link href="/admin/ai" className="adm-text-link">
+              <Link href="/admin/settings" className="adm-text-link">
                 AI 设置 <ArrowRight size={13} />
               </Link>
             </Card.Header>

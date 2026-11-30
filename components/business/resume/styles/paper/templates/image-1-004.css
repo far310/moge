@@ -1,0 +1,38 @@
+/* 原图 1-004。珊瑚细边、雾粉左栏和右侧图标标题。 */
+.resume-paper {
+  padding: 0;
+  border-top: 14px solid #c85c66;
+  border-bottom: 8px solid #c85c66;
+  background-image: linear-gradient(
+    to right,
+    #f8eeef calc(100% * var(--resume-left-ratio)),
+    #fff calc(100% * var(--resume-left-ratio))
+  );
+}
+.resume-paper .resume-two-column {
+  --resume-column-gap: 0px;
+}
+.resume-paper .resume-two-column [data-column="left"] {
+  padding: 199px 30px 40px;
+  color: #773c45;
+}
+.resume-paper .resume-two-column [data-column="right"] {
+  padding: 45px 40px 36px 30px;
+}
+.resume-paper .resume-two-column [data-column="left"] h1 {
+  color: #a23f4c;
+  text-align: center;
+}
+.resume-paper .resume-two-column [data-column="left"] h1 + p {
+  text-align: center;
+}
+.resume-paper h2 {
+  color: #9f3d4a;
+  border-bottom: 1px solid #e3b3b8;
+  margin-top: 22px;
+}
+
+/* 本版已为可拖动照片预留位置，关闭额外的浮动绕排。 */
+.resume-paper .resume-photo-space {
+  display: none;
+}

@@ -1,6 +1,13 @@
 import { and, asc, desc, eq, ilike, or, sql, type SQL } from "drizzle-orm";
 import { db } from "@/server/db/index";
-import { users, orders, audit, templateRows, themeRows } from "@/server/db/schema";
+import {
+  users,
+  orders,
+  audit,
+  templateRows,
+  themeRows,
+} from "@/server/db/schema";
+import { templateMetadataColumns } from "../templates/template-cover";
 import { publicOrder } from "../account/payments";
 import { requireThat } from "@/server/http/problem";
 
@@ -29,12 +36,20 @@ export async function adminList(kind: string, params: URLSearchParams) {
   let where: SQL | undefined;
   if (kind === "users") {
     where = and(
-      q ? ilike(users.wallet, `%${q}%`) : undefined,
+      // 昵称和钱包均按包含关系检索，筛选和分页共用同一查询条件。
+      q
+        ? or(ilike(users.wallet, `%${q}%`), ilike(users.nickname, `%${q}%`))
+        : undefined,
       filter === "vip"
         ? eq(users.vip, true)
         : filter === "free"
           ? eq(users.vip, false)
-          : undefined,
+          : filter === "restricted"
+            ? or(
+                eq(users.acquisitionPaused, true),
+                eq(users.submissionPaused, true),
+              )
+            : undefined,
     );
     const [count] = await db()
       .select({ total: sql<number>`count(*)::int` })
@@ -137,25 +152,48 @@ export async function adminList(kind: string, params: URLSearchParams) {
   requireThat(kind === "templates" || kind === "themes", 404, "列表不存在");
   // 模板列表只查询包含简历内容和外观设置的模板记录。
   const table = kind === "templates" ? templateRows : themeRows;
-  const byTier = kind === "templates" && ["premium", "free"].includes(filter);
+  // 旧链接用 filter 筛选权益，新链接可同时筛选发布状态和权益。
+  const tier = params.get("tier") ?? filter;
+  const byTier = kind === "templates" && ["premium", "free"].includes(tier);
   where = and(
-    q ? sql`${table.draft}->>'name' ilike ${`%${q}%`}` : undefined,
+    q
+      ? or(
+          sql`${table.draft}->>'name' ilike ${`%${q}%`}`,
+          kind === "templates" ? ilike(table.id, `%${q}%`) : undefined,
+        )
+      : undefined,
     filter === "active"
       ? eq(table.active, true)
       : filter === "inactive"
         ? eq(table.active, false)
-        : byTier
-          ? sql`coalesce((${table.draft}->>'premium')::boolean,false) = ${filter === "premium"}`
-          : kind === "themes" && filter !== "all"
-            ? sql`${table.draft}->>'style' = ${filter}`
-            : undefined,
+        : kind === "themes" && filter !== "all"
+          ? sql`${table.draft}->>'style' = ${filter}`
+          : undefined,
+    byTier
+      ? sql`coalesce((${table.draft}->>'premium')::boolean,false) = ${tier === "premium"}`
+      : undefined,
   );
-  const [count] = await db()
-    .select({ total: sql<number>`count(*)::int` })
-    .from(table)
-    .where(where);
-  const rows = await db()
-    .select()
+  // 一次聚合返回模板概况和筛选结果数，统计卡不随分页或筛选波动。
+  const [count] =
+    kind === "templates"
+      ? await db()
+          .select({
+            total: sql<number>`(count(*) filter (where ${where ?? sql`true`}))::int`,
+            summary: {
+              all: sql<number>`count(*)::int`,
+              active: sql<number>`(count(*) filter (where ${templateRows.active}))::int`,
+              inactive: sql<number>`(count(*) filter (where not ${templateRows.active}))::int`,
+            },
+          })
+          .from(templateRows)
+      : await db()
+          .select({ total: sql<number>`count(*)::int` })
+          .from(table)
+          .where(where);
+  // 后台列表可直接使用元数据中的封面地址，无需传输每个版本的 JPEG。
+  const rows = await (
+    kind === "templates" ? db().select(templateMetadataColumns) : db().select()
+  )
     .from(table)
     .where(where)
     .orderBy(
@@ -172,5 +210,11 @@ export async function adminList(kind: string, params: URLSearchParams) {
     )
     .limit(size)
     .offset((page - 1) * size);
-  return { rows, total: count.total, page, size };
+  return {
+    rows,
+    total: count.total,
+    page,
+    size,
+    ...("summary" in count && { summary: count.summary }),
+  };
 }

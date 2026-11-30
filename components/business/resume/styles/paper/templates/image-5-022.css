@@ -1,0 +1,22 @@
+/* 原图 5-022。间隔的淡绿跨列标题和紧凑留白。 */
+.resume-paper h1 {
+  color: #35432f;
+  font-size: 27px;
+  letter-spacing: 6px;
+  text-align: center;
+  margin-bottom: 25px;
+}
+.resume-paper table {
+  border: 0;
+  border-radius: 0;
+}
+.resume-paper table tbody tr td,
+.resume-paper table tbody tr:nth-child(even) td {
+  color: #30372a;
+  background-color: #fff;
+  border-top: 0;
+  padding: 6px 11px;
+}
+.resume-paper table td strong {
+  color: #37452e;
+}

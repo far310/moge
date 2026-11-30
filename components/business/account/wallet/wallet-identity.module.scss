@@ -63,3 +63,23 @@
   font-weight: 400;
   color: #8a93a3;
 }
+
+/* 账号概览使用同一头像和链标识，按大尺寸呈现。 */
+.avatar.large {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  flex-basis: 56px;
+  color: #4f6ee5;
+
+  :global(wui-avatar) {
+    width: 56px !important;
+    height: 56px !important;
+  }
+
+  .chainIcon {
+    width: 19px;
+    height: 19px;
+  }
+}

@@ -26,6 +26,7 @@ const schema = z.object({
   title: z.string().trim().max(80, "名称最多 80 个字"),
   start: z.enum(["sample", "blank"]),
 });
+/** 选择空白或示例内容，新建后跳转到云端编辑器。 */
 export function CreateDialog({
   open,
   onClose,
@@ -36,7 +37,7 @@ export function CreateDialog({
   const router = useRouter();
   const notice = useNotice();
   const session = useSession();
-  const [busy,setBusy]=useState(false);
+  const [busy, setBusy] = useState(false);
   const {
     reset,
     watch,
@@ -55,6 +56,7 @@ export function CreateDialog({
       open={open}
       onClose={onClose}
       title="新建简历"
+      className="workspace-resume-dialog"
       description="创建后直接进入云端实时编辑器，编辑内容会持续同步。"
     >
       {!session.isPending && !session.data?.user && (
@@ -84,8 +86,11 @@ export function CreateDialog({
             });
             router.push("/editor-v2/" + saved.id);
             onClose();
-          } catch (e) { notice((e as Error).message || "云端创建失败，请重试"); }
-          finally { setBusy(false); }
+          } catch (e) {
+            notice((e as Error).message || "云端创建失败，请重试");
+          } finally {
+            setBusy(false);
+          }
         })}
         className="mg-create-form"
       >

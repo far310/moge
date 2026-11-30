@@ -88,3 +88,18 @@
   z-index: 100;
   font-size: 13px;
 }
+
+/* 连接或签名进行中显示状态条，保持与钱包操作不同的外观。 */
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 6px 10px;
+  border: 1px solid #a1aff067;
+  border-radius: 10px;
+  background: #546bce24;
+  color: inherit;
+  font-size: 13px;
+  font-weight: 650;
+}

@@ -24,10 +24,11 @@ export async function sourceValue(source: Locator) {
   return (await sourceSnapshot(source)).value;
 }
 
+/** 选中指定源码，可保留现有视口、滚到指定高度或滚到选区。 */
 export function selectSource(
   source: Locator,
   text: string,
-  scrollTop?: number,
+  scrollTop?: number | "selection",
 ) {
   return source.evaluate(
     (element: SourceElement, { text, scrollTop }) => {
@@ -36,9 +37,10 @@ export function selectSource(
       if (start < 0) throw new Error("Source text not found: " + text);
       view.dispatch({
         selection: { anchor: start, head: start + text.length },
+        scrollIntoView: scrollTop === "selection",
       });
       view.focus();
-      if (scrollTop !== undefined) view.scrollDOM.scrollTop = scrollTop;
+      if (typeof scrollTop === "number") view.scrollDOM.scrollTop = scrollTop;
       return view.scrollDOM.scrollTop;
     },
     { text, scrollTop },

@@ -1,0 +1,46 @@
+/* 原图 5-006。独立纸面样式按参考图的布局、色块与网格边界制作。 */
+.resume-paper {
+  color: #36393d;
+}
+.resume-paper h1 {
+  color: #373b41;
+  font-size: 34px;
+  text-align: center;
+  font-weight: 700;
+  letter-spacing: 2px;
+  margin-top: 0px;
+}
+.resume-paper h3 {
+  color: #36393d;
+  margin: 7px 0 3px;
+}
+.resume-paper p, .resume-paper li {
+  margin-block: 3px;
+}
+.resume-paper h2 {
+  color: #373b41;
+  font-size: 14px;
+  font-weight: 700;
+  padding-bottom: 4px;
+  margin: 19px 0 7px;
+  border-bottom: 1px solid #373b41;
+}
+.resume-paper table {
+  border: 0;
+  border-right: 0;
+  border-bottom: 0;
+  border-radius: 0;
+  font-size: 11px;
+  margin-top: 12px;
+}
+.resume-paper table tbody tr td, .resume-paper table tbody tr:nth-child(even) td {
+  color: #36393d;
+  background-color: #ffffff;
+  border: 0;
+  border-right: 0;
+  border-bottom: 0;
+  padding: 8px 9px;
+}
+.resume-paper table tbody td, .resume-paper table tbody tr:nth-child(even) td {
+  padding: 7px 9px;
+}

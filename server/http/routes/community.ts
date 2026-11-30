@@ -38,15 +38,14 @@ export async function communityRoute(request: Request,path:string[]):Promise<Res
   if (route==='account/credits' && method==='GET') return result(await creditsFor(u.id,params));
   if (route==='community/mine' && method==='GET') return result(await community.authorList(u));
   if (route==='community/submissions' && method==='POST') {
-    const b=z.object({sourceId:uuid.optional()}).parse(await body(request));
-    return result(await community.newSubmission(u,b.sourceId),201);
+    // 新建工作台首次保存直接写入完整稿件，旧入口仍可从简历复制。
+    const b=z.object({sourceId:uuid.optional(),draft:z.unknown().optional(),requestId:uuid.optional()}).parse(await body(request));
+    return result(await community.newSubmission(u,b.sourceId,b.draft,b.requestId),201);
   }
   if (path[0]==='community' && path[1]==='submissions' && path[2]) {
     const id=uuid.parse(path[2]);
-    if (method==='GET' && !path[3]) {
-      const [t]=await db().select().from(communityTemplates).where(and(eq(communityTemplates.id,id),eq(communityTemplates.authorId,u.id)));
-      requireThat(t,404,'投稿不存在'); return result(t);
-    }
+    // 作者详情附带审核快照的修订号，稿件仍只对本人可读。
+    if (method==='GET' && !path[3]) return result(await community.authorSubmission(u,id));
     if (method==='PATCH' && !path[3]) {
       const b=z.object({draft:z.unknown(),revision:z.number().int()}).parse(await body(request));
       return result(await community.saveSubmission(u,id,b.draft,b.revision));

@@ -1,10 +1,18 @@
 "use client";
-import { useState, useRef, useEffect, useCallback, useMemo, type ReactNode } from "react";
+import { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { cn } from "cn";
 import { ThemeColorPicker } from "./appearance/theme-color-picker";
+import { PaperCustomColor } from "./appearance/paper-custom-color";
+import { PaperBackgroundControl, PaperDecorationDialog } from "./appearance/paper-image-controls";
+import type { PaperDecorationActions } from "@/components/business/resume/paper-decorations";
+import type { ResumePhotoProps } from "@/components/business/resume/resume-photo";
 import { PreviewColumns } from "./appearance/preview-columns";
 import { CollapsedPaneRail } from "./collapsed-pane-rail";
+import { EditorPreviewHighlight } from "./editor-preview-highlight";
+import { EditorPaperPages } from "./editor-paper-pages";
+import { PaperViewToggle } from "./paper-view-toggle";
+import { PaperTableTools } from "../v2/template/paper-table-tools";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import {
@@ -51,6 +59,7 @@ import {
   FileText,
   ShieldCheck,
   ImagePlus,
+  Images,
   IdCard,
   Trash2,
   Undo2,
@@ -83,6 +92,7 @@ import { moveResumeColumnItem, moveResumeColumnItemOutside, moveResumeHeaderItem
 import { columnWidthKey, layoutRowFallbackKey, sidebarWidth as sidebarWidthLimits } from "@/features/resume/markdown/section-column";
 import { readPaperStyles } from "@/features/resume/rendering/paper-styles";
 import { initialPhotoScale } from "@/features/resume/rendering/photo";
+import { adjustSectionPosition, getSectionPlacementKeys, type FreeLayoutAdjustment, type SectionPosition } from "@/features/resume/rendering/section-position";
 import { replaceParallelWidths } from "@/features/resume/markdown/parallel-layout";
 import type { PaperParallelResize } from "@/components/business/resume/paper-parallel-grid";
 import { applyMarkdownColumnStyle, remapColumnStyleWidths } from "@/features/editor/content/markdown-layout-selection";
@@ -91,6 +101,8 @@ import { MarkdownToolbar } from "./markdown-toolbar";
 import { readEditorHeadings } from "@/features/editor/content/tiptap-extensions";
 import { Selection as ProseMirrorSelection } from "@tiptap/pm/state";
 import { syncMarkdown } from "@/features/editor/content/markdown-sync";
+import { project } from "@/features/editor/collaboration/content";
+import { applyCollaborativeTranslation, remapTranslationAppearance } from "@/features/resume/translation/translation-layout";
 import { MarkdownSource, type MarkdownSourceHandle } from "./markdown-source";
 import { EditorSections } from "./editor-sections";
 import { ResumeTranslation } from "@/components/business/resume/resume-translation";
@@ -105,7 +117,8 @@ import {
 } from "@/components/business/resume/resume-icons";
 import type { ResumeIconCategory } from "@/types/business/resume/icons";
 import { getPaperSize, paperSizes, paperColors } from "@/features/resume/rendering/paper";
-import { getPaperPages } from "@/features/resume/rendering/paper-layout";
+import { getOutputPaperPages, getPaperPages } from "@/features/resume/rendering/paper-layout";
+import type { PaperPage } from "@/features/resume/rendering/pagination";
 import {
   getResumeOutline,
   moveResumeSection,
@@ -159,13 +172,23 @@ function getDraggedSplit(
   return Math.min(100 - railPercent, Math.max(railPercent, split));
 }
 
+/** 预设会替换的纸面字段，切回自定义时只还原这些字段。 */
+type CustomTemplateAppearance = Pick<Appearance, "theme" | "layout" | "paperVariant" | "color" | "font" | "css" | "baseCss">;
+
 /** 模板草稿作为受控文档接入工作区，保存与发布由调用方负责。 */
 export type TemplateEditorDocument = {
   resume: Resume;
-  update: (patch: Parameters<typeof updateResume>[1]) => void;
+  defaultAppearance: Appearance;
+  customAppearance: CustomTemplateAppearance | null;
+  update: (patch: Parameters<typeof updateResume>[1] & { customAppearance?: CustomTemplateAppearance | null }) => void;
   save: () => void;
   status: string;
   busy: boolean;
+  /** 审核中仍可预览和切换视图，禁止写入草稿。 */
+  readOnly?: boolean;
+  /** 返回当前工作台所属的模板列表。 */
+  backHref?: string;
+  backLabel?: string;
   actions: ReactNode;
 };
 
@@ -180,10 +203,15 @@ export function Editor({ id, cloud }: {
 
 /** 模板复用 V2 工作区，草稿状态由模板表单提供。 */
 export function TemplateEditor({ document }: { document: TemplateEditorDocument }) {
-  return <EditorWorkspace id={document.resume.id} template={document} />;
+  return (
+    <>
+      <template data-moge-style="editor" />
+      <EditorWorkspace id={document.resume.id} template={document} />
+    </>
+  );
 }
 
-/** 共用正文、版式、分栏和预览，按文档来源接入各自的保存操作。 */
+/** 共用正文、版式和分栏状态，连续和分页预览都能定位正在编辑的正文。 */
 function EditorWorkspace({ id, cloud, local, template }: {
   id: string;
   cloud?: EditorCloudSession;
@@ -193,7 +221,7 @@ function EditorWorkspace({ id, cloud, local, template }: {
   const ready = !!(template || cloud || local?.ready);
   const saveState = cloud?.saveState ?? local?.saveState;
   const resume = template?.resume ?? cloud?.resume ?? local?.library.resumes.find((r) => r.id === id);
-  const editable = !cloud?.readOnly && !template?.busy;
+  const editable = !cloud?.readOnly && !template?.busy && !template?.readOnly;
   const notice = useNotice();
   const [mode, setMode] = useState<"source" | "visual">(
     template || cloud ? "visual" : "source",
@@ -221,7 +249,20 @@ function EditorWorkspace({ id, cloud, local, template }: {
   const [zoom, setZoom] = useState<number | null>(null);
   const [scale, setScale] = useState(0.65);
   const [paperHeight, setPaperHeight] = useState(getPaperSize().height);
-  const [pageCount, setPageCount] = useState(1);
+  // 实际页数和换页边界源自同一张可编辑纸面。
+  const [pages, setPages] = useState<PaperPage[]>([]);
+  const [previewView, setPreviewView] = useState<"continuous" | "paged" | null>(null);
+  const [editingFreeLayout, setEditingFreeLayout] = useState(false);
+  const freeLayout = editable && editingFreeLayout;
+  // 打印使用无编辑内边距的独立切片，结束后直接恢复预览页。
+  const [printPages, setPrintPages] = useState<PaperPage[] | null>(null);
+  const printing = printPages !== null;
+  const visiblePages = printPages ?? pages;
+  const pageCount = Math.max(1, pages.length);
+  // 原模板入口允许单页手动查看纸张边界，默认仍随内容页数选择视图。
+  const canSwitchPreview = pages.length > 0 && (Boolean(template) || pageCount > 1);
+  const pagedPreview = canSwitchPreview && (previewView === "paged" || (previewView === null && pageCount > 1));
+  const pagedPrint = printing && printPages.length > 1;
   const [fitScale, setFitScale] = useState(1);
   const [iconSearch, setIconSearch] = useState("");
   const [iconCategory, setIconCategory] = useState<"全部" | ResumeIconCategory>(
@@ -273,6 +314,8 @@ function EditorWorkspace({ id, cloud, local, template }: {
   const previewRef = useRef<HTMLDivElement>(null);
   const importRef = useRef<HTMLInputElement>(null);
   const [photoOpen, setPhotoOpen] = useState(false);
+  // 从工具栏管理全部装饰图，或通过纸面双击直接更换其中一张。
+  const [decorationDialog, setDecorationDialog] = useState<{ id?: string } | null>(null);
   const rich = useRef<TiptapEditor | null>(null);
   const [visualReady, setVisualReady] = useState(false);
   useEffect(() => {
@@ -500,6 +543,15 @@ function EditorWorkspace({ id, cloud, local, template }: {
     setVisualReady(editor !== null);
   }, []);
   const appearance = resume?.appearance || defaultAppearance;
+  // 图片读取和滑块更新可能交错，写入时始终基于最新外观合并。
+  const latestAppearance = useRef(appearance);
+  useLayoutEffect(() => { latestAppearance.current = appearance; }, [appearance]);
+  // 旧稿的默认主题仅用于渲染，无法区分用户是否手动选择过经典预设。
+  const customBaseStyle = appearance.templateBaseStyle
+    ? appearance.templateBaseStyle === "custom"
+    : Boolean(appearance.paperVariant ||
+      appearance.theme === defaultAppearance.theme ||
+      !themes.some(({ id }) => id === appearance.theme));
   const paper = getPaperSize(appearance.paperSize);
   const density = densityPresets.find(
     (preset) =>
@@ -510,6 +562,8 @@ function EditorWorkspace({ id, cloud, local, template }: {
   const markdown =
     cloud && mode === "source" ? cloud.sourceDraft : resume?.markdown || "";
   const outline = useMemo(() => getResumeOutline(markdown), [markdown]);
+  // 只有页眉的简历也可以开启自由布局。
+  const hasFreeBlocks = useMemo(() => getSectionPlacementKeys(markdown).size > 0, [markdown]);
   const activeSection = Math.min(
     currentSection,
     Math.max(0, outline.length - 1),
@@ -770,9 +824,50 @@ function EditorWorkspace({ id, cloud, local, template }: {
     // Wait for the dialog to return focus before placing the writing cursor.
     setTimeout(() => selectSection(index, result.markdown, result.cursor), 0);
   }
-  function setAppearance(patch: Partial<Appearance>) {
+  /** 合并并保存外观改动，函数补丁适用于依赖最新值的装饰图列表。 */
+  function setAppearance(patch: Partial<Appearance> | ((current: Appearance) => Partial<Appearance>)) {
     if (!editable) return;
-    persistResume({ appearance: { ...appearance, ...patch } });
+    const current = latestAppearance.current;
+    const next = { ...current, ...(typeof patch === "function" ? patch(current) : patch) };
+    latestAppearance.current = next;
+    persistResume({ appearance: next });
+  }
+  /** 纸面只提交目标图片的几何变化，保留其他装饰图。 */
+  const decorationActions: PaperDecorationActions | undefined = editable ? {
+    onChange: (id, changes) => setAppearance((current) => ({
+      paperDecorations: (current.paperDecorations ?? []).map((image) => image.id === id ? { ...image, ...changes } : image),
+    })),
+    onEdit: (id) => setDecorationDialog({ id }),
+  } : undefined;
+  /** 连续纸面和分页纸面共享证件照的编辑与保存动作。 */
+  const photoActions: Pick<ResumePhotoProps,
+    "onPositionChange" | "onScaleChange" | "onTransformChange" | "onLockChange" | "onEdit"
+  > | undefined = editable ? {
+    onPositionChange: (photoPosition) => setAppearance({ photoPosition }),
+    onScaleChange: (photoScale, photoPosition, photoScaleY) => setAppearance({ photoScale, photoPosition, photoScaleY }),
+    onTransformChange: (photoTransform) => setAppearance({ photoTransform }),
+    onLockChange: (photoLocked) => setAppearance({ photoLocked }),
+    onEdit: () => setPhotoOpen(true),
+  } : undefined;
+  const flowPhotoActions = pagedPreview ? undefined : photoActions;
+  /** 原视图可直接开启自由布局，关闭时清除自定义位置、尺寸及固定状态。 */
+  function toggleFreeLayout(enabled: boolean) {
+    setEditingFreeLayout(enabled);
+    if (!enabled && appearance.sectionPositions && Object.keys(appearance.sectionPositions).length > 0) {
+      setAppearance({ sectionPositions: {} });
+    }
+  }
+  /** 保存整章的纸面位置和宽高，清除后章节立即恢复默认排版。 */
+  function changeSectionPosition(key: string, value: SectionPosition | null) {
+    const sectionPositions = { ...appearance.sectionPositions };
+    if (value) sectionPositions[key] = value;
+    else delete sectionPositions[key];
+    setAppearance({ sectionPositions });
+  }
+  /** 分页手柄仅修改本次操作涉及的坐标或尺寸，并尊重已固定的章节。 */
+  function adjustPagedSection(key: string, change: FreeLayoutAdjustment) {
+    const next = adjustSectionPosition(appearance.sectionPositions?.[key], change);
+    if (next !== undefined) changeSectionPosition(key, next);
   }
   /** 纸面和可视化编辑区以相同的实例键更新、保存传统布局的比例。 */
   const resizeLayoutColumn = useCallback((key: string, left: number) => {
@@ -780,7 +875,7 @@ function EditorWorkspace({ id, cloud, local, template }: {
     persistResume({ appearance: { ...appearance, columnWidths: { ...appearance.columnWidths, [key]: left } } });
   }, [appearance, editable, persistResume]);
 
-  /** 双栏基础样式和工具栏「双栏」写入同一套可编辑栏位；其他样式只更新外观。 */
+  /** 应用内置基础样式，模板草稿同时记录选中状态。双栏与工具栏共用可编辑栏位。 */
   function applyTheme(theme: (typeof themes)[number]) {
     if (!editable) return;
     const next = theme.style === "columns" ? applyMarkdownColumnStyle(markdown) : markdown;
@@ -791,7 +886,8 @@ function EditorWorkspace({ id, cloud, local, template }: {
     const patch: Partial<Appearance> = {
       theme: theme.id,
       layout: theme.style,
-      // 选择基础样式时移除内置纸样装饰，已经写入正文的栏位可继续编辑。
+      // 模板专属规则会覆盖预设，切换期间将两份 CSS 随自定义外观暂存。
+      ...(template ? { templateBaseStyle: "preset" as const, baseCss: "", css: "" } : {}),
       paperVariant: null,
       color: theme.color,
       font: theme.style === "serif" ? "serif" : appearance.font,
@@ -804,7 +900,26 @@ function EditorWorkspace({ id, cloud, local, template }: {
         patch.columnWidths = remapColumnStyleWidths(markdown, saved, appearance.columnWidths);
       }
     }
-    setAppearance(patch);
+    if (template && customBaseStyle) {
+      const { theme, layout, paperVariant, color, font, css, baseCss } = appearance;
+      template.update({
+        appearance: { ...appearance, ...patch },
+        customAppearance: { theme, layout, paperVariant, color, font, css, baseCss },
+      });
+    } else {
+      setAppearance(patch);
+    }
+  }
+
+  /** 恢复切换预设前的自定义样式，旧草稿缺少暂存字段时使用模板原始版式。 */
+  function restoreCustomBaseStyle() {
+    if (!template || !editable || customBaseStyle) return;
+    const { theme, layout, paperVariant, color, font, css, baseCss } =
+      template.customAppearance ?? template.defaultAppearance;
+    template.update({
+      appearance: { ...appearance, theme, layout, paperVariant, color, font, css, baseCss, templateBaseStyle: "custom" },
+      customAppearance: null,
+    });
   }
   /** 将比例应用到纸面双栏，移除覆盖这个值的双栏实例比例，保留局部左右布局。 */
   function setSidebarWidth(sidebarWidth: number) {
@@ -862,17 +977,49 @@ function EditorWorkspace({ id, cloud, local, template }: {
   useEffect(() => {
     const paperElement = document.getElementById("editor-paper");
     if (!paperElement) return;
-    const resize = new ResizeObserver(() => {
-      const height = paperElement.scrollHeight;
+    /** 正文、字体和图片变化后重新测量，包括纸张总高未变的重新排版。 */
+    function measure() {
+      if (!paperElement) return;
+      const measured = getPaperPages(paperElement);
+      const height = measured.at(-1)?.end ?? 0;
       setPaperHeight(height);
-      if (paperElement.offsetWidth)
-        setPageCount(Math.max(1, getPaperPages(paperElement).length));
-      if (appearance.fit && height > paper.height + 1 && fitScale > 0.75)
-        setFitScale((s) => Math.max(0.75, s * ((paper.height - 38) / height)));
-    });
+      setPages(measured);
+      if (appearance.fit && height > paper.height + 1 && fitScale > 0.75) {
+        // 编辑留白只影响屏幕上的纸页，智能一页按实际输出计算字号。
+        const outputHeight = freeLayout ? getOutputPaperPages(paperElement).at(-1)?.end ?? 0 : height;
+        if (outputHeight > paper.height + 1)
+          setFitScale((s) => Math.max(0.75, s * ((paper.height - 38) / outputHeight)));
+      }
+    }
+    const resize = new ResizeObserver(measure);
     resize.observe(paperElement);
-    return () => resize.disconnect();
-  }, [ready, resume?.id, appearance.fit, fitScale, paper.height, appearance.sidebarWidth, appearance.columnWidths]);
+    paperElement.addEventListener("load", measure, true);
+    document.fonts.addEventListener("loadingdone", measure);
+    return () => {
+      resize.disconnect();
+      paperElement.removeEventListener("load", measure, true);
+      document.fonts.removeEventListener("loadingdone", measure);
+    };
+  }, [ready, resume?.id, markdown, appearance, fitScale, paper.height, freeLayout]);
+  useEffect(() => {
+    /** 按原稿宽高准备打印切片，无论浏览器是否已切换到打印样式。 */
+    function preparePrint() {
+      const source = document.getElementById("editor-paper");
+      if (!source) return;
+      const outputPages = getOutputPaperPages(source);
+      flushSync(() => setPrintPages(outputPages));
+    }
+    /** 继续使用打印前测量好的编辑切片。 */
+    function finishPrint() {
+      setPrintPages(null);
+    }
+    window.addEventListener("beforeprint", preparePrint);
+    window.addEventListener("afterprint", finishPrint);
+    return () => {
+      window.removeEventListener("beforeprint", preparePrint);
+      window.removeEventListener("afterprint", finishPrint);
+    };
+  }, []);
   useEffect(() => {
     if (!resume) return;
     if (cloud || template) return;
@@ -987,38 +1134,52 @@ function EditorWorkspace({ id, cloud, local, template }: {
               <h3>{template ? "选择基础样式" : "选择模板"}</h3>
             </div>
             <div className="theme-options">
-              {themes.map((t) => (
+              {template && (
                 <Button
                   variant="ghost"
-                  key={t.id}
-                  aria-label={t.name}
-                  aria-pressed={appearance.theme === t.id}
-                  className={`theme-option ${appearance.theme === t.id ? "active" : ""}`}
-                  onPress={() => applyTheme(t)}
+                  aria-label="自定义"
+                  aria-pressed={customBaseStyle}
+                  className={cn("theme-option", { active: customBaseStyle })}
+                  onPress={restoreCustomBaseStyle}
                 >
-                  <div
-                    className={`theme-mini theme-mini-${t.style}`}
-                    style={{ "--mini-color": t.color } as React.CSSProperties}
-                    aria-hidden="true"
-                  >
-                    <b />
-                    <i />
-                    <i />
-                    <strong />
-                    <i />
-                    <i />
+                  <div className="theme-mini grid place-items-center text-muted" aria-hidden="true">
+                    <Code2 size={22} />
                   </div>
-                  <div className="studio-template-copy">
-                    <span>{t.name}</span>
-                    <small className="theme-description">{t.subtitle}</small>
-                  </div>
-                  {appearance.theme === t.id && (
-                    <span className="theme-check">
-                      <Check size={11} />
-                    </span>
-                  )}
+                  <div className="studio-template-copy"><span>自定义</span></div>
+                  {customBaseStyle && <span className="theme-check" aria-hidden="true"><Check size={11} /></span>}
                 </Button>
-              ))}
+              )}
+              {themes.map((t) => {
+                const selected = appearance.theme === t.id && (!template || !customBaseStyle);
+                return (
+                  <Button
+                    variant="ghost"
+                    key={t.id}
+                    aria-label={t.name}
+                    aria-pressed={selected}
+                    className={cn("theme-option", { active: selected })}
+                    onPress={() => applyTheme(t)}
+                  >
+                    <div
+                      className={`theme-mini theme-mini-${t.style}`}
+                      style={{ "--mini-color": t.color } as React.CSSProperties}
+                      aria-hidden="true"
+                    >
+                      <b />
+                      <i />
+                      <i />
+                      <strong />
+                      <i />
+                      <i />
+                    </div>
+                    <div className="studio-template-copy">
+                      <span>{t.name}</span>
+                      <small className="theme-description">{t.subtitle}</small>
+                    </div>
+                    {selected && <span className="theme-check" aria-hidden="true"><Check size={11} /></span>}
+                  </Button>
+                );
+              })}
             </div>
           </>
         ) : tab === "style" ? (
@@ -1096,8 +1257,19 @@ function EditorWorkspace({ id, cloud, local, template }: {
                     </Radio>
                   ))}
                 </div>
-                <p>预览与导出会保留所选底色。</p>
               </RadioGroup>
+              {/* 自定义底色与预设共用纸张色值，背景图作为独立图层。 */}
+              {editable && (
+                <>
+                  <PaperCustomColor value={appearance.paperColor} onApply={(paperColor) => setAppearance({ paperColor })} />
+                  <PaperBackgroundControl value={appearance.paperBackground}
+                    config={appearance.paperBackgroundStyle}
+                    paperColor={appearance.paperColor}
+                    aspectRatio={paper.widthMm / paper.heightMm}
+                    onChange={(paperBackground) => setAppearance({ paperBackground })}
+                    onStyleChange={(paperBackgroundStyle) => setAppearance({ paperBackgroundStyle })} />
+                </>
+              )}
             </section>
 
             <section className="studio-settings-group" aria-label="文字设置">
@@ -1177,7 +1349,7 @@ function EditorWorkspace({ id, cloud, local, template }: {
                     >
                       更换 / 裁剪
                     </Button>
-                    {appearance.photoPosition && (
+                    {appearance.photoPosition && !appearance.photoLocked && (
                       <Button
                         size="sm"
                         variant="ghost"
@@ -1197,6 +1369,7 @@ function EditorWorkspace({ id, cloud, local, template }: {
                           photoScale: 1,
                           photoScaleY: null,
                           photoTransform: undefined,
+                          photoLocked: false,
                         })
                       }
                     >
@@ -1305,6 +1478,27 @@ function EditorWorkspace({ id, cloud, local, template }: {
       ]}
     />
   );
+  // 简历与模板原编辑在有可移动内容时显示自由布局开关。
+  const freeLayoutControl = (editable || template) && hasFreeBlocks && (
+    <Switch className="studio-fit" aria-label="自由布局" isSelected={editingFreeLayout}
+      isDisabled={!editable} onChange={toggleFreeLayout}>
+      <Switch.Content>
+        <Switch.Control><Switch.Thumb /></Switch.Control>
+        <Label>自由布局</Label>
+      </Switch.Content>
+    </Switch>
+  );
+  // 可操作的连续表格保留单元格选区，分页和自由布局使用整表高亮。
+  const highlightPreview = editable && !printing && (
+    <EditorPreviewHighlight
+      markdown={markdown}
+      sourceHead={mode === "source" ? sourceSelection.head : null}
+      editor={mode === "visual" && visualReady ? rich.current : null}
+      followScroll={resume.plugins.includes("sync")}
+      tableOverlay={!pagedPreview && !freeLayout && mode === "visual" && visualReady}
+      pagedSourceId={pagedPreview ? "editor-paper" : undefined}
+    />
+  );
   return (
     <div className={cn("editor-page settings-hidden", { "editor-page-embedded": template })}>
       <style media="print">
@@ -1312,7 +1506,7 @@ function EditorWorkspace({ id, cloud, local, template }: {
       </style>
       <header className="editor-header">
         {template ? (
-          <Link href="/admin/templates" className="editor-back" aria-label="返回模板列表">
+          <Link href={template.backHref ?? "/admin/templates"} className="editor-back" aria-label={template.backLabel ?? "返回模板列表"}>
             <ArrowLeft size={19} />
           </Link>
         ) : (
@@ -1662,7 +1856,7 @@ function EditorWorkspace({ id, cloud, local, template }: {
               sections={outline.filter((section) => !section.column || section.column.side).map((section) =>
                 section.column ? { ...section, sidebar: section.column.side === "right" ? true : undefined } : section)}
               width={appearance.sidebarWidth}
-              disabled={!editable}
+              disabled={!editable || freeLayout}
               onWidthChange={setSidebarWidth}
               onPlace={(start, side) => applyPaperPlacement({ kind: "section", group: 0, side, start }, { kind: "section", group: 0, side })}
             />
@@ -1681,38 +1875,6 @@ function EditorWorkspace({ id, cloud, local, template }: {
                 )}
               </Button>
             )}
-            {resume.plugins.includes("fit") && (
-              <Switch
-                className="studio-fit"
-                aria-label="智能一页"
-                isSelected={appearance.fit}
-                onChange={(fit) => setAppearance({ fit })}
-              >
-                <Switch.Content>
-                  <Switch.Control>
-                    <Switch.Thumb />
-                  </Switch.Control>
-                  <Label>
-                    <span className="preview-fit-prefix">智能</span>一页
-                  </Label>
-                </Switch.Content>
-              </Switch>
-            )}
-            <Switch
-              className="studio-fit preview-sync"
-              aria-label="滚动跟随"
-              isSelected={resume.plugins.includes("sync")}
-              onChange={(enabled) => setPluginEnabled("sync", enabled)}
-            >
-              <Switch.Content>
-                <Switch.Control>
-                  <Switch.Thumb />
-                </Switch.Control>
-                <Label>
-                  <span className="preview-sync-label">滚动跟随</span>
-                </Label>
-              </Switch.Content>
-            </Switch>
             <Tooltip delay={450} closeDelay={80}>
               <Tooltip.Trigger<"button">
                 render={(triggerProps) => (
@@ -1733,12 +1895,17 @@ function EditorWorkspace({ id, cloud, local, template }: {
                 {appearance.photo ? "更换证件照" : "上传证件照"}
               </Tooltip.Content>
             </Tooltip>
+            {editable && (
+              <ToolButton label="装饰图片" className="preview-action-trigger" onPress={() => setDecorationDialog({})}>
+                <Images size={16} aria-hidden="true" />
+              </ToolButton>
+            )}
             <ThemeColorPicker
               compact
               value={appearance.color}
               onChange={(color) => setAppearance({ color })}
             />
-            {!template && (
+            {!template && editable && (
               <Tooltip delay={450} closeDelay={80}>
                 <Button
                   aria-label="翻译简历"
@@ -2000,16 +2167,45 @@ function EditorWorkspace({ id, cloud, local, template }: {
               </ToolButton>
             </div>
           </div>
-          <div className="paper-scroll" ref={previewRef}>
+          <div className="paper-scroll" ref={previewRef} data-paged={pagedPreview || undefined} data-print-pages={pagedPrint || undefined}>
             {appearance.fit &&
               paperHeight > paper.height + 1 &&
               fitScale <= 0.75 && (
                 <div className="fit-message">
-                  内容较多，已保留最小可读字号。导出时将自动分页。
+                  内容较多，已保留最小可读字号并自动分页。
                 </div>
               )}
+            {/* 分页的手柄映射到连续纸面，打印时只准备纸页内容。 */}
+            {(printing ? pagedPrint : pagedPreview) && (
+              <div className="paper-viewport paper-paged-viewport" style={{
+                width: paper.width * scale,
+                height: (((paper.width * paper.heightMm) / paper.widthMm) * visiblePages.length + 24 * (visiblePages.length - 1)) * scale,
+              }}>
+                <div className="paper-scaler" style={{
+                  width: paper.width, transform: "scale(" + scale + ")", "--photo-control-scale": 1 / scale,
+                } as React.CSSProperties}>
+                  <EditorPaperPages paper={paper} pages={visiblePages} printing={printing}
+                    designHandles={pagedPreview && !printing && editable && !freeLayout}
+                    onFreeAdjust={pagedPreview && !printing && freeLayout ? adjustPagedSection : undefined}
+                    decorations={appearance.paperDecorations}
+                    decorationActions={decorationActions}
+                    photo={appearance.photo && photoActions ? {
+                      ...photoActions,
+                      src: appearance.photo,
+                      position: appearance.photoPosition,
+                      photoScale: appearance.photoScale,
+                      photoScaleY: appearance.photoScaleY,
+                      orientation: appearance.photoTransform,
+                      locked: appearance.photoLocked,
+                    } : undefined}
+                  />
+                  {pagedPreview && highlightPreview}
+                </div>
+              </div>
+            )}
             <div
-              className="paper-viewport"
+              className="paper-viewport paper-flow-viewport"
+              inert={pagedPreview}
               style={{
                 width: paper.width * scale,
                 height: paperHeight * scale,
@@ -2033,31 +2229,70 @@ function EditorWorkspace({ id, cloud, local, template }: {
                     css: template || resume.plugins.includes("css") ? appearance.css : "",
                   }}
                   fitScale={fitScale}
-                  onPhotoPositionChange={(photoPosition) =>
-                    setAppearance({ photoPosition })
-                  }
-                  onPhotoScaleChange={(
-                    photoScale,
-                    photoPosition,
-                    photoScaleY,
-                  ) =>
-                    setAppearance({ photoScale, photoPosition, photoScaleY })
-                  }
-                  onPhotoEdit={() => setPhotoOpen(true)}
-                  onPhotoTransformChange={editable ? (photoTransform) => setAppearance({ photoTransform }) : undefined}
+                  trackSource={editable}
+                  onPhotoPositionChange={flowPhotoActions?.onPositionChange}
+                  onPhotoScaleChange={flowPhotoActions?.onScaleChange}
+                  onPhotoEdit={flowPhotoActions?.onEdit}
+                  onPhotoLockChange={flowPhotoActions?.onLockChange}
+                  onPhotoTransformChange={flowPhotoActions?.onTransformChange}
+                  decorationActions={pagedPreview ? undefined : decorationActions}
                   onColumnWidthChange={editable ? resizeLayoutColumn : undefined}
                   onDesignDrop={editable ? applyPaperPlacement : undefined}
+                  onSectionPositionChange={freeLayout ? changeSectionPosition : undefined}
                   onParallelResize={editable ? applyPaperParallelResize : undefined}
                 />
+                {!pagedPreview && highlightPreview}
               </div>
             </div>
             {!template && <div className="paper-bottom-note">你的每一段经历，都值得被看见。</div>}
           </div>
-          <div className="editor-pane-footer">
+          {/* 纸面表格的选区与命令直接使用当前可视化编辑器的文档。 */}
+          {editable && !pagedPreview && !freeLayout && mode === "visual" && visualReady && rich.current && paperZone.current && previewRef.current && (
+            <PaperTableTools editor={rich.current} surface={paperZone.current} scroller={previewRef.current} markdown={markdown} />
+          )}
+          <div className="editor-pane-footer preview-footer" inert={template?.busy}>
             <span>
               <ShieldCheck size={11} /> {template?.status ?? (cloud ? "云端自动保存" : "已保存")}
             </span>
             <div className="preview-status">
+              {/* 预览模式和排版开关集中在纸面页脚，切换时沿用原有状态。 */}
+              {resume.plugins.includes("fit") && (
+                <Switch
+                  className="studio-fit"
+                  aria-label="智能一页"
+                  isSelected={appearance.fit}
+                  onChange={(fit) => setAppearance({ fit })}
+                >
+                  <Switch.Content>
+                    <Switch.Control>
+                      <Switch.Thumb />
+                    </Switch.Control>
+                    <Label>智能一页</Label>
+                  </Switch.Content>
+                </Switch>
+              )}
+              <Switch
+                className="studio-fit preview-sync"
+                aria-label="滚动跟随"
+                isSelected={resume.plugins.includes("sync")}
+                onChange={(enabled) => setPluginEnabled("sync", enabled)}
+              >
+                <Switch.Content>
+                  <Switch.Control>
+                    <Switch.Thumb />
+                  </Switch.Control>
+                  <Label>
+                    <span className="preview-sync-label">滚动跟随</span>
+                  </Label>
+                </Switch.Content>
+              </Switch>
+              {freeLayoutControl}
+              {canSwitchPreview && (
+                <PaperViewToggle paged={pagedPreview} onToggle={() => {
+                  setPreviewView(pagedPreview ? "continuous" : "paged");
+                  if (previewRef.current) previewRef.current.scrollTop = 0;
+                }} />
+              )}
               <ToolButton
                 label="浏览器打印 / 可选中文字的 PDF"
                 onPress={() => window.print()}
@@ -2066,11 +2301,11 @@ function EditorWorkspace({ id, cloud, local, template }: {
               </ToolButton>
               <span
                 className="page-size-label"
-                title={`${paper.widthMm} × ${paper.heightMm} mm`}
+                title={`${paper.widthMm} × ${paper.heightMm} mm${appearance.fit && fitScale < 1 ? " · 已压缩排版" : ""}`}
               >
-                {paper.label} · {paper.widthMm} × {paper.heightMm} mm ·{" "}
+                {paper.label} · {!template && `${paper.widthMm} × ${paper.heightMm} mm · `}
                 {pageCount} 页
-                {appearance.fit && fitScale < 1 ? " · 已压缩排版" : ""}
+                {!template && appearance.fit && fitScale < 1 ? " · 已压缩排版" : ""}
               </span>
             </div>
           </div>
@@ -2203,7 +2438,7 @@ function EditorWorkspace({ id, cloud, local, template }: {
         onClose={() => setResetStyle(false)}
         title="恢复默认排版？"
         description={template
-          ? "将重置基础样式、配色、字体、间距、纸张和自定义 CSS，保留正文、章节栏位和照片。"
+          ? "将恢复此模板的默认基础样式、配色、字体、间距、纸张和 CSS，保留正文、章节栏位和照片。"
           : "将重置主题、配色、字体、间距、纸张和自定义 CSS，保留正文和照片。当前排版会先保存到历史版本。"}
       >
         <div className="dialog-actions">
@@ -2218,8 +2453,15 @@ function EditorWorkspace({ id, cloud, local, template }: {
                 notice("备份失败，已停止恢复排版");
                 return;
               }
-              // 恢复默认排版时也清除模板专属纸样。
-              setAppearance({ ...defaultAppearance, baseCss: "", paperVariant: null, photo: appearance.photo });
+              // 模板回到独立的默认外观，正文与当前照片仍由草稿持有。
+              if (template) {
+                template.update({
+                  appearance: { ...template.defaultAppearance, templateBaseStyle: "custom", photo: appearance.photo },
+                  customAppearance: null,
+                });
+              } else {
+                setAppearance({ ...defaultAppearance, baseCss: "", paperVariant: null, photo: appearance.photo });
+              }
               setResetStyle(false);
               notice("已恢复默认排版");
             }}
@@ -2248,6 +2490,15 @@ function EditorWorkspace({ id, cloud, local, template }: {
           input.value = "";
         }}
       />
+      {editable && decorationDialog && (
+        <PaperDecorationDialog images={appearance.paperDecorations ?? []} initialSelection={decorationDialog.id}
+          onClose={() => setDecorationDialog(null)}
+          onConfirm={(update) => {
+            setAppearance((current) => ({ paperDecorations: update(current.paperDecorations ?? []) }));
+            setDecorationDialog(null);
+          }}
+        />
+      )}
       {photoOpen && (
         <PhotoUploadDialog
           value={appearance.photo}
@@ -2262,6 +2513,7 @@ function EditorWorkspace({ id, cloud, local, template }: {
                 photoScale: keepLayout ? appearance.photoScale : photo ? initialPhotoScale : defaultAppearance.photoScale,
                 photoScaleY: keepLayout ? appearance.photoScaleY : null,
                 photoPosition: keepLayout ? appearance.photoPosition : null,
+                photoLocked: photo ? appearance.photoLocked : false,
                 // 换图从新文件的原始方向开始，确认同一张图时保留方向。
                 photoTransform: undefined,
               });
@@ -2492,23 +2744,29 @@ function EditorWorkspace({ id, cloud, local, template }: {
           markdown={markdown}
           onClose={() => setModal(null)}
           onApply={async (original, translated) => {
-            const current = editorStore.state.library.resumes.find(
-              (resume) => resume.id === id,
-            );
-            if (!current || current.markdown !== original) {
+            // 云端以实时编辑器快照为准，本地以当前草稿为准。备份期间也可能有新修改。
+            const readLocal = () => editorStore.state.library.resumes.find((item) => item.id === id);
+            const isCurrent = () => cloud ? translated.matches(rich.current) : readLocal()?.markdown === original;
+            if (!isCurrent()) {
               notice("原稿已变化，请重新翻译后再应用");
               return false;
             }
             if (!(await saveEditorVersion("翻译前原稿"))) return false;
-            if (
-              editorStore.state.library.resumes.find(
-                (resume) => resume.id === id,
-              )?.markdown !== original
-            ) {
+            const current = cloud ? project(cloud.collaboration.doc, cloud.resume) : readLocal();
+            if (!current || !isCurrent()) {
               notice("原稿已变化，请重新翻译后再应用");
               return false;
             }
-            change(translated);
+            // 栏宽按发起翻译时的源码位置迁移，保留源码模式中的空行偏移。
+            const patch = remapTranslationAppearance(original, translated.markdown, current.appearance);
+            if (cloud) {
+              if (!applyCollaborativeTranslation(rich.current, cloud.collaboration.doc, translated, patch)) {
+                notice("云端原稿暂时无法写回，请同步后再试");
+                return false;
+              }
+            } else {
+              persistResume({ markdown: translated.markdown, appearance: { ...current.appearance, ...patch } });
+            }
             notice("译文已应用，原稿已保存在历史版本");
             return true;
           }}

@@ -2,6 +2,7 @@ import { expect, it } from "vitest";
 import { encodeEventTopics, encodeAbiParameters, erc20Abi } from "viem";
 import { matchingTransfer } from "../server/services/account/payments";
 import { configSchema } from "@/features/admin/settings/schema";
+import { previousDiagnosePrompt, recommendedAiPrompts } from "@/features/admin/settings/ai-prompts";
 import { masked, publicConfig } from "../server/services/settings/config";
 import { encrypt, decrypt } from "@/server/security/crypto";
 import { shanghaiDay } from "@/utils/shanghai-day";
@@ -61,4 +62,21 @@ it("密钥只以加密形式持久化，公共配置和管理员遮罩不泄漏"
 it("AI 额度在上海午夜换日", () => {
   expect(shanghaiDay(new Date("2026-11-13T15:59:59Z"))).toBe("2026-11-13");
   expect(shanghaiDay(new Date("2026-11-13T16:00:00Z"))).toBe("2026-11-14");
+});
+
+/** 旧配置默认词升级，各任务的连接信息和管理员提示词保持原样。 */
+it("按任务升级内置提示词并兼容自定义配置", () => {
+  const legacy = "你是专业简历顾问。保留事实，不编造经历。使用中文回答。";
+  const config = configSchema.parse({ ai: {
+    diagnose: { prompt: legacy },
+    polish: { prompt: "优先使用行业原词。" },
+    translate: { prompt: "", endpoint: "https://example.test/v1", model: "test-model", apiKey: "stored-value" },
+  } });
+  expect(configSchema.parse({}).ai.polish.prompt).toBe(recommendedAiPrompts.polish);
+  expect(config.ai.diagnose.prompt).toBe(recommendedAiPrompts.diagnose);
+  expect(configSchema.parse({ ai: { diagnose: { prompt: previousDiagnosePrompt } } }).ai.diagnose.prompt).toBe(recommendedAiPrompts.diagnose);
+  const customized = `${previousDiagnosePrompt}\n\n优先看项目经历。`;
+  expect(configSchema.parse({ ai: { diagnose: { prompt: customized } } }).ai.diagnose.prompt).toBe(customized);
+  expect(config.ai.polish.prompt).toBe("优先使用行业原词。");
+  expect(config.ai.translate).toMatchObject({ prompt: recommendedAiPrompts.translate, endpoint: "https://example.test/v1", model: "test-model", apiKey: "stored-value" });
 });

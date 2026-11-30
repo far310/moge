@@ -1,6 +1,8 @@
 // 简历模板样式入口
 // 共享纸张结构放在 _base.scss；每个模板版式单独维护一个文件。
 
+// 标题图标的行内尺寸与纸面入口一起提供，模板卡片和编辑器使用同一表现。
+@use "../icons";
 @use "./base";
 @use "./skill-progress";
 @use "./parallel-layout";
@@ -12,14 +14,16 @@
 @use "./bold";
 @use "./columns";
 
-// 参考图模板：共用基础 + 每个纸样独立一个文件。
+// 参考模板样式按模板 ID 放在 templates 中，旧快照继续通过纸面版式标记加载。
 @use "./reference-base";
-@use "./variant-gold-studio";
-@use "./variant-formal-line";
-@use "./variant-navy-sidebar";
-@use "./variant-blue-card";
-@use "./variant-campus-pop";
-@use "./variant-green-story";
-@use "./variant-ribbon-sidebar";
-@use "./variant-ink-ribbon";
-@use "./variant-consultant";
+@use "./templates/reference-gold-studio.css";
+@use "./templates/reference-formal-line.css";
+@use "./templates/reference-navy-sidebar.css";
+@use "./templates/reference-blue-card.css";
+@use "./templates/reference-pop-shared.css";
+@use "./templates/reference-campus-pop.css";
+@use "./templates/reference-green-story.css";
+@use "./templates/reference-ribbon-shared.css";
+@use "./templates/reference-ribbon-sidebar.css";
+@use "./templates/reference-ink-ribbon.css";
+@use "./templates/reference-consultant.css";

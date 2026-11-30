@@ -124,6 +124,23 @@ for (const width of [1440, 390]) {
     const bounds = await identity.boundingBox();
     expect(bounds!.x).toBeGreaterThanOrEqual(0);
     expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(width);
+    // 紧凑顶栏保留钱包按钮高度，并收紧面包屑左侧留白。
+    const topBounds = (await header.boundingBox())!;
+    const contextBounds = (await header
+      .locator(".mg-workspace-context")
+      .boundingBox())!;
+    expect(topBounds.height).toBe(width > 850 ? 56 : 52);
+    expect(contextBounds.x - topBounds.x).toBe(width > 850 ? 20 : 10);
+    // 共享内容区在桌面和手机保留对称边距。
+    const content = page.locator(".workspace-view > .page-content");
+    await expect(content).toBeVisible();
+    const gutters = await content.evaluate((element) => {
+      const style = getComputedStyle(element);
+      return [Number.parseFloat(style.paddingInlineStart), Number.parseFloat(style.paddingInlineEnd)];
+    });
+    expect(gutters[0]).toBe(gutters[1]);
+    expect(gutters[0]).toBeGreaterThanOrEqual(12);
+    expect(gutters[0]).toBeLessThanOrEqual(width > 850 ? 32 : 12);
     await identity.click();
     await expect(
       page.getByRole("menuitem", { name: "积分与流水" }),

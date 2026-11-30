@@ -71,4 +71,30 @@
   :where(.editor-page) .resume-paper .resume-section {
     break-inside: auto;
   }
+
+  /* 浏览器打印和 PDF 下载复用编辑器测得的逐页切片。 */
+  :where(.editor-page) .paper-scroll[data-print-pages="true"] .paper-flow-viewport {
+    display: none !important;
+  }
+  :where(.editor-page) .paper-paged-viewport {
+    box-shadow: none !important;
+  }
+  :where(.editor-page) .editor-paper-pages {
+    display: block;
+    width: var(--resume-print-width) !important;
+  }
+  :where(.editor-page) .editor-paper-sheet {
+    height: var(--resume-print-height);
+    box-shadow: none;
+    break-inside: avoid;
+    break-after: page;
+  }
+  :where(.editor-page) .editor-paper-sheet:last-child {
+    break-after: auto;
+  }
+  /* 纸页按毫米打印，切片中的正文保持与屏幕相同的像素宽度和换行。 */
+  :where(.editor-page) .editor-paper-slice > .resume-paper {
+    width: var(--resume-width) !important;
+    min-height: var(--resume-height) !important;
+  }
 }

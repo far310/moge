@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { previousDiagnosePrompt, recommendedAiPrompts } from "./ai-prompts";
 const address = z.string().regex(/^0x[0-9a-fA-F]{40}$/);
 export const paymentSchema = z.object({
   enabled: z.boolean().default(false),
@@ -15,21 +16,33 @@ export const paymentSchema = z.object({
   recipient: address.or(z.literal("")).default(""),
   confirmations: z.number().int().min(1).max(1000).default(12),
 });
-const route = z.object({
-  enabled: z.boolean().default(false),
-  name: z.string().max(100).default("未配置"),
-  endpoint: z.string().default(""),
-  model: z.string().max(200).default(""),
-  apiKey: z.string().default(""),
-  prompt: z
-    .string()
-    .max(16000)
-    .default("你是专业简历顾问。保留事实，不编造经历。使用中文回答。"),
-  inputLimit: z.number().int().min(100).max(100000).default(12000),
-  outputLimit: z.number().int().min(100).max(16000).default(2000),
-  inputRate: z.number().min(0).default(0),
-  outputRate: z.number().min(0).default(0),
-});
+const legacyAiPrompt = "你是专业简历顾问。保留事实，不编造经历。使用中文回答。";
+
+/** 读取旧任务配置时升级内置提示词，保留管理员写过的自定义内容。 */
+function aiRouteSchema(task: keyof typeof recommendedAiPrompts) {
+  const recommended = recommendedAiPrompts[task];
+  return z.object({
+    enabled: z.boolean().default(false),
+    name: z.string().max(100).default("未配置"),
+    endpoint: z.string().default(""),
+    model: z.string().max(200).default(""),
+    apiKey: z.string().default(""),
+    prompt: z
+      .string()
+      .max(16000)
+      .default(recommended)
+      .transform((prompt) => {
+        const value = prompt.trim();
+        const oldPreset = value === legacyAiPrompt ||
+          (task === "diagnose" && value === previousDiagnosePrompt);
+        return !value || oldPreset ? recommended : prompt;
+      }),
+    inputLimit: z.number().int().min(100).max(100000).default(12000),
+    outputLimit: z.number().int().min(100).max(16000).default(2000),
+    inputRate: z.number().min(0).default(0),
+    outputRate: z.number().min(0).default(0),
+  });
+}
 export const configSchema = z.object({
   credits: z.object({
     initialGrant: z.number().int().min(0).max(1000000).default(20),
@@ -48,9 +61,9 @@ export const configSchema = z.object({
     .prefault({}),
   ai: z
     .object({
-      diagnose: route.prefault({}),
-      polish: route.prefault({}),
-      translate: route.prefault({}),
+      diagnose: aiRouteSchema("diagnose").prefault({}),
+      polish: aiRouteSchema("polish").prefault({}),
+      translate: aiRouteSchema("translate").prefault({}),
     })
     .prefault({}),
   budget: z

@@ -3,6 +3,7 @@ import { decrypt } from "@/server/security/crypto";
 import { config } from "dotenv";
 config({ path: ".env.local" });
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { Pool } from "pg";
 import { drizzle } from "drizzle-orm/node-postgres";
@@ -14,6 +15,7 @@ import { encodeEventTopics, encodeAbiParameters, erc20Abi, toHex } from "viem";
 import * as Y from "yjs";
 import { HocuspocusProvider } from "@hocuspocus/provider";
 import { GET, POST, PATCH, DELETE } from "../app/api/platform/[...path]/route";
+import { GET as getTemplateCover } from "../app/api/templates/[id]/cover/route";
 import { db, closeDatabase } from "../server/db";
 import {
   users,
@@ -32,6 +34,7 @@ import { startCollaboration } from "../server/collaboration/server";
 import { materialize } from "../server/services/resume/documents";
 import { publishedTemplates, seedTemplates } from "../server/services/templates/templates";
 import { seedThemes } from "../server/services/templates/themes";
+import { readTextLines } from "@/lib/http/text-lines";
 
 const origin = "http://127.0.0.1:3000";
 const originalURL = new URL(process.env.DATABASE_URL || "");
@@ -54,6 +57,7 @@ const recipient = "0x2222222222222222222222222222222222222222",
   coin = "0x1111111111111111111111111111111111111111",
   initialTxHash = ("0x" + "ab".repeat(32)) as "0x";
 let txHash = initialTxHash;
+let finishAIStream: (() => void) | undefined;
 const fixture = createServer(async (req, res) => {
   let raw = "";
   for await (const c of req) raw += c;
@@ -68,6 +72,18 @@ const fixture = createServer(async (req, res) => {
     if (aiFailure) {
       res.statusCode = 503;
       res.end("{}");
+      return;
+    }
+    // 等首段抵达调用方再完成，验证路由没有缓冲正文或转发推理内容。
+    if (JSON.parse(raw).stream) {
+      res.setHeader("Content-Type", "text/event-stream");
+      res.write('data: {"choices":[{"delta":{"reasoning_content":"private","content":"第一段"}}]}\r\n\r\n');
+      await new Promise<void>((resolve) => {
+        const timeout = setTimeout(resolve, 1500);
+        finishAIStream = () => { clearTimeout(timeout); resolve(); };
+      });
+      finishAIStream = undefined;
+      res.end('data: {"choices":[{"delta":{"content":"第二段"},"finish_reason":"stop"}],"usage":{"prompt_tokens":30,"completion_tokens":10}}\n\ndata: [DONE]\n\n');
       return;
     }
     res.end(
@@ -520,25 +536,37 @@ async function main() {
   template.category = categoryEntry.label;
   const legacyPosition = (await request("admin/templates/fullstack", "GET", undefined, a.cookie)).data.position;
   assert.equal(legacyPosition, 0);
+  // 用仓库中的 JPEG 验证封面随草稿保存，并在发布后按原字节返回。
+  const coverBytes = await readFile(new URL("../public/templates/sample-portrait.jpg", import.meta.url));
+  const coverImage = coverBytes.toString("base64");
   await request(
     "admin/templates",
     "POST",
-    { template: { ...template, appearance } },
+    { template: { ...template, appearance }, coverImage },
     a.cookie,
   );
   const savedTemplate = (await request("admin/templates/premium-test", "GET", undefined, a.cookie)).data;
   assert(savedTemplate.position > legacyPosition);
   assert.equal(savedTemplate.draft.style, "双栏");
+  assert.equal(savedTemplate.draft.coverImage, undefined);
+  const coverRequest = new Request(origin + savedTemplate.draft.cover);
+  const coverContext = { params: Promise.resolve({ id: template.id }) };
+  assert.equal((await getTemplateCover(coverRequest, coverContext)).status, 404);
   await request("admin/template-dictionary", "POST", { ...categoryEntry, active: false }, a.cookie);
   await request("admin/templates", "POST", { template: { ...template, id: "disabled-category", appearance } }, a.cookie, 400);
-  await request("admin/templates", "POST", { template: { ...template, appearance } }, a.cookie);
+  await request("admin/templates", "POST", { template: { ...template, appearance, cover: savedTemplate.draft.cover } }, a.cookie);
   const resavedTemplate = (await request("admin/templates/premium-test", "GET", undefined, a.cookie)).data;
   assert.equal(resavedTemplate.position, savedTemplate.position);
+  await request("admin/templates/" + template.id, "POST", { active: true }, a.cookie);
+  const coverResponse = await getTemplateCover(coverRequest, coverContext);
+  assert.equal(coverResponse.headers.get("Content-Type"), "image/jpeg");
+  assert.deepEqual(Buffer.from(await coverResponse.arrayBuffer()), coverBytes);
   console.log("PASS template dictionary rejects duplicates, preserves existing labels and appends new templates");
   // 直接发布要使用本次提交的两项字典值，而不是上一版草稿的值。
   await request("admin/templates", "POST", {
     template: { ...template, role: "产品设计师", category: "设计创意", appearance },
     publish: true,
+    coverImage,
   }, a.cookie);
   const catalogEntry = (await publishedTemplates()).find((entry) => entry.id === template.id);
   assert(catalogEntry && "publishedTheme" in catalogEntry);
@@ -547,6 +575,8 @@ async function main() {
   assert.deepEqual(catalogEntry.publishedTheme, { style: template.layout, css: template.css });
   assert.equal(catalogEntry.sidebarWidth, template.sidebarWidth);
   assert.equal(catalogEntry.markdown, template.markdown);
+  assert.equal(catalogEntry.cover, savedTemplate.draft.cover);
+  assert.equal("coverImage" in catalogEntry, false);
   assert.deepEqual(catalogEntry.publishedAppearance, appearance);
   await request(
     "resumes",
@@ -890,31 +920,32 @@ async function main() {
   console.log(
     "PASS collaborative service restart restores authoritative Yjs content without duplication",
   );
-  const conf = (await request("admin/config", "GET", undefined, a.cookie)).data
-    .current;
+  // 系统配置按分区并发保存，响应直接返回生效版本。
+  async function patchConfig(section: "ai" | "billing", config: unknown) {
+    const { data } = await request("admin/config", "GET", undefined, a.cookie);
+    return (await request("admin/config", "PATCH", {
+      section,
+      config,
+      expectedRevision: data.revision,
+    }, a.cookie)).data;
+  }
+  const conf = (await request("admin/config", "GET", undefined, a.cookie)).data.current;
   const tight = structuredClone(conf);
   tight.quotas.freeMB = 0.0001;
-  const tightConfig = (
-    await request("admin/config", "POST", tight, a.cookie, 201)
-  ).data;
-  await request(
-    "admin/config/" + tightConfig.id + "/test",
-    "POST",
-    undefined,
-    a.cookie,
-  );
-  await request(
-    "admin/config/" + tightConfig.id + "/publish",
-    "POST",
-    undefined,
-    a.cookie,
-  );
+  const tightened = await patchConfig("billing", tight);
+  assert.equal(tightened.current.quotas.freeMB, 0.0001);
   const beforeRejected = (await materialize(id)).resume.markdown;
-  firstText(restored.doc).insert(0, "QUOTA_REJECTED_" + "x".repeat(1000));
-  await until(
-    () => !restored.provider.synced,
-    "over-quota client disconnected",
-  );
+  // 本地验收账号兼任管理员，容量测试临时以普通用户规则处理其协作写入。
+  delete process.env.ADMIN_WALLET;
+  try {
+    firstText(restored.doc).insert(0, "QUOTA_REJECTED_" + "x".repeat(1000));
+    await until(
+      () => !restored.provider.synced,
+      "over-quota client disconnected",
+    );
+  } finally {
+    process.env.ADMIN_WALLET = account.address;
+  }
   assert.equal((await materialize(id)).resume.markdown, beforeRejected);
   assert(firstText(restored.doc).toString().includes("QUOTA_REJECTED_"));
   restored.provider.destroy();
@@ -942,25 +973,8 @@ async function main() {
     amount: "1",
     confirmations: 2,
   };
-  const { data: cfg } = await request(
-    "admin/config",
-    "POST",
-    conf,
-    a.cookie,
-    201,
-  );
-  await request(
-    "admin/config/" + cfg.id + "/test",
-    "POST",
-    undefined,
-    a.cookie,
-  );
-  await request(
-    "admin/config/" + cfg.id + "/publish",
-    "POST",
-    undefined,
-    a.cookie,
-  );
+  await patchConfig("ai", conf);
+  await patchConfig("billing", conf);
   const sharePath = "resumes/" + id + "/shares";
   // A new share uses the published default; existing choices survive toggles.
   await db().delete(shares).where(eq(shares.token, view.token));
@@ -1018,114 +1032,59 @@ async function main() {
   console.log(
     "PASS new-share PDF default and explicit owner choice across close/reopen",
   );
-  const isolatedDraft = structuredClone(conf);
-  isolatedDraft.ai.polish.apiKey = "draft-only-key";
-  const isolated = (
-    await request("admin/config", "POST", isolatedDraft, a.cookie, 201)
-  ).data;
-  const loaded = (
-    await request("admin/config", "GET", undefined, a.cookie)
-  ).data.versions.find((v: any) => v.id === isolated.id);
-  loaded.value.ai.polish.name = "edited draft";
-  const preserved = (
-    await request(
-      "admin/config",
-      "POST",
-      { config: loaded.value, baseId: isolated.id },
-      a.cookie,
-      201,
-    )
-  ).data;
-  const [savedDraft] = await db()
-    .select()
-    .from(configs)
-    .where(eq(configs.id, preserved.id));
-  assert.equal(
-    decrypt((savedDraft.value as typeof conf).ai.polish.apiKey),
-    "draft-only-key",
-  );
-  // The independent admin console edits one shared, persisted draft across pages.
-  const workspaceBefore = (
-    await request("admin/workspace", "GET", undefined, a.cookie)
-  ).data;
-  await request("admin/workspace", "GET", undefined, b.cookie, 403);
-  const aiSection = structuredClone(
-    workspaceBefore.draft?.value || workspaceBefore.current,
-  );
-  aiSection.ai.diagnose.name = "shared AI draft";
+  // 验证旧草稿不会被自动应用，跨分区保存保留生效版本的遮罩密钥。
+  const liveConfig = (await request("admin/config", "GET", undefined, a.cookie)).data;
+  const legacyDraft = structuredClone(liveConfig.current);
+  legacyDraft.quotas.freeCount = 99;
+  await db().insert(configs).values({ value: legacyDraft });
+  await request("admin/config", "GET", undefined, b.cookie, 403);
+  const aiSection = structuredClone(liveConfig.current);
+  aiSection.ai.diagnose.name = "系统 AI 配置";
   aiSection.quotas.freeAI = 7;
-  const aiDraft = (
-    await request(
-      "admin/workspace",
-      "PATCH",
-      {
-        section: "ai",
-        config: aiSection,
-        expectedHead: workspaceBefore.headId,
-      },
-      a.cookie,
-      201,
-    )
-  ).data;
-  await request(
-    "admin/workspace",
-    "PATCH",
-    {
-      section: "billing",
-      config: aiSection,
-      expectedHead: workspaceBefore.headId,
-    },
-    a.cookie,
-    409,
-  );
-  const afterAI = (await request("admin/workspace", "GET", undefined, a.cookie))
-    .data;
-  assert.equal(afterAI.draft.id, aiDraft.id);
-  const billingSection = structuredClone(afterAI.draft.value);
+  const afterAI = (await request("admin/config", "PATCH", {
+    section: "ai",
+    config: aiSection,
+    expectedRevision: liveConfig.revision,
+  }, a.cookie)).data;
+  assert.equal(afterAI.current.quotas.freeCount, liveConfig.current.quotas.freeCount);
+  await request("admin/config", "PATCH", {
+    section: "billing",
+    config: aiSection,
+    expectedRevision: liveConfig.revision,
+  }, a.cookie, 409);
+
+  const billingSection = structuredClone(afterAI.current);
   billingSection.quotas.freeCount = 4;
-  // Malicious/stale fields outside the edited section must not clobber AI.
+  // 越过分区边界传入的字段不应覆盖已保存的 AI 设置。
   billingSection.ai.diagnose.name = "must be ignored";
   billingSection.quotas.freeAI = 999;
-  const billingDraft = (
-    await request(
-      "admin/workspace",
-      "PATCH",
-      {
-        section: "billing",
-        config: billingSection,
-        expectedHead: afterAI.headId,
-      },
-      a.cookie,
-      201,
-    )
-  ).data;
-  const afterBilling = (
-    await request("admin/workspace", "GET", undefined, a.cookie)
-  ).data;
-  assert.equal(afterBilling.draft.value.ai.diagnose.name, "shared AI draft");
-  assert.equal(afterBilling.draft.value.quotas.freeAI, 7);
-  assert.equal(afterBilling.draft.value.quotas.freeCount, 4);
-  assert.equal(afterBilling.draft.tested, false);
+  const afterBilling = (await request("admin/config", "PATCH", {
+    section: "billing",
+    config: billingSection,
+    expectedRevision: afterAI.revision,
+  }, a.cookie)).data;
+  assert.equal(afterBilling.current.ai.diagnose.name, "系统 AI 配置");
+  assert.equal(afterBilling.current.quotas.freeAI, 7);
+  assert.equal(afterBilling.current.quotas.freeCount, 4);
   const [sectionStored] = await db()
     .select()
     .from(configs)
-    .where(eq(configs.id, billingDraft.id));
-  assert.equal(
-    decrypt((sectionStored.value as typeof conf).ai.polish.apiKey),
-    "draft-only-key",
-  );
-  assert.equal(
-    afterBilling.current.quotas.freeAI,
-    workspaceBefore.current.quotas.freeAI,
-  );
-  assert(!JSON.stringify(afterBilling).includes("draft-only-key"));
-  await request(
-    "admin/config/" + billingDraft.id + "/publish",
-    "POST",
-    { expectedHead: billingDraft.id },
-    a.cookie,
-    400,
-  );
+    .where(eq(configs.id, afterBilling.revision));
+  assert.equal(decrypt((sectionStored.value as typeof conf).ai.polish.apiKey), "test-key");
+  assert(!JSON.stringify(afterBilling).includes("test-key"));
+  const effective = (await request("status")).data.config;
+  assert.equal(effective.quotas.freeCount, 4);
+  assert.equal(effective.quotas.freeAI, 7);
+
+  // 收款校验拒绝精度不符的合约配置，拒绝后仍读取同一版本。
+  const invalidPayment = structuredClone(afterBilling.current);
+  invalidPayment.payment.decimals = 18;
+  await request("admin/config", "PATCH", {
+    section: "billing",
+    config: invalidPayment,
+    expectedRevision: afterBilling.revision,
+  }, a.cookie, 400);
+  assert.equal((await request("admin/config", "GET", undefined, a.cookie)).data.revision, afterBilling.revision);
   const pageOne = (
     await request(
       "admin/templates?page=1&q=工程&filter=all",
@@ -1142,44 +1101,17 @@ async function main() {
   assert(vipPage.rows.every((r: any) => r.vip));
   await request("admin/templates/fullstack", "GET", undefined, a.cookie);
   await request("admin/templates/fullstack", "GET", undefined, b.cookie, 403);
-  console.log(
-    "PASS admin shared draft persistence, section isolation, stale-save conflict, encrypted key preservation, unpublished settings and server list filters",
-  );
-  const { saveConfigSection, configWorkspace } =
-    await import("../server/services/settings/config");
+  console.log("PASS 系统配置立即生效、分区隔离、旧草稿隔离、密钥保留和服务端筛选");
+  const { saveConfigSection, systemConfig } = await import("../server/services/settings/config");
   const concurrentConfig = await Promise.allSettled([
-    saveConfigSection(
-      "ai",
-      afterBilling.draft.value,
-      afterBilling.headId,
-      account.address,
-    ),
-    saveConfigSection(
-      "billing",
-      afterBilling.draft.value,
-      afterBilling.headId,
-      account.address,
-    ),
+    saveConfigSection("ai", afterBilling.current, afterBilling.revision, account.address),
+    saveConfigSection("billing", afterBilling.current, afterBilling.revision, account.address),
   ]);
-  assert.equal(
-    concurrentConfig.filter((r) => r.status === "fulfilled").length,
-    1,
-  );
-  const rejectedConfig = concurrentConfig.find(
-    (r) => r.status === "rejected",
-  ) as PromiseRejectedResult;
-  assert.equal(rejectedConfig.reason.status, 409);
-  const concurrentWinner = concurrentConfig.find(
-    (r) => r.status === "fulfilled",
-  ) as PromiseFulfilledResult<string>;
-  assert.equal((await configWorkspace()).headId, concurrentWinner.value);
-  await request(
-    "admin/config/" + billingDraft.id + "/publish",
-    "POST",
-    { expectedHead: billingDraft.id },
-    a.cookie,
-    409,
-  );
+  assert.equal(concurrentConfig.filter((r) => r.status === "fulfilled").length, 1);
+  const rejectedConfig = concurrentConfig.find((r) => r.status === "rejected");
+  assert.equal(rejectedConfig?.reason.status, 409);
+  const concurrentWinner = concurrentConfig.find((r) => r.status === "fulfilled");
+  assert.equal((await systemConfig()).revision, concurrentWinner?.value.revision);
   await db()
     .insert(audit)
     .values(
@@ -1265,8 +1197,13 @@ async function main() {
     1,
   );
   console.log(
-    "PASS concurrent config saves have one winner, monotonic workspace head and complete server pagination",
+    "PASS 配置并发仅一个保存成功，审计分页完整",
   );
+  // 恢复 AI 用量用例的原始额度，该用例接下来从三个可用次数开始验证。
+  await patchConfig("ai", {
+    ...afterBilling.current,
+    quotas: { ...afterBilling.current.quotas, freeAI: conf.quotas.freeAI },
+  });
   const publicSettings = (await request("status")).data;
   assert(!JSON.stringify(publicSettings).includes("test-key"));
   assert(!JSON.stringify(publicSettings).includes("apiKey"));
@@ -1324,6 +1261,52 @@ async function main() {
     },
     c.cookie,
   );
+  // 个人额度设为 0 时，普通账号被限制，管理员仍可发送并消耗平台预算。
+  const quotaBefore = (
+    await request("admin/config", "GET", undefined, a.cookie)
+  ).data.current;
+  const zeroQuota = {
+    ...quotaBefore,
+    quotas: { ...quotaBefore.quotas, freeAI: 0, vipAI: 0 },
+  };
+  await patchConfig("ai", zeroQuota);
+  const quotaProbe = {
+    task: "polish",
+    text: "管理员额度验收",
+    consent: true,
+    revision: publicSettings.config.ai.polish.revision,
+  };
+  assert.equal(
+    (await request("ai", "POST", quotaProbe, c.cookie, 429)).data.message,
+    "今日 AI 次数已用完",
+  );
+  await request("ai", "POST", quotaProbe, a.cookie);
+  await patchConfig("ai", {
+    ...zeroQuota,
+    budget: { ...zeroQuota.budget, calls: 1 },
+  });
+  assert.equal(
+    (await request("ai", "POST", quotaProbe, a.cookie, 429)).data.message,
+    "平台今日 AI 预算已达上限",
+  );
+  await patchConfig("ai", quotaBefore);
+  // 通过真实路由读取逐行事件；额度和数据库使用专用测试库。
+  const streamed = await POST(new Request(origin + "/api/platform/ai", {
+    method: "POST",
+    headers: { origin, cookie: a.cookie, "Content-Type": "application/json", Accept: "text/event-stream" },
+    body: JSON.stringify(quotaProbe),
+  }), { params: Promise.resolve({ path: ["ai"] }) });
+  assert.match(streamed.headers.get("content-type") ?? "", /text\/event-stream/);
+  assert(streamed.body);
+  const stream = readTextLines(streamed.body);
+  assert.deepEqual(JSON.parse((await stream.next()).value?.slice(6) ?? ""), { type: "delta", text: "第一段" });
+  assert(finishAIStream);
+  finishAIStream();
+  const remaining = [];
+  for await (const line of stream) {
+    if (line.startsWith("data: ")) remaining.push(JSON.parse(line.slice(6)));
+  }
+  assert.deepEqual(remaining, [{ type: "delta", text: "第二段" }, { type: "done" }]);
   await request(
     "resumes/" + id + "/ai-apply",
     "POST",
@@ -1338,7 +1321,7 @@ async function main() {
   );
   assert.equal((await materialize(id)).resume.markdown, beforeRestart);
   console.log(
-    "PASS encrypted configuration, actual compatibility probes, concurrent AI reservations, failure release and replacement conflicts",
+    "PASS 配置密钥加密、连接校验、AI 并发预留、失败释放和管理员额度",
   );
   const order = (await request("orders", "POST", undefined, a.cookie, 201))
     .data;
@@ -1350,20 +1333,7 @@ async function main() {
     ...conf,
     payment: { ...conf.payment, recipient: stranger.address },
   };
-  const newer = (await request("admin/config", "POST", altered, a.cookie, 201))
-    .data;
-  await request(
-    "admin/config/" + newer.id + "/test",
-    "POST",
-    undefined,
-    a.cookie,
-  );
-  await request(
-    "admin/config/" + newer.id + "/publish",
-    "POST",
-    undefined,
-    a.cookie,
-  );
+  await patchConfig("billing", altered);
   const [locked] = await db()
     .select()
     .from(orders)

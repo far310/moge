@@ -373,10 +373,11 @@ export function swapResumeLayout(markdown: string, leftStart: number, rightStart
 
 /** 纸张 CSS 可调整的常规排版属性。 */
 export const paperCssProperty =
-  /^(?:color|background-color|font-(?:family|size|weight|style)|line-height|letter-spacing|word-spacing|text-(?:align|decoration|transform|indent)|white-space|vertical-align|border(?:-(?:top|right|bottom|left|color|style|width|radius))?|padding(?:-(?:top|right|bottom|left))?|margin(?:-(?:top|right|bottom|left))?|list-style-type|break-(?:before|after|inside)|page-break-(?:before|after|inside))$/;
+  /^(?:color|background-color|font(?:-(?:family|size|weight|style|variant|stretch))?|line-height|letter-spacing|word-spacing|text-(?:align|decoration(?:-(?:line|color|style|thickness))?|transform|indent|wrap(?:-mode|-style)?)|white-space|overflow-wrap|word-break|vertical-align|border(?:-(?:color|style|width|radius|(?:top|right|bottom|left)(?:-(?:color|style|width))?|(?:top|bottom)-(?:left|right)-radius))?|(?:padding|margin)(?:-(?:top|right|bottom|left|(?:block|inline)(?:-start|-end)?))?|list-style-(?:type|position)|break-(?:before|after|inside)|page-break-(?:before|after|inside))$/;
 
-/** 清理自定义纸张样式，并限定到传入的可信纸张选择器。 */
+/** 清理自定义样式，将显式纸张根节点和后代规则限定到当前纸面。 */
 export function scopeCss(css: string, scope = ".resume-paper") {
+  const paperRoot = /^\.resume-paper(?=$|[.# >])/;
   return css
     .replace(/\/\*[\s\S]*?\*\//g, "")
     .split("}")
@@ -402,7 +403,10 @@ export function scopeCss(css: string, scope = ".resume-paper") {
         return [property + ":" + value];
       });
       return declarations.length
-        ? selectors.map((s) => `${scope} ${s}`).join(",") +
+        ? selectors.map((s) => {
+            // 显式根选择器使用当前实例标记。其余选择器仍限定为纸面后代。
+            return paperRoot.test(s) ? s.replace(paperRoot, () => scope) : `${scope} ${s}`;
+          }).join(",") +
             "{" +
             declarations.join(";") +
             "}"

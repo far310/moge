@@ -1,0 +1,23 @@
+/* 平台与社区共用 V2 模板工作台、分栏和正文目录的样式。 */
+@use "./editor";
+@use "../v2/template/simple-toc";
+
+.editor-page-embedded .preview-tools > :first-child {
+  margin-inline-end: 4px;
+}
+
+/* 页脚保留预览操作，稿件状态在窄屏可以截断。 */
+.editor-page-embedded .preview-panel .editor-pane-footer {
+  gap: 6px;
+
+  > span {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+
+  .preview-status {
+    flex: none;
+    gap: 6px;
+  }
+}

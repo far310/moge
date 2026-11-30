@@ -1,0 +1,58 @@
+/* 原图 1-159。独立纸面样式按参考图的布局、色块与网格边界制作。 */
+.resume-paper {
+  color: #36393d;
+  background-image: radial-gradient(circle at center, #c08432 22px, transparent 22px), radial-gradient(circle at center, #d8d7da 47px, transparent 47px), radial-gradient(circle at center, #c5bfc0 70px, transparent 70px), linear-gradient(to bottom, #dcdadb 150px, #eaedf2 150px);
+  background-position: right 147px top 45px, right 85px top 11px, right 0px top -28px, top center;
+  background-repeat: no-repeat;
+  background-size: 44px 44px, 94px 94px, 140px 140px, 100% 100%;
+}
+.resume-paper h1 {
+  color: #553628;
+  font-size: 34px;
+  text-align: center;
+  font-weight: 700;
+  letter-spacing: 1px;
+}
+.resume-paper h3 {
+  color: #36393d;
+  margin: 7px 0 3px;
+}
+.resume-paper p, .resume-paper li {
+  margin-block: 3px;
+}
+.resume-paper h2 {
+  color: #553628;
+  font-size: 14px;
+  font-weight: 700;
+  padding-bottom: 4px;
+  margin: 19px 0 7px;
+  border-bottom: 1px solid #553628;
+}
+.resume-paper h2 .resume-icon-inline {
+  color: #553628;
+  padding-right: 4px;
+}
+.resume-paper > .resume-section:has(h1), .resume-paper [data-paper-header] .resume-section:has(h1) {
+  padding-bottom: 16px;
+  margin-bottom: 38px;
+}
+.resume-paper .resume-section:has(h1) > :is(h1, p) {
+  color: #36393d;
+  line-height: 1.35;
+}
+.resume-paper .resume-two-column {
+  --resume-column-gap: 0px;
+}
+.resume-paper .resume-two-column [data-column="left"] {
+  padding: 32px 24px 46px 38px;
+}
+.resume-paper .resume-two-column [data-column="right"] {
+  padding: 32px 34px 46px 23px;
+  border-left: 1px solid #b6adab;
+}
+.resume-paper .resume-photo-space {
+  display: none;
+}
+.resume-paper .resume-photo {
+  border-radius: 50%;
+}

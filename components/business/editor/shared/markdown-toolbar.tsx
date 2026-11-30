@@ -5,8 +5,7 @@ import { markdownHardBreak } from "@/features/resume/markdown/hard-break";
 import { formatParallelLayout } from "@/features/resume/markdown/parallel-layout";
 import { formatColumnBlock } from "@/features/resume/markdown/columns";
 import { assignMarkdownToColumns, assignMarkdownToParallel, parallelSourceInsertion, splitMarkdownColumns } from "@/features/editor/content/markdown-layout-selection";
-import { findInlineFormatEnd } from "@/features/editor/content/markdown-text-colors";
-import { readResumeTextSizeTag } from "@/features/resume/markdown/text-size";
+import type { MarkdownInlineKind } from "@/features/editor/content/markdown-inline-format";
 import { useNotice } from "@/components/common/feedback/notice-provider";
 import { useMemo, useState, type RefObject, type ReactNode } from "react";
 import { Button, TextField, Label, Input, FieldError, ColorArea, ColorField, ColorPicker, ColorSlider, ColorSwatch, parseColor } from "@heroui/react";
@@ -108,96 +107,25 @@ export function MarkdownToolbar({
     if (!editable) return;
     sourceRef.current?.replace(start, end, value, from, to);
   }
-  function mark(delimiter: string, fallback: string) {
-    const { start, end } = selection();
-    const selected = markdown.slice(start, end) || fallback;
-    const adjacent =
-      start >= delimiter.length &&
-      markdown.slice(start - delimiter.length, start) === delimiter &&
-      markdown.slice(end, end + delimiter.length) === delimiter;
-    const italicInBold =
-      delimiter === "*" &&
-      ((markdown.slice(0, start).match(/\*+$/)?.[0].length ?? 0) % 2 === 0 ||
-        (markdown.slice(end).match(/^\*+/)?.[0].length ?? 0) % 2 === 0);
-    if (adjacent && !italicInBold) {
-      replace(
-        start - delimiter.length,
-        end + delimiter.length,
-        selected,
-        start - delimiter.length,
-        end - delimiter.length,
-      );
-    } else {
-      replace(
-        start,
-        end,
-        delimiter + selected + delimiter,
-        start + delimiter.length,
-        start + delimiter.length + selected.length,
-      );
-    }
+  /** 格式命令使用 CodeMirror 当前语法和选区，跨章节时保留块结构。 */
+  function mark(kind: MarkdownInlineKind, opening: string, fallback: string, closing = opening) {
+    if (editable) sourceRef.current?.formatInline(kind, opening, closing, fallback);
   }
-  /** 为当前选区写入白名单颜色标签；无选区时插入可直接替换的占位文字。 */
+  /** 文字颜色和高亮使用同一格式命令，清除时只移除对应标记。 */
   function applyColor(kind: "text" | "highlight", color: string | null) {
-    const { start, end } = selection();
-    const selected = markdown.slice(start, end) || (kind === "text" ? "文字内容" : "高亮内容");
     const tag = kind === "text" ? "span" : "mark";
     const attribute = kind === "text" ? "data-resume-color" : "data-resume-background";
-    const closingTag = `</${tag}>`;
-    const openingPattern = new RegExp(`<${tag} ${attribute}="#[\\da-f]{6}">`, "gi");
-    let enclosing: { start: number; end: number; contentStart: number; contentEnd: number } | null = null;
-    for (const match of markdown.matchAll(openingPattern)) {
-      const openingEnd = (match.index ?? 0) + match[0].length;
-      if (openingEnd > start) break;
-      const closingStart = markdown.indexOf(closingTag, Math.max(end, openingEnd));
-      if (closingStart >= end) {
-        enclosing = { start: match.index ?? 0, end: closingStart + closingTag.length, contentStart: openingEnd, contentEnd: closingStart };
-      }
-    }
-    // 选区落在颜色标签内时，清除整层标签而不影响其中的粗体、链接等 Markdown 标记。
-    if (!color && enclosing) {
-      const content = markdown.slice(enclosing.contentStart, enclosing.contentEnd);
-      const nextStart = Math.max(enclosing.start, start - (enclosing.contentStart - enclosing.start));
-      const nextEnd = nextStart + Math.max(0, end - start);
-      replace(enclosing.start, enclosing.end, content, nextStart, nextEnd);
-      setColorPopoverOpen(false);
-      return;
-    }
-    const opening = color ? `<${tag} ${attribute}="${color}">` : "";
-    const closing = color ? `</${tag}>` : "";
-    const wrapper = new RegExp(`<${tag} ${attribute}="#[\\da-f]{6}">([\\s\\S]*?)</${tag}>`, "gi");
-    const content = color ? `${opening}${selected}${closing}` : selected.replace(wrapper, "$1");
-    const selectionStart = start + opening.length;
-    replace(start, end, content, selectionStart, selectionStart + selected.length);
+    mark(kind, color ? `<${tag} ${attribute}="${color}">` : "", kind === "text" ? "文字内容" : "高亮内容", color ? `</${tag}>` : "");
     setColorPopoverOpen(false);
   }
-  /** 源码模式写入字号，已有范围直接更新其标签并保留正文和其他格式。 */
+  /** 写入或清除字号，保留正文及其他行内格式。 */
   function applySize(size?: number) {
-    const { start, end } = selection();
-    const opening = size ? `<span data-resume-size="${size}">` : "";
-    const closing = "</span>";
-    const enclosing = [...markdown.matchAll(/<span data-resume-size="\d{1,2}">/g)].findLast((match) => {
-      const contentStart = match.index + match[0].length;
-      if (!readResumeTextSizeTag(match[0]) || contentStart > start) return false;
-      const offset = findInlineFormatEnd(markdown.slice(contentStart), "span");
-      return offset >= 0 && contentStart + offset >= end;
-    });
-    if (enclosing) {
-      const contentStart = enclosing.index + enclosing[0].length;
-      const contentEnd = contentStart + findInlineFormatEnd(markdown.slice(contentStart), "span");
-      const prefix = enclosing.index + opening.length;
-      const content = markdown.slice(contentStart, contentEnd);
-      replace(enclosing.index, contentEnd + closing.length,
-        size ? opening + content + closing : content, prefix + start - contentStart, prefix + end - contentStart);
-    } else if (size) {
-      const text = markdown.slice(start, end) || "文字";
-      replace(start, end, opening + text + closing, start + opening.length, start + opening.length + text.length);
-    }
+    mark("size", size ? `<span data-resume-size="${size}">` : "", "文字", size ? "</span>" : "");
   }
 
   /** 打开自定义取色器，并按文字或高亮用途提供合适的初始色。 */
   function openCustomColor(kind: "text" | "highlight") {
-    setCustomColor(parseColor(kind === "text" ? "#4388d1" : "#dff6e7"));
+    setCustomColor(parseColor(sourceRef.current?.inlineStatus()[kind] ?? (kind === "text" ? "#4388d1" : "#dff6e7")));
     setCustomColorKind(kind);
   }
   /** 将 HeroUI 取色器的结果规范化后写入 Markdown，避免输出非白名单色值。 */
@@ -372,11 +300,11 @@ export function MarkdownToolbar({
   }
   // 格式操作直接更新 CodeMirror 文档及选区。
   const actions = {
-    bold: () => mark("**", "重点内容"),
-    italic: () => mark("*", "斜体内容"),
-    underline: () => mark("++", "下划线内容"),
-    strike: () => mark("~~", "删除线内容"),
-    code: () => mark("`", "代码"),
+    bold: () => mark("bold", "**", "重点内容"),
+    italic: () => mark("italic", "*", "斜体内容"),
+    underline: () => mark("underline", "<u>", "下划线内容", "</u>"),
+    strike: () => mark("strike", "~~", "删除线内容"),
+    code: () => mark("code", "`", "代码"),
     blockquote: () => block("blockquote"),
     rule: () => snippet("---", true),
     // 与可视化模式写入相同的标记，连续插入也不会少换行。
@@ -425,9 +353,9 @@ export function MarkdownToolbar({
       replace(result.start, result.end, prefix + formatColumnBlock(result.left, result.right) + suffix);
     },
   };
-  /** 根据 CodeMirror 光标行解析 Markdown 格式，源码命令仍由 CodeMirror 执行。 */
+  /** 标题级别取自完整选区，列表和引用沿用光标所在行的格式。 */
   const line = markdown.slice(0, cursor).split("\n").at(-1) ?? "";
-  const heading = /^(#{1,4})\s/.exec(line)?.[1].length ?? 0;
+  const heading = sourceRef.current?.headingLevel();
   const list = /^\s*(?:[-+*]\s|\d+\.\s|[-+*]\s+\[[ xX]\]\s)/.test(line)
     ? (/^\s*\d+\.\s/.test(line) ? "ordered" : /^\s*[-+*]\s+\[[ xX]\]/.test(line) ? "task" : "bullet")
     : undefined;
@@ -440,7 +368,9 @@ export function MarkdownToolbar({
     { label: "有序列表", Icon: ListOrderedIcon, active: list === "ordered", run: () => block("orderedList") },
     { label: "任务列表", Icon: ListTodoIcon, active: list === "task", run: () => block("taskList") },
   ];
-  const lineText = line.replace(/^#{1,6}\s+/, "");
+  // 从实时 CodeMirror 选区读取样式，保留跨行和反向选区的状态。
+  const formatStatus = sourceRef.current?.inlineStatus();
+  const hasColors = !!(formatStatus?.hasHighlight || formatStatus?.hasTextColor);
   // 多块选区只有同为一种对齐时才显示选中态，与可视化工具栏一致。
   const targets = sourceRef.current?.alignmentTargets() ?? [];
   const selectedAlignments = new Set(targets.flatMap((target) => {
@@ -452,8 +382,8 @@ export function MarkdownToolbar({
   }));
   const currentAlignment = selectedAlignments.size === 1 ? selectedAlignments.values().next().value : undefined;
   const markChoices: ToolbarChoice[] = [
-    { label: "删除线", Icon: StrikeIcon, active: /~~[^~]+~~/.test(lineText), run: actions.strike },
-    { label: "行内代码", Icon: Code2Icon, active: /`[^`]+`/.test(lineText), run: actions.code },
+    { label: "删除线", Icon: StrikeIcon, active: formatStatus?.strike ?? false, run: actions.strike },
+    { label: "行内代码", Icon: Code2Icon, active: formatStatus?.code ?? false, run: actions.code },
     { label: "引用", Icon: BlockquoteIcon, active: /^>\s/.test(line), run: actions.blockquote },
     { label: "代码块", Icon: CodeBlockIcon, active: /^```/.test(line), run: () => snippet("```\n代码\n```", true) },
   ];
@@ -461,10 +391,6 @@ export function MarkdownToolbar({
     ? [HeadingOneIcon, HeadingTwoIcon, HeadingThreeIcon, HeadingFourIcon][heading - 1]
     : HeadingOneIcon;
   const ListTypeIcon = list === "ordered" ? ListOrderedIcon : list === "task" ? ListTodoIcon : ListIcon;
-  const formatStatus = useMemo(() => ({
-    bold: /\*\*[^*]+\*\*/.test(lineText), italic: /(?<!\*)\*[^*]+\*(?!\*)/.test(lineText),
-    underline: /\+\+[^+]+\+\+/.test(lineText), highlight: /==[^=]+==/.test(lineText) || /<mark data-resume-background="#[\da-f]{6}">/.test(lineText),
-  }), [lineText]);
   return (
     <>
       <SimpleToolbar
@@ -474,14 +400,19 @@ export function MarkdownToolbar({
         marks={(
           <>
             {/* 与可视化工具栏一致，默认无底色，格式生效时仍显示选中态。 */}
-            <TemplateButton variant="ghost" aria-label="粗体" tooltip="粗体" data-active-state={formatStatus.bold ? "on" : "off"} onClick={actions.bold}><BoldIcon className="tiptap-button-icon" /></TemplateButton>
-            <TemplateButton variant="ghost" aria-label="斜体" tooltip="斜体" data-active-state={formatStatus.italic ? "on" : "off"} onClick={actions.italic}><ItalicIcon className="tiptap-button-icon" /></TemplateButton>
-            <TemplateButton variant="ghost" aria-label="下划线" tooltip="下划线" data-active-state={formatStatus.underline ? "on" : "off"} onClick={actions.underline}><UnderlineIcon className="tiptap-button-icon" /></TemplateButton>
-            <FontSizeMenu disabled={!editable} onChange={applySize} />
+            <TemplateButton variant="ghost" aria-label="粗体" tooltip="粗体" aria-pressed={!!formatStatus?.bold} data-active-state={formatStatus?.bold ? "on" : "off"} onClick={actions.bold}><BoldIcon className="tiptap-button-icon" /></TemplateButton>
+            <TemplateButton variant="ghost" aria-label="斜体" tooltip="斜体" aria-pressed={!!formatStatus?.italic} data-active-state={formatStatus?.italic ? "on" : "off"} onClick={actions.italic}><ItalicIcon className="tiptap-button-icon" /></TemplateButton>
+            <TemplateButton variant="ghost" aria-label="下划线" tooltip="下划线" aria-pressed={!!formatStatus?.underline} data-active-state={formatStatus?.underline ? "on" : "off"} onClick={actions.underline}><UnderlineIcon className="tiptap-button-icon" /></TemplateButton>
+            <FontSizeMenu value={formatStatus?.size} disabled={!editable} onChange={applySize} />
             <Popover open={colorPopoverOpen} onOpenChange={setColorPopoverOpen}>
               <PopoverTrigger asChild>
-                <TemplateButton variant="ghost" aria-label="文字颜色和高亮" tooltip="文字颜色和高亮" aria-expanded={colorPopoverOpen} className="simple-color-trigger" data-active-state={formatStatus.highlight ? "on" : "off"}>
-                  <span className="simple-color-trigger-icon" aria-hidden="true">A</span>
+                {/* 与可视化工具栏共用色样。混合选区保留选中态，色样仅显示统一的颜色。 */}
+                <TemplateButton variant="ghost" aria-label="文字颜色和高亮" tooltip="文字颜色和高亮" aria-expanded={colorPopoverOpen} aria-pressed={hasColors} className="simple-color-trigger" data-active-state={hasColors ? "on" : "off"}
+                  style={{
+                    "--simple-current-text": formatStatus?.text,
+                    "--simple-current-highlight": formatStatus?.highlight,
+                  } as React.CSSProperties}>
+                  <span className="simple-color-trigger-icon" data-text-colored={formatStatus?.text ? "true" : undefined} data-highlight-colored={formatStatus?.highlight ? "true" : undefined} aria-hidden="true">A</span>
                   <ChevronDown className="tiptap-button-dropdown-small" aria-hidden="true" />
                 </TemplateButton>
               </PopoverTrigger>
@@ -490,6 +421,15 @@ export function MarkdownToolbar({
                   {(["text", "highlight"] as const).map((kind) => {
                     const title = kind === "text" ? "文字颜色" : "高亮颜色";
                     const isCustom = customColorKind === kind;
+                    const selectedColor = formatStatus?.[kind];
+                    const choices: { key: string; label: string; value: string }[] = resumeTextColors.map(({ key, label, text, background }) => ({
+                      key, label, value: kind === "text" ? text : background,
+                    }));
+                    // 自定义颜色也占用色板中的真实色块，重开面板后仍可识别。
+                    if (selectedColor && !choices.some(({ value }) => value === selectedColor)
+                      && !(kind === "highlight" && selectedColor === "#ffffff")) {
+                      choices.push({ key: "custom", label: `当前颜色 ${selectedColor}`, value: selectedColor });
+                    }
                     return (
                       <section key={kind} className="simple-color-section" aria-label={title}>
                         <div className="simple-color-section-header">
@@ -510,14 +450,13 @@ export function MarkdownToolbar({
                         ) : (
                           <div className="simple-color-grid">
                             {kind === "text" ? (
-                              <TemplateButton variant="ghost" className="simple-color-swatch simple-color-swatch-clear" aria-label="默认文字颜色" tooltip="默认文字颜色" onClick={() => applyColor("text", null)}><span aria-hidden="true">A</span></TemplateButton>
+                              <TemplateButton variant="ghost" className="simple-color-swatch simple-color-swatch-clear" aria-label="默认文字颜色" aria-pressed={!formatStatus?.hasTextColor} data-selected={!formatStatus?.hasTextColor || undefined} tooltip="默认文字颜色" onClick={() => applyColor("text", null)}><span aria-hidden="true">A</span></TemplateButton>
                             ) : (
-                              <TemplateButton variant="ghost" className="simple-color-swatch simple-color-swatch-clear" aria-label="清除高亮" tooltip="清除高亮" onClick={() => applyColor("highlight", null)}><BanIcon className="tiptap-button-icon" /></TemplateButton>
+                              <TemplateButton variant="ghost" className="simple-color-swatch simple-color-swatch-clear" aria-label="清除高亮" aria-pressed={!formatStatus?.hasHighlight} data-selected={!formatStatus?.hasHighlight || undefined} tooltip="清除高亮" onClick={() => applyColor("highlight", null)}><BanIcon className="tiptap-button-icon" /></TemplateButton>
                             )}
-                            {kind === "highlight" && <TemplateButton variant="ghost" className="simple-color-swatch" data-kind="highlight" aria-label="白色" tooltip="白色" onClick={() => applyColor("highlight", "#ffffff")} style={{ "--simple-color-value": "#ffffff" } as React.CSSProperties} />}
-                            {resumeTextColors.map(({ key, label, text, background }) => {
-                              const value = kind === "text" ? text : background;
-                              return <TemplateButton key={key} variant="ghost" className="simple-color-swatch" data-kind={kind === "text" ? "text" : "highlight"} aria-label={label} tooltip={label} onClick={() => applyColor(kind, normalizeResumeTextColor(value))} style={{ "--simple-color-value": value } as React.CSSProperties}>{kind === "text" && <span aria-hidden="true">A</span>}</TemplateButton>;
+                            {kind === "highlight" && <TemplateButton variant="ghost" className="simple-color-swatch" data-kind="highlight" aria-label="白色" aria-pressed={selectedColor === "#ffffff"} data-selected={selectedColor === "#ffffff" || undefined} tooltip="白色" onClick={() => applyColor("highlight", "#ffffff")} style={{ "--simple-color-value": "#ffffff" } as React.CSSProperties} />}
+                            {choices.map(({ key, label, value }) => {
+                              return <TemplateButton key={key} variant="ghost" className="simple-color-swatch" data-kind={kind === "text" ? "text" : "highlight"} aria-label={label} aria-pressed={value === selectedColor} data-selected={value === selectedColor || undefined} tooltip={label} onClick={() => applyColor(kind, normalizeResumeTextColor(value))} style={{ "--simple-color-value": value } as React.CSSProperties}>{kind === "text" && <span aria-hidden="true">A</span>}</TemplateButton>;
                             })}
                           </div>
                         )}

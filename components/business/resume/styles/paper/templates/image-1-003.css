@@ -1,0 +1,31 @@
+/* 原图 1-003。顶部藏蓝横线与紧凑的通栏分区。 */
+.resume-paper {
+  background-image: linear-gradient(to bottom, #314b63 18px, #fff 18px);
+  color: #253542;
+  border-bottom: 12px solid #314b63;
+}
+.resume-paper h1 {
+  color: #263c50;
+  font-size: 29px;
+}
+.resume-paper > section:first-of-type > p {
+  color: #536873;
+}
+.resume-paper h2 {
+  border-bottom: 1px solid #7f93a0;
+  padding-bottom: 5px;
+  margin-top: 22px;
+  color: #263c50;
+  font-size: 13px;
+}
+.resume-paper .resume-two-column {
+  margin-right: 130px;
+}
+.resume-paper .resume-photo {
+  border-radius: 0;
+}
+
+/* 本版已为可拖动照片预留位置，关闭额外的浮动绕排。 */
+.resume-paper .resume-photo-space {
+  display: none;
+}

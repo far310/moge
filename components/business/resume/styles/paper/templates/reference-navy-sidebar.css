@@ -1,0 +1,44 @@
+/*
+ * 138 · 藏蓝侧栏 · 深色
+ * 藏蓝通高左栏和单独的白色正文栏。
+ */
+
+.resume-paper[data-paper-variant=navy-sidebar] {
+  padding: 0;
+}
+.resume-paper[data-paper-variant=navy-sidebar] .resume-two-column {
+  --resume-column-gap: 0px;
+  min-height: var(--resume-height);
+}
+.resume-paper[data-paper-variant=navy-sidebar] .resume-two-column > [data-column=left] {
+  padding: 184px 26px 32px;
+  background: #24435f;
+  color: #f5f8fb;
+  --resume-color: #a9cadc;
+}
+.resume-paper[data-paper-variant=navy-sidebar] .resume-two-column > [data-column=left] h2 {
+  color: #fff;
+  border-color: rgba(255, 255, 255, 0.3333333333);
+}
+.resume-paper[data-paper-variant=navy-sidebar] .resume-two-column > [data-column=left] .resume-row {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+.resume-paper[data-paper-variant=navy-sidebar] .resume-two-column > [data-column=left] code {
+  font-family: inherit;
+  background: #edf3f7;
+  color: #29465c;
+}
+.resume-paper[data-paper-variant=navy-sidebar] .resume-two-column > [data-column=right] {
+  padding: 25px 28px 28px 20px;
+}
+.resume-paper[data-paper-variant=navy-sidebar] .resume-two-column > [data-column=right] h1, .resume-paper[data-paper-variant=navy-sidebar] .resume-two-column > [data-column=right] h2 {
+  color: #24435f;
+}
+.resume-paper[data-paper-variant=navy-sidebar] .resume-two-column > [data-column=right] h2 {
+  border-bottom-color: #7d8e9d;
+}
+.resume-paper[data-paper-variant=navy-sidebar] .resume-photo {
+  padding: 6px;
+  border-radius: 0;
+}

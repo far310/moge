@@ -1,0 +1,51 @@
+/* 原图 2-012。独立纸面样式按参考图的布局、色块与网格边界制作。 */
+.resume-paper {
+  color: #36393d;
+  padding: 0;
+  background-image: linear-gradient(to top right, #96c0d9 50%, transparent 50%), linear-gradient(to top left, #96c0d9 50%, transparent 50%), linear-gradient(to bottom right, #96c0d9 50%, transparent 50%), linear-gradient(to bottom left, #96c0d9 50%, transparent 50%), linear-gradient(to top right, #96c0d9 50%, transparent 50%), linear-gradient(to top left, #96c0d9 50%, transparent 50%), linear-gradient(to bottom right, #96c0d9 50%, transparent 50%), linear-gradient(to bottom left, #96c0d9 50%, transparent 50%), linear-gradient(to top right, #96c0d9 50%, transparent 50%), linear-gradient(to top left, #96c0d9 50%, transparent 50%), linear-gradient(to bottom right, #96c0d9 50%, transparent 50%), linear-gradient(to bottom left, #96c0d9 50%, transparent 50%), linear-gradient(to top right, #96c0d9 50%, transparent 50%), linear-gradient(to top left, #96c0d9 50%, transparent 50%), linear-gradient(to bottom right, #96c0d9 50%, transparent 50%), linear-gradient(to bottom left, #96c0d9 50%, transparent 50%), linear-gradient(to top right, #96c0d9 50%, transparent 50%), linear-gradient(to top left, #96c0d9 50%, transparent 50%), linear-gradient(to bottom right, #96c0d9 50%, transparent 50%), linear-gradient(to bottom left, #96c0d9 50%, transparent 50%), linear-gradient(#b8d1e1, #b8d1e1);
+  background-position: left 20px top calc(16% + -4px), left 12px top calc(16% + -4px), left 20px top calc(16% + 4px), left 12px top calc(16% + 4px), left 20px top calc(34% + -4px), left 12px top calc(34% + -4px), left 20px top calc(34% + 4px), left 12px top calc(34% + 4px), left 20px top calc(53% + -4px), left 12px top calc(53% + -4px), left 20px top calc(53% + 4px), left 12px top calc(53% + 4px), left 20px top calc(72% + -4px), left 12px top calc(72% + -4px), left 20px top calc(72% + 4px), left 12px top calc(72% + 4px), left 20px top calc(90% + -4px), left 12px top calc(90% + -4px), left 20px top calc(90% + 4px), left 12px top calc(90% + 4px), left 19px top calc(100% * 16 / 26);
+  background-repeat: no-repeat;
+  background-size: 8px 8px, 8px 8px, 8px 8px, 8px 8px, 8px 8px, 8px 8px, 8px 8px, 8px 8px, 8px 8px, 8px 8px, 8px 8px, 8px 8px, 8px 8px, 8px 8px, 8px 8px, 8px 8px, 8px 8px, 8px 8px, 8px 8px, 8px 8px, 2px 74%;
+}
+.resume-paper h1 {
+  color: #698799;
+  font-size: 34px;
+  text-align: left;
+  font-weight: 700;
+  letter-spacing: 1px;
+}
+.resume-paper h3 {
+  color: #36393d;
+  margin: 7px 0 3px;
+}
+.resume-paper p, .resume-paper li {
+  margin-block: 3px;
+}
+.resume-paper h2 {
+  color: #698799;
+  font-size: 14px;
+  font-weight: 700;
+  padding-bottom: 4px;
+  margin: 19px 0 7px;
+  border-bottom: 1px solid #698799;
+}
+.resume-paper h2 .resume-icon-inline {
+  color: #698799;
+  padding-right: 4px;
+}
+.resume-paper .resume-two-column {
+  --resume-column-gap: 0px;
+}
+.resume-paper .resume-two-column [data-column="left"] {
+  padding: 32px 24px 46px 38px;
+  padding-top: 159px;
+}
+.resume-paper .resume-two-column [data-column="right"] {
+  padding: 32px 34px 46px 23px;
+}
+.resume-paper .resume-photo-space {
+  display: none;
+}
+.resume-paper .resume-photo {
+  border-radius: 50%;
+}

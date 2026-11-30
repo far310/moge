@@ -1,0 +1,262 @@
+/* 原创模板按作品概览、稿件列表和发布工作流组织。 */
+.community-page {
+  .author-overview,
+  .author-create-grid {
+    display: grid;
+    gap: 14px;
+  }
+  .author-overview {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    margin-bottom: 18px;
+  }
+  .author-create-grid {
+    grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+    align-items: start;
+  }
+  .community-back {
+    margin-bottom: 10px;
+  }
+
+  /* 稿纸与审阅单解释原创发布，流程提示保留为可读文本。 */
+  .author-hero.workspace-cover {
+    display: grid;
+    align-items: center;
+    min-height: 206px;
+    background:
+      url("/workspace/author-review.webp") right 7% center / auto 116% no-repeat,
+      var(--workspace-cover);
+
+    h2 {
+      font-size: clamp(22px, 3vw, 30px);
+      font-weight: 730;
+      text-wrap: balance;
+    }
+  }
+
+  .author-hero-copy {
+    max-width: 66%;
+
+    /* 封面简介保留段落间距，签名提示在操作行下方紧凑显示。 */
+    > p {
+      margin: 6px 0 14px;
+    }
+    .wallet-signing-note {
+      flex-basis: 100%;
+      font-size: 12px;
+    }
+  }
+  .author-process {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px 14px;
+    padding: 12px 0;
+    margin: 0 0 4px;
+    list-style: none;
+  }
+  .author-process li {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 4px 0;
+    svg {
+      flex: none;
+      margin-top: 3px;
+      color: var(--accent);
+    }
+    strong,
+    small {
+      display: block;
+    }
+    small {
+      color: var(--muted);
+      font-size: 12px;
+    }
+  }
+
+  .author-review-status[data-review="pending"] {
+    background: #fff3d8;
+    color: #5a4215;
+  }
+  .author-review-status[data-review="returned"] {
+    background: #ffece4;
+    color: #783819;
+  }
+
+  .author-metric {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: clamp(12px, 2vw, 22px);
+
+    h2 {
+      font-size: 13px;
+      font-weight: 600;
+    }
+    strong {
+      font-size: clamp(18px, 2.7vw, 28px);
+      line-height: 1.25;
+      overflow-wrap: anywhere;
+    }
+    small {
+      font-size: 11px;
+      font-weight: 500;
+    }
+  }
+
+  .author-metric-earnings .workspace-icon {
+    background: #f2f5ff;
+    color: #253d87;
+  }
+  .author-tinted-link {
+    margin-left: auto;
+    color: #cbd6ff;
+  }
+  .author-tinted-link:focus-visible {
+    outline: 2px solid #cbd6ff;
+    outline-offset: 3px;
+  }
+
+  .author-list {
+    > h2 {
+      margin-bottom: 12px;
+    }
+    small {
+      display: block;
+      color: var(--muted);
+      overflow-wrap: anywhere;
+    }
+  }
+
+  .author-row-name,
+  .author-list a {
+    color: var(--accent);
+  }
+  .author-row-name:hover,
+  .author-list a:hover {
+    text-decoration: underline;
+  }
+  .author-list a svg {
+    display: inline;
+    vertical-align: middle;
+  }
+  .community-state {
+    display: inline-block;
+    padding: 2px 7px;
+    border-radius: 6px;
+    background: var(--workspace-tint);
+    color: var(--accent);
+    font-size: 12px;
+    font-weight: 650;
+
+    &.is-pending {
+      background: #fff0c4;
+      color: #6b4d13;
+    }
+    &.is-returned {
+      background: #ffe9de;
+      color: #8b4022;
+    }
+  }
+
+  .community-footnote,
+  .form-stack > p,
+  .community-privacy > p {
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .community-footnote {
+    margin-top: 12px;
+  }
+  .form-stack,
+  .community-privacy {
+    display: grid;
+    align-content: start;
+    gap: 13px;
+  }
+  .author-create-grid .button {
+    justify-self: start;
+  }
+  .community-notice {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 12px;
+    padding: 10px 12px;
+    background: var(--workspace-tint);
+    border-radius: 10px;
+    overflow-wrap: anywhere;
+  }
+  @media (max-width: 1020px) {
+    .author-create-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  @media (max-width: 650px) {
+    .author-overview {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+    .author-metric {
+      gap: 8px;
+    }
+    .author-metric .workspace-icon {
+      width: 34px;
+      height: 34px;
+    }
+    .author-metric-earnings {
+      grid-column: 1 / -1;
+    }
+    .author-hero.workspace-cover {
+      min-height: 192px;
+      background-position:
+        right -14px center,
+        center;
+      background-size:
+        41% auto,
+        cover;
+    }
+    .author-hero-copy {
+      max-width: 68%;
+    }
+    .author-process {
+      gap: 7px;
+    }
+    .author-process li {
+      flex-direction: column;
+      gap: 4px;
+    }
+    .author-process strong {
+      font-size: 12px;
+    }
+    .author-process small {
+      font-size: 11px;
+    }
+  }
+
+  /* 手机封面给钱包身份和登录按钮留出整行空间。 */
+  @media (max-width: 520px) {
+    .author-hero.workspace-cover {
+      min-height: 0;
+      padding: 18px 16px;
+      background: var(--workspace-cover);
+    }
+    .author-hero-copy {
+      max-width: 100%;
+    }
+  }
+}
+
+/* 弹窗中的原稿按实际纸型缩小，页内容仍可纵向滚动检查。 */
+.author-preview-dialog .community-author-preview {
+  container-type: inline-size;
+  max-height: 64dvh;
+  overflow: auto;
+  padding: 10px;
+  border-radius: 10px;
+  background: var(--background);
+  > .resume-paper {
+    zoom: min(1, tan(atan2(100cqw, var(--resume-width, 794px))));
+    margin-inline: auto;
+  }
+}

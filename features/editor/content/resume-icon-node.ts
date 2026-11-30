@@ -35,7 +35,7 @@ export const ResumeIconNode = Node.create({
     start: (src) => src.indexOf("icon:"),
     tokenize(src) {
       const match = /^icon:([a-z0-9_-]+)(?:\{(#[\da-f]{6})\})?/i.exec(src);
-      // 保留既有可渲染集合；file 只是类型中预留的名称。
+      // 仅将图标库已登记的短码转换为可编辑节点。
       if (!match || !isResumeIconName(match[1].toLowerCase())) return undefined;
       return {
         type: "resumeIcon",

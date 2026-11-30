@@ -211,7 +211,7 @@ export const date = (s: string) =>
     hour12: false,
     timeZone: "Asia/Shanghai",
   });
-/** 提交搜索才发起查询；清空时同时重置输入、筛选和分页。 */
+/** 提交搜索才发起查询；清空时也重置调用方传入的其他筛选条件。 */
 export function ListTools({
   q,
   filter,
@@ -220,6 +220,8 @@ export function ListTools({
   placeholder,
   filterLabel = "筛选列表",
   defaultFilter = "all",
+  filterKey = "filter",
+  additionalFilters,
   validateSearch,
 }: {
   q: string;
@@ -229,6 +231,8 @@ export function ListTools({
   placeholder?: string;
   filterLabel?: string;
   defaultFilter?: string;
+  filterKey?: string;
+  additionalFilters?: Record<string, string>;
   validateSearch?: (value: string) => string | undefined;
 }) {
   const [text, setText] = useState(q);
@@ -286,18 +290,23 @@ export function ListTools({
         <AdminSelect
           label={filterLabel}
           value={filter}
-          onChange={(value) => update({ filter: value, page: "1" })}
+          onChange={(value) => update({ [filterKey]: value, page: "1" })}
           options={filters}
         />
       )}
-      {(q || filter !== defaultFilter) && (
+      {(q || filter !== defaultFilter || additionalFilters) && (
         <Button
           variant="ghost"
           size="sm"
           onPress={() => {
             setText("");
             setError(undefined);
-            update({ q: "", filter: defaultFilter, page: "1" });
+            update({
+              ...additionalFilters,
+              q: "",
+              [filterKey]: defaultFilter,
+              page: "1",
+            });
           }}
         >
           清除筛选

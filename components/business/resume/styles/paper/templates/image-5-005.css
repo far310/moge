@@ -1,0 +1,28 @@
+/* 原图 5-005。整页空白网格，为教育、工作和自评预留书写行。 */
+.resume-paper h1 {
+  color: #222;
+  text-align: center;
+  font-size: 27px;
+  letter-spacing: 5px;
+  margin-top: 25px;
+  margin-bottom: 22px;
+}
+.resume-paper table {
+  border: 1px solid #53575d;
+  border-right: 0;
+  border-bottom: 0;
+  border-radius: 0;
+  font-size: 12px;
+}
+.resume-paper table tbody tr td,
+.resume-paper table tbody tr:nth-child(even) td {
+  color: #26282a;
+  background-color: #fff;
+  padding: 17px 8px;
+  border: 0;
+  border-right: 1px solid #777b7e;
+  border-bottom: 1px solid #777b7e;
+}
+.resume-paper table strong {
+  font-weight: 500;
+}

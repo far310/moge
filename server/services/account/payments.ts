@@ -5,6 +5,8 @@ import {
   erc20Abi,
   http,
   parseUnits,
+  TransactionNotFoundError,
+  TransactionReceiptNotFoundError,
   type Address,
   type Hash,
 } from "viem";
@@ -87,10 +89,22 @@ export async function verifyOrder(
     502,
     "订单 RPC 网络与快照不匹配",
   );
-  const receipt = await client.getTransactionReceipt({ hash: txHash as Hash });
+  // 钱包先返回广播哈希，RPC 可能尚未索引交易或回执，此阶段保持待核验。
+  const onIndexing = (error: unknown): never => {
+    if (
+      error instanceof TransactionReceiptNotFoundError ||
+      error instanceof TransactionNotFoundError
+    ) {
+      requireThat(false, 409, "交易尚未出现在链上，请稍后补验", "CONFIRMING");
+    }
+    throw error;
+  };
+  const receipt = await client
+    .getTransactionReceipt({ hash: txHash as Hash })
+    .catch(onIndexing);
   const [height, transaction] = await Promise.all([
     client.getBlockNumber(),
-    client.getTransaction({ hash: txHash as Hash }),
+    client.getTransaction({ hash: txHash as Hash }).catch(onIndexing),
   ]);
   requireThat(
     height >= receipt.blockNumber &&

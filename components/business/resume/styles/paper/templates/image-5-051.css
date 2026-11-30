@@ -1,0 +1,31 @@
+/* 5-051 依据原始 Word 的细灰框线和浅蓝标签栏还原财务简历。 */
+.resume-paper {
+  color: #323e48;
+}
+.resume-paper h1 {
+  margin: 24px 0 18px;
+  color: #293745;
+  text-align: center;
+  font-size: 27px;
+  letter-spacing: 4px;
+}
+.resume-paper table {
+  margin: 0;
+  border: 1px solid #a3a7ad;
+  border-bottom: 0;
+  border-right: 0;
+  border-radius: 0;
+  font-size: 12px;
+}
+.resume-paper table tbody tr td,
+.resume-paper table tbody tr:nth-child(even) td {
+  padding: 7px 9px;
+  background-color: #ffffff;
+  border: 0;
+  border-right: 1px solid #a3a7ad;
+  border-bottom: 1px solid #a3a7ad;
+}
+.resume-paper table tbody tr:nth-child(n + 11) td {
+  padding-top: 10px;
+  padding-bottom: 10px;
+}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useLayoutEffect, useRef, type RefObject } from "react";
+import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import {
   Annotation,
   Compartment,
@@ -31,13 +31,18 @@ import {
   indentUnit,
   syntaxHighlighting,
 } from "@codemirror/language";
+import { formatMarkdownSelection, markdownInlineStatus, protectInlineDelete, type MarkdownInlineKind } from "@/features/editor/content/markdown-inline-format";
+import { markdownStructuredDelete } from "@/features/editor/content/markdown-structured-delete";
 import { resumeMarkdownLimit } from "@/features/resume/markdown/image";
 import { tags } from "@lezer/highlight";
+import { MarkdownSelectionAI } from "./markdown-selection-ai";
 
 export interface MarkdownSourceHandle {
   /** 恢复键盘输入并保留 CodeMirror 的当前选区。 */
   focus: () => void;
   selection: () => { start: number; end: number };
+  /** 选区位于单个 Markdown 标题行时，返回其级别。 */
+  headingLevel: () => number | undefined;
   /** 读取选区覆盖的顶层 Markdown 段落和标题，跳过代码、表格与列表。 */
   alignmentTargets: () => { start: number; end: number }[];
   /** 获取当前选区之后完整 Markdown 块的边界，供独立图片块插入。 */
@@ -49,6 +54,10 @@ export interface MarkdownSourceHandle {
     from?: number,
     to?: number,
   ) => void;
+  /** 以单次事务对正文选区应用行内格式。 */
+  formatInline: (kind: MarkdownInlineKind, opening: string, closing: string, fallback: string) => void;
+  /** 同步读取当前选区的格式与色值，供源码工具栏显示。 */
+  inlineStatus: () => ReturnType<typeof markdownInlineStatus>;
   setText: (text: string) => void;
   select: (from: number, to: number, focus?: boolean) => void;
   undo: () => void;
@@ -101,9 +110,11 @@ function difference(before: string, after: string) {
   return { from, to, insert: after.slice(from, end) };
 }
 
+/** 将外部 Markdown 同步到 CodeMirror，选区和文档偏移统一使用单字符换行。 */
 export function MarkdownSource(props: Props) {
   const host = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
+  const [selectionState, setSelectionState] = useState<EditorState | null>(null);
   const latest = useRef(props);
   const permissions = useRef(new Compartment());
   useLayoutEffect(() => {
@@ -133,6 +144,9 @@ export function MarkdownSource(props: Props) {
             "aria-label": "Markdown 简历源码",
             spellcheck: "false",
           }),
+          // 源码删除先保护项目围栏，再走原有输入长度限制。
+          EditorState.transactionFilter.of(protectInlineDelete),
+          markdownStructuredDelete,
           EditorState.transactionFilter.of((transaction) => {
             if (!transaction.docChanged || transaction.newDoc.length <= resumeMarkdownLimit)
               return transaction;
@@ -181,8 +195,11 @@ export function MarkdownSource(props: Props) {
             if (
               latest.current.active &&
               (update.selectionSet || update.docChanged)
-            )
+            ) {
               latest.current.onSelection(update.state.selection.main.head, update.state.selection.main.anchor);
+              // 用同一份快照定位 AI 选区，并识别审核期间的外部编辑。
+              setSelectionState(update.state);
+            }
             if (update.docChanged) reportHistory();
           }),
         ],
@@ -211,6 +228,21 @@ export function MarkdownSource(props: Props) {
       selection: () => {
         const { from, to } = view.state.selection.main;
         return { start: from, end: to };
+      },
+      /** 按完整源码行识别标题，忽略选中行尾时带上的换行。 */
+      headingLevel() {
+        const { state } = view;
+        const { from, to } = state.selection.main;
+        const line = state.doc.lineAt(from);
+        const end = to > from && state.sliceDoc(to - 1, to) === "\n" ? to - 1 : to;
+        if (end > line.to || !/^ {0,3}#{1,4}(?:\s|$)/.test(line.text)) return;
+        // 标题标记必须属于语法树中的标题节点，避免把代码围栏中的 ## 当成标题。
+        const tree = ensureSyntaxTree(state, Math.min(line.to + 1, state.doc.length), 30);
+        const marker = line.from + line.text.indexOf("#");
+        const node = tree?.resolve(marker, 1);
+        const heading = node?.name === "HeaderMark" ? node.parent : node;
+        const level = /^ATXHeading([1-4])$/.exec(heading?.name ?? "")?.[1];
+        return level ? Number(level) : undefined;
       },
       /** 读取选区覆盖的顶层标题和段落。 */
       alignmentTargets() {
@@ -252,6 +284,20 @@ export function MarkdownSource(props: Props) {
         });
         view.focus();
       },
+      inlineStatus: () => markdownInlineStatus(view.state),
+      /** 保留同一选区和滚动位置，连续点击不同格式仍作用于选中文字。 */
+      formatInline(kind, opening, closing, fallback) {
+        if (view.state.readOnly) return;
+        const format = formatMarkdownSelection(view.state, kind, opening, closing, fallback);
+        if (!format) return;
+        view.dispatch({
+          changes: format.changes,
+          selection: EditorSelection.range(format.from, Math.max(format.from, format.to)),
+          effects: view.scrollSnapshot(),
+          annotations: [Transaction.userEvent.of("input.toolbar"), isolateHistory.of("full")],
+        });
+        view.focus();
+      },
       setText(text) {
         if (view.state.readOnly || text === view.state.doc.toString()) return;
         view.dispatch({
@@ -282,9 +328,11 @@ export function MarkdownSource(props: Props) {
 
   useLayoutEffect(() => {
     const view = viewRef.current;
-    if (!view || props.value === view.state.doc.toString()) return;
+    // CodeMirror 内部用 LF，先统一换行以免差量边界切开 CRLF。
+    const value = props.value.replace(/\r\n?/g, "\n");
+    if (!view || value === view.state.doc.toString()) return;
     view.dispatch({
-      changes: difference(view.state.doc.toString(), props.value),
+      changes: difference(view.state.doc.toString(), value),
       effects: view.scrollSnapshot(),
       annotations: [
         externalUpdate.of(true),
@@ -301,8 +349,18 @@ export function MarkdownSource(props: Props) {
     });
   }, [props.editable]);
   useLayoutEffect(() => {
-    if (props.active) viewRef.current?.requestMeasure();
+    const view = viewRef.current;
+    if (props.active && view) {
+      // 切回源码时读取当前快照，包括可视化模式下已同步的外部编辑。
+      setSelectionState(view.state);
+      view.requestMeasure();
+    }
   }, [props.active]);
 
-  return <div className="source-scroll markdown-source" ref={host} />;
+  return <>
+    <div className="source-scroll markdown-source" ref={host} />
+    {props.active && props.editable && selectionState && viewRef.current && host.current && (
+      <MarkdownSelectionAI view={viewRef.current} state={selectionState} surface={host.current} />
+    )}
+  </>;
 }

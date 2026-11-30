@@ -1,0 +1,25 @@
+/*
+ * 142（ribbon-sidebar）和 143（ink-ribbon）共用的旗尾标题装饰。
+ * 原稿标题提供语义与拖放节点，旗尾由标题装饰绘制。
+ */
+
+.resume-paper:is([data-paper-variant=ink-ribbon], [data-paper-variant=ribbon-sidebar]) h2 {
+  position: relative;
+  isolation: isolate;
+  color: #fff;
+  width: fit-content;
+  min-width: 170px;
+  padding: 4px 21px 4px 13px;
+  border: 0;
+}
+.resume-paper:is([data-paper-variant=ink-ribbon], [data-paper-variant=ribbon-sidebar]) h2::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--resume-color);
+  clip-path: polygon(0 0, 100% 0, calc(100% - 13px) 50%, 100% 100%, 0 100%);
+}
+.resume-paper:is([data-paper-variant=ink-ribbon], [data-paper-variant=ribbon-sidebar]) h2 .resume-icon {
+  color: inherit;
+}

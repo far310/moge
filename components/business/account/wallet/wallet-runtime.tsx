@@ -1,13 +1,6 @@
 "use client";
-import { AppKitAccountButton, createAppKit } from "@reown/appkit/react";
+import { createAppKit } from "@reown/appkit/react";
 import { WagmiAdapter } from "@reown/appkit-adapter-wagmi";
-import {
-  base,
-  mainnet,
-  arbitrum,
-  optimism,
-  polygon,
-} from "@reown/appkit/networks";
 import {
   WagmiProvider,
   useAccount,
@@ -22,8 +15,12 @@ import { ArrowRight, Fingerprint, Wallet } from "lucide-react";
 import { cn } from "cn";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import WalletIdentity from "./wallet-identity";
+import accountStyles from "./wallet-account.module.scss";
 import { api } from "@/lib/http/platform-client";
-import { useSession, usePlatformRefresh } from "@/features/account/session/queries";
+import {
+  useSession,
+  usePlatformRefresh,
+} from "@/features/account/session/queries";
 import {
   loginWithWallet,
   type LoginChallenge,
@@ -31,14 +28,11 @@ import {
 } from "@/features/account/wallet/wallet-login";
 import { useNotice } from "@/components/common/feedback/notice-provider";
 import type { PayOrder } from "@/types/business/account/order";
+import { paymentChains } from "@/config/payment-chains";
+import { rememberWalletNetwork } from "@/features/account/wallet/last-network";
 const projectId = process.env.NEXT_PUBLIC_REOWN_PROJECT_ID || "";
-const networks = [base, mainnet, arbitrum, optimism, polygon] as [
-  typeof base,
-  typeof mainnet,
-  typeof arbitrum,
-  typeof optimism,
-  typeof polygon,
-];
+/** AppKit 接收可变的非空元组，与后台收款支持的网络保持一致。 */
+const networks: [...typeof paymentChains] = [...paymentChains];
 const adapter = projectId
   ? new WagmiAdapter({ projectId, networks, ssr: true })
   : null;
@@ -92,6 +86,8 @@ type WalletRuntimeProps = {
   onPaid?: (hash: string) => void;
   compact?: boolean;
   autoLogin?: boolean;
+  showIdentity?: boolean;
+  paymentPending?: boolean;
   appearance?: "admin-login";
 };
 
@@ -101,6 +97,8 @@ function Controls({
   onPaid,
   compact,
   autoLogin,
+  showIdentity = true,
+  paymentPending = false,
   appearance,
 }: WalletRuntimeProps) {
   const adminLogin = appearance === "admin-login";
@@ -112,6 +110,11 @@ function Controls({
     refresh = usePlatformRefresh(),
     notice = useNotice();
   const [busy, setBusy] = useState(false);
+  const activePayment = useRef(false);
+  const sentOrder = useRef<string | null>(null);
+  useEffect(() => {
+    if (address && chainId) rememberWalletNetwork(address, chainId);
+  }, [address, chainId]);
   const phase = useSyncExternalStore<WalletLoginPhase>(
     subscribeLogin,
     () => loginPhase,
@@ -190,17 +193,38 @@ function Controls({
     }, 0);
     return () => window.clearTimeout(start);
   }, [autoLogin, session.data?.user]);
+  /** 用订单快照切链并发送一次付款，广播后立即停止重复提交。 */
   async function pay() {
-    if (!order || !address) return;
+    if (
+      !adapter ||
+      !order ||
+      !address ||
+      activePayment.current ||
+      sentOrder.current === order.id ||
+      paymentPending ||
+      order.status !== "pending" ||
+      order.txHash ||
+      order.submittedHash
+    )
+      return;
     if (address.toLowerCase() !== order.wallet.toLowerCase()) {
       notice("请切换到创建订单的钱包");
       return;
     }
+    activePayment.current = true;
     setBusy(true);
     try {
       if (chainId !== order.payment.chainId)
         await switchChainAsync({ chainId: order.payment.chainId });
+      const current = getConnection(adapter.wagmiConfig);
+      if (
+        current.status !== "connected" ||
+        current.address.toLowerCase() !== order.wallet.toLowerCase()
+      ) {
+        throw new Error("请在钱包中选中创建订单的地址后重试");
+      }
       const hash = await writeContractAsync({
+        account: current.address,
         chainId: order.payment.chainId,
         abi: erc20Abi,
         address: order.payment.token as Address,
@@ -210,20 +234,65 @@ function Controls({
           parseUnits(order.payment.amount, order.payment.decimals),
         ],
       });
+      sentOrder.current = order.id;
       onPaid?.(hash);
-      notice("交易已提交，等待服务端核验到账");
     } catch (e) {
       notice(e instanceof Error ? e.message : "付款未完成");
     } finally {
+      activePayment.current = false;
       setBusy(false);
     }
   }
   const logged =
-    session.data?.user && address?.toLowerCase() === session.data.user.wallet;
+    session.data?.user &&
+    address?.toLowerCase() === session.data.user.wallet.toLowerCase();
   if (compact && session.data?.user) return null;
+  if (order) {
+    const submitted =
+      paymentPending ||
+      order.submittedHash ||
+      order.txHash ||
+      sentOrder.current === order.id;
+    return (
+      <div className="membership-wallet-actions">
+        {address && (
+          <div className="wallet-connected-identity">
+            <WalletIdentity wallet={address} chainId={chainId} />
+          </div>
+        )}
+        {submitted ? (
+          <span role="status">交易已提交，等待到账核验</span>
+        ) : !address || address.toLowerCase() !== order.wallet.toLowerCase() ? (
+          <>
+            <p>请使用创建订单的钱包付款。</p>
+            <Button
+              variant="outline"
+              onPress={() =>
+                void openWalletAccount(address ? "Account" : undefined).catch(
+                  () => notice("暂时无法打开钱包，请重试"),
+                )
+              }
+            >
+              {address ? "切换付款钱包" : "连接付款钱包"}
+            </Button>
+          </>
+        ) : (
+          <Button
+            isPending={busy}
+            isDisabled={order.status !== "pending"}
+            onPress={pay}
+          >
+            {busy
+              ? "请在钱包中确认…"
+              : `支付 ${order.payment.amount} ${order.payment.symbol}`}
+          </Button>
+        )}
+      </div>
+    );
+  }
   // 等待签名时保留当前钱包信息，并暂停钱包管理入口以免误切账号。
   const pending = phase !== "idle";
-  const connectedLabel = adminLogin ? "签名并登录" : "登录墨格";
+  const connectedLabel = "签名并登录";
   const loginLabels = {
     idle: address ? connectedLabel : "连接钱包并登录",
     connecting: "等待连接钱包…",
@@ -232,16 +301,15 @@ function Controls({
   };
   return (
     <div
-      className={cn(
-        adminLogin ? "grid w-full gap-3" : "wallet-controls",
-        { "wallet-controls-compact": compact },
-      )}
+      className={cn(adminLogin ? "grid w-full gap-3" : "wallet-controls", {
+        "wallet-controls-compact": compact,
+      })}
     >
       {/* 后台独立呈现已连接地址和管理动作，签名仍由下方主操作发起。 */}
       {address && adminLogin && (
         <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-(--adm-line) bg-(--adm-tint) p-2.5">
           <div className="flex min-w-0 flex-1 basis-36 items-center gap-2.5">
-            <WalletIdentity wallet={address} />
+            <WalletIdentity wallet={address} chainId={chainId} />
           </div>
           <Button
             variant="outline"
@@ -258,51 +326,49 @@ function Controls({
           </Button>
         </div>
       )}
-      {address && !adminLogin && (logged || !compact) && (
-        <div className="workspace-wallet-web3">
-          <AppKitAccountButton balance="hide" />
+      {address && showIdentity && !adminLogin && !compact && (
+        <div className="wallet-connected-identity">
+          <WalletIdentity wallet={address} chainId={chainId} />
         </div>
       )}
-      {!logged && (
-        <Button
-          variant="primary"
-          size={compact ? "sm" : "lg"}
-          fullWidth={adminLogin}
-          className={
-            adminLogin
-              ? "min-h-12 justify-start gap-2.5 rounded-[10px] px-3.5 text-sm font-semibold"
-              : "wallet-login-button"
-          }
-          isPending={pending}
-          isDisabled={busy || session.isPending}
-          onPress={login}
-        >
-          {pending ? (
-            <Spinner size="sm" color="current" />
-          ) : adminLogin && address ? (
-            <Fingerprint size={18} aria-hidden="true" />
-          ) : (
-            <Wallet size={17} aria-hidden="true" />
-          )}
-          <span aria-live="polite">{loginLabels[phase]}</span>
-          {adminLogin && !pending && (
-            <ArrowRight className="ml-auto" size={17} aria-hidden="true" />
-          )}
-        </Button>
+      {!logged && pending && !adminLogin ? (
+        <div className={accountStyles.status} role="status">
+          <Spinner size="sm" color="current" aria-hidden="true" />
+          <span>{loginLabels[phase]}</span>
+        </div>
+      ) : (
+        !logged && (
+          <Button
+            variant="primary"
+            size={compact ? "sm" : "lg"}
+            fullWidth={adminLogin}
+            className={
+              adminLogin
+                ? "min-h-12 justify-start gap-2.5 rounded-[10px] px-3.5 text-sm font-semibold"
+                : "wallet-login-button"
+            }
+            isPending={pending}
+            isDisabled={busy || session.isPending}
+            onPress={login}
+          >
+            {pending ? (
+              <Spinner size="sm" color="current" />
+            ) : adminLogin && address ? (
+              <Fingerprint size={18} aria-hidden="true" />
+            ) : (
+              <Wallet size={17} aria-hidden="true" />
+            )}
+            <span aria-live="polite">{loginLabels[phase]}</span>
+            {adminLogin && !pending && (
+              <ArrowRight className="ml-auto" size={17} aria-hidden="true" />
+            )}
+          </Button>
+        )
       )}
-      {order && logged && (
-        <Button
-          className="primary-btn"
-          isDisabled={
-            busy ||
-            order.status !== "pending" ||
-            !!order.txHash ||
-            !!order.submittedHash
-          }
-          onPress={pay}
-        >
-          支付 {order.payment.amount} {order.payment.symbol}
-        </Button>
+      {!logged && !adminLogin && !compact && phase === "signing" && (
+        <p className="wallet-signing-note">
+          请在钱包中确认登录签名。这一步无需付款。
+        </p>
       )}
     </div>
   );

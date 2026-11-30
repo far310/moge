@@ -1,0 +1,4 @@
+# 从 Moge 仓库根目录启动 Codex，并让 PATH 使用 .nvmrc 对应的 Node.js 与 pnpm。
+[mcp_servers.moge-editor]
+command = "node"
+args = ["--import", "tsx", "tools/moge-editor/server.ts"]

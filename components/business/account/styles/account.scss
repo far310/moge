@@ -1,0 +1,581 @@
+/* 账号概览的身份封面、基础导航、资源用量及资料编辑。 */
+.account-center {
+  .account-identity-card,
+  .account-identity-main,
+  .account-name-line,
+  .account-form-footer {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .account-identity-card,
+  .account-form-footer {
+    flex-wrap: wrap;
+    justify-content: space-between;
+  }
+  .account-identity-card {
+    min-height: 136px;
+  }
+  .account-identity-main > div {
+    min-width: 0;
+  }
+  .account-name-line {
+    flex-wrap: wrap;
+    gap: 6px 10px;
+  }
+  .account-name-line h2 {
+    font-size: clamp(20px, 2.4vw, 27px);
+    font-weight: 720;
+    overflow-wrap: anywhere;
+  }
+  .account-wallet {
+    margin-top: 5px;
+    font-size: 12px;
+    overflow-wrap: anywhere;
+  }
+  .account-wallet-control {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .account-wallet-control .platform-unavailable {
+    font-size: 12px;
+  }
+  .account-wallet-control .workspace-account {
+    color: var(--foreground);
+  }
+
+  .account-plan-badge,
+  .order-state {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    border-radius: 6px;
+    background: var(--workspace-tint);
+    color: var(--accent);
+    font-size: 11px;
+    font-weight: 650;
+
+    &.is-vip {
+      background: #fff0c4;
+      color: #6b4d13;
+    }
+  }
+
+  /* 账号子页经链接切换，外观与模板目录页签一致。 */
+  .account-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 10px 0 16px;
+    border-bottom: 1px solid var(--separator);
+  }
+  .account-tab-link {
+    display: inline-flex;
+    flex: 0 1 auto;
+    align-items: center;
+    gap: 6px;
+    min-height: 48px;
+    padding: 7px clamp(8px, 2vw, 18px) 5px;
+    border-bottom: 2px solid transparent;
+    color: var(--muted);
+    font-weight: 650;
+    white-space: nowrap;
+
+    &:hover,
+    &[aria-current="page"] {
+      color: var(--accent);
+    }
+    &[aria-current="page"] {
+      border-bottom-color: var(--accent);
+    }
+    &:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: -2px;
+    }
+  }
+
+  .account-usage-grid,
+  .account-detail-grid {
+    display: grid;
+    gap: 14px;
+  }
+  .account-usage-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .account-detail-grid {
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+    margin-top: 16px;
+  }
+  .account-usage-card,
+  .account-profile-panel,
+  .account-membership-summary {
+    display: grid;
+    align-content: start;
+    justify-items: start;
+    gap: 10px;
+  }
+  .account-card-label,
+  .account-membership-kicker,
+  .account-section-heading {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 650;
+  }
+  .account-card-label svg,
+  .account-membership-kicker {
+    color: var(--accent);
+  }
+  .account-usage-card strong {
+    font-size: clamp(22px, 2.5vw, 32px);
+    line-height: 1.15;
+  }
+  .account-usage-card strong small {
+    margin-left: 6px;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 500;
+  }
+  .account-usage-card progress {
+    width: 100%;
+    height: 6px;
+    border-radius: 999px;
+    overflow: hidden;
+    appearance: none;
+    color: var(--accent);
+    background: var(--workspace-tint);
+    &::-webkit-progress-bar {
+      background: var(--workspace-tint);
+    }
+    &::-webkit-progress-value {
+      background: var(--accent);
+      border-radius: inherit;
+    }
+    &::-moz-progress-bar {
+      background: var(--accent);
+      border-radius: inherit;
+    }
+  }
+  .account-usage-card p,
+  .account-profile-panel p,
+  .account-membership-summary p {
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .account-profile-panel h2,
+  .account-membership-summary h2 {
+    font-size: 19px;
+    font-weight: 700;
+  }
+  .account-profile-panel form {
+    display: grid;
+    width: 100%;
+    gap: 12px;
+    margin-top: 5px;
+  }
+  .account-section-icon {
+    display: grid;
+    width: 38px;
+    height: 38px;
+    place-items: center;
+    border-radius: 10px;
+    background: var(--workspace-tint);
+    color: var(--accent);
+  }
+
+  /* 权益、实际价格、付款状态与历史订单分别成块。 */
+  .account-membership-content {
+    display: grid;
+    gap: 16px;
+  }
+  .membership-hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1.9fr) minmax(220px, 1fr);
+    gap: 14px;
+  }
+
+  /* 同一张权益插画连接账号概览和会员详情，价格卡保留单独的操作区域。 */
+  .account-membership-summary.workspace-panel {
+    background:
+      url("/workspace/membership.webp") right 4% center / min(43%, 186px) auto
+        no-repeat,
+      color-mix(in oklab, var(--workspace-tint) 74%, var(--surface));
+    > * {
+      max-width: 65%;
+    }
+  }
+  .membership-hero-copy.workspace-cover {
+    display: grid;
+    align-content: center;
+    justify-items: start;
+    min-height: 214px;
+    background:
+      url("/workspace/membership.webp") right 3% center / min(43%, 270px) auto
+        no-repeat,
+      var(--workspace-cover);
+    > * {
+      max-width: 65%;
+    }
+    .account-membership-kicker,
+    .membership-assurances svg {
+      color: #c7d2fe;
+    }
+  }
+
+  .membership-hero h2 {
+    margin: 6px 0;
+    font-size: clamp(22px, 2.6vw, 30px);
+    font-weight: 750;
+    text-wrap: balance;
+  }
+  .membership-footnote,
+  .membership-order .muted {
+    color: var(--muted);
+  }
+  .membership-assurances,
+  .membership-assurances span,
+  .membership-footnote,
+  .membership-purchase a,
+  .membership-comparison th > svg,
+  .membership-comparison td > svg {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .membership-assurances {
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    margin-top: 14px;
+    font-size: 12px;
+  }
+  .membership-assurances svg,
+  .membership-comparison td > svg,
+  .membership-footnote svg {
+    color: var(--accent);
+    flex: none;
+  }
+
+  .membership-purchase.workspace-panel {
+    display: grid;
+    align-content: center;
+    justify-items: start;
+    gap: 8px;
+    overflow-wrap: anywhere;
+    > span,
+    > small {
+      color: var(--muted);
+    }
+    > strong {
+      display: flex;
+      align-items: baseline;
+      gap: 6px;
+      font-size: 30px;
+      line-height: 1.2;
+    }
+    > strong small {
+      font-size: 14px;
+    }
+    > a {
+      min-height: 36px;
+      font-weight: 650;
+      color: var(--accent);
+    }
+    > a:hover {
+      text-decoration: underline;
+    }
+  }
+
+  .membership-section-heading h2,
+  .membership-order h2,
+  .membership-orders h2 {
+    font-size: 19px;
+    font-weight: 700;
+  }
+  .membership-comparison {
+    margin-block: 12px;
+    overflow: auto;
+  }
+  .membership-comparison table {
+    width: 100%;
+    text-align: start;
+    border-collapse: collapse;
+  }
+  .membership-comparison th,
+  .membership-comparison td {
+    padding: 9px clamp(6px, 1.5vw, 14px);
+    border-bottom: 1px solid var(--separator);
+    text-align: start;
+    vertical-align: top;
+  }
+  .membership-comparison th {
+    font-weight: 650;
+  }
+  .membership-comparison thead,
+  .membership-comparison tr > :last-child {
+    background: var(--workspace-tint);
+  }
+  .membership-comparison th > svg,
+  .membership-comparison td > svg {
+    vertical-align: text-bottom;
+  }
+  .membership-footnote {
+    font-size: 12px;
+  }
+
+  /* 结账卡先展示金额、网络与当前动作，收款资料和人工补验按需展开。 */
+  .membership-order {
+    display: grid;
+    gap: 12px;
+    scroll-margin-top: 68px;
+  }
+  .platform-section-title,
+  .payment-verify,
+  .membership-order-footer {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .platform-section-title,
+  .membership-order-footer {
+    justify-content: space-between;
+  }
+
+  .order-state[data-stage="confirming"] {
+    background: color-mix(in oklab, var(--accent) 11%, var(--surface));
+    color: var(--accent);
+  }
+
+  .membership-checkout {
+    display: grid;
+    grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
+    gap: 16px;
+    align-items: center;
+    padding: clamp(14px, 2.4vw, 22px);
+    border: 1px solid color-mix(in oklab, var(--accent) 16%, var(--separator));
+    border-radius: 14px;
+    background: var(--workspace-tint);
+  }
+  .membership-checkout-amount,
+  .membership-checkout-action {
+    display: grid;
+    gap: 6px;
+    min-width: 0;
+  }
+  .membership-checkout-amount > span,
+  .membership-checkout-action .platform-unavailable,
+  .membership-checkout-status p {
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .membership-checkout-amount strong {
+    font-size: clamp(23px, 3vw, 31px);
+    line-height: 1.2;
+    letter-spacing: -0.02em;
+    overflow-wrap: anywhere;
+    small {
+      font-size: 14px;
+      font-weight: 650;
+    }
+  }
+  .membership-checkout-action > p,
+  .membership-checkout-status {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .membership-checkout-action > p {
+    font-weight: 650;
+  }
+  .membership-checkout-status svg {
+    color: var(--accent);
+    flex: none;
+  }
+
+  .membership-order-disclosure {
+    min-width: 0;
+    border: 1px solid var(--separator);
+    border-radius: 10px;
+
+    summary {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      min-height: 42px;
+      padding: 8px 12px;
+      list-style: none;
+      cursor: pointer;
+      font-weight: 650;
+      &::-webkit-details-marker {
+        display: none;
+      }
+      &:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: -2px;
+        border-radius: 10px;
+      }
+      svg {
+        flex: none;
+        color: var(--muted);
+      }
+    }
+    &[open] summary svg {
+      transform: rotate(180deg);
+    }
+    > p {
+      padding: 8px 12px 12px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+  }
+
+  .order-details {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 7px 14px;
+    margin: 0 12px;
+    padding: 12px;
+    border-radius: 8px;
+    background: var(--background);
+    dt {
+      color: var(--muted);
+    }
+    dd {
+      overflow-wrap: anywhere;
+    }
+  }
+  .payment-verify {
+    align-items: flex-end;
+    padding: 0 12px 12px;
+  }
+  .payment-verify [data-slot="text-field"] {
+    flex: 1 1 14rem;
+    min-width: 0;
+  }
+  .membership-order-footer {
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .membership-order-footer .button {
+    color: var(--danger);
+  }
+
+  @media (max-width: 640px) {
+    .membership-checkout {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 12px;
+    }
+    .membership-checkout-action {
+      padding-top: 10px;
+      border-top: 1px solid var(--separator);
+    }
+    .membership-order {
+      scroll-margin-top: 62px;
+    }
+  }
+
+  .membership-orders h2 {
+    margin-bottom: 12px;
+  }
+
+  /* 积分余额作为独立封面，明细表沿用共享 DataGrid。 */
+  .community-balance {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px 22px;
+    margin-bottom: 16px;
+    h2 {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-weight: 650;
+    }
+    strong {
+      font-size: 36px;
+      line-height: 1.3;
+    }
+  }
+  .account-ledger > h2 {
+    margin-bottom: 12px;
+  }
+  .account-credit-notice {
+    padding: 0 0 12px;
+    color: var(--muted);
+  }
+  .community-income {
+    color: var(--success);
+  }
+  &.account-credits > .workspace-inline-link {
+    margin-bottom: 10px;
+  }
+
+  @media (max-width: 720px) {
+    .membership-hero,
+    .account-detail-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  @media (max-width: 600px) {
+    .membership-hero-copy.workspace-cover {
+      min-height: 188px;
+      background-position:
+        right -12px center,
+        center;
+      background-size:
+        44% auto,
+        cover;
+      > * {
+        max-width: 72%;
+      }
+    }
+
+    .account-usage-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 8px;
+    }
+    .account-usage-card {
+      padding: 12px;
+    }
+    .account-usage-card:last-child {
+      grid-column: 1 / -1;
+    }
+    .account-tab-link {
+      flex: 1;
+      justify-content: center;
+      padding-inline: 4px;
+      font-size: 12px;
+    }
+    .account-tab-link svg {
+      width: 14px;
+    }
+    .membership-comparison {
+      font-size: 12px;
+    }
+  }
+}
+
+/* 付款状态与操作允许换行，钱包共用布局由入口组件加载。 */
+.membership-wallet-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.account-identity-card .wallet-control-flow,
+.account-identity-card .wallet-control-flow > .wallet-controls {
+  display: grid;
+  justify-items: start;
+}
+
+.account-identity-card .wallet-signing-note {
+  max-width: 250px;
+  color: #d8e1f5;
+  font-size: 12px;
+}

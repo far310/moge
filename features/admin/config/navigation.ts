@@ -3,9 +3,7 @@ import {
   Users,
   ReceiptText,
   LayoutTemplate,
-  Bot,
-  CreditCard,
-  GitPullRequest,
+  Settings2,
   ScrollText,
   type LucideIcon,
 } from "lucide-react";
@@ -33,9 +31,7 @@ export const adminGroups: {
   {
     label: "平台设置",
     items: [
-      ["ai", "AI 设置", Bot],
-      ["billing", "支付与权益", CreditCard],
-      ["releases", "配置发布", GitPullRequest],
+      ["settings", "系统配置", Settings2],
       ["audit", "审计日志", ScrollText],
       ["dictionary", "字典管理", ScrollText],
     ],

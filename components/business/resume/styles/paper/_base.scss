@@ -12,6 +12,93 @@
   overflow-wrap: anywhere;
   box-shadow: 0 2px 10px #2533640b;
 }
+
+/* 用户图片在正文下、模板纸面上绘制，连续纸面及独立分页共用同一图层。 */
+.resume-paper[data-paper-has-images] {
+  isolation: isolate;
+}
+
+.resume-paper-images {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: -2;
+
+  > div {
+    position: absolute;
+    inset: 0;
+  }
+}
+
+/* 装饰按照各自的层级绘制，编辑命中层和手柄始终在图片上方。 */
+.resume-paper-decorations {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  pointer-events: none;
+
+  .resume-photo-controls {
+    z-index: 3;
+  }
+}
+
+.resume-paper-decorations .resume-decoration-photo {
+  position: absolute;
+  margin: 0;
+  max-width: none;
+  max-height: none;
+  object-fit: fill;
+  z-index: -1;
+
+  &[data-decoration-layer="front"] {
+    z-index: 1;
+  }
+
+  &[data-image-hit-target] {
+    opacity: 0;
+    // 底层装饰的透明命中区域不能挡住证件照。
+    z-index: 0;
+
+    &[data-decoration-layer="front"] {
+      z-index: 2;
+    }
+
+    &[data-movable] {
+      pointer-events: auto;
+    }
+  }
+}
+
+/* 自由位置沿用原章节的栏位样式，坐标以整张纸为基准。 */
+.resume-free-section {
+  // 流式和绝对定位时都封住标题的外边距，拖动前后的标题位置一致。
+  display: flow-root;
+  position: relative;
+  // 自动宽度沿用当前排版，手动调宽时仍受纸面或原栏的可用空间限制。
+  --resume-free-section-auto-width: auto;
+  --resume-free-section-width: var(--resume-free-section-auto-width);
+  --resume-free-section-max-width: 100%;
+  --resume-free-section-drag-max-width: var(--resume-free-section-max-width);
+  width: var(--resume-free-section-width);
+  max-width: var(--resume-free-section-drag-max-width);
+
+  // 每章有自己的高度下限，正文增多或换行后仍可继续撑高。
+  --resume-free-section-height: 0px;
+  min-height: var(--resume-free-section-height);
+
+  // 拖动和放置时按内容收紧，拖动坐标以右侧移动手柄为锚点，手动宽度优先。
+  &:is([data-section-position], [data-section-dragging]) {
+    --resume-free-section-auto-width: max-content;
+  }
+
+  &[data-section-position] {
+    position: absolute;
+    left: var(--resume-free-section-left, auto);
+    top: var(--resume-free-section-top, auto);
+    z-index: 1;
+  }
+}
 /* 样式组： .resume-paper h1；业务：工作区与编辑器 */
 .resume-paper h1 {
   font-size: 2.55em;
@@ -279,20 +366,20 @@
   z-index: 1;
 }
 /* 样式组： .resume-photo[data-movable]；业务：工作区与编辑器 */
-.resume-photo[data-movable] {
+:is(.resume-photo, .resume-decoration-photo)[data-movable] {
   cursor: grab;
   touch-action: none;
   user-select: none;
 }
 /* 样式组： .resume-photo[data-movable]:hover,；业务：工作区与编辑器 */
-.resume-photo[data-movable]:hover,
+:is(.resume-photo, .resume-decoration-photo)[data-movable]:hover,
 /* 样式组： .resume-photo[data-movable]:focus-visible；业务：工作区与编辑器 */
-.resume-photo[data-movable]:focus-visible {
+:is(.resume-photo, .resume-decoration-photo)[data-movable]:focus-visible {
   outline: 2px solid #4f5ee8;
   outline-offset: 3px;
 }
 /* 样式组： .resume-photo[data-dragging]；业务：工作区与编辑器 */
-.resume-photo[data-dragging] {
+:is(.resume-photo, .resume-decoration-photo)[data-dragging] {
   cursor: grabbing;
 }
 /* 样式组： .resume-photo-controls；业务：工作区与编辑器 */
@@ -305,9 +392,9 @@
   visibility: hidden;
 }
 /* 样式组： .resume-photo[data-movable]:hover + .resume-photo-controls,；业务：工作区与编辑器 */
-.resume-photo[data-movable]:hover + .resume-photo-controls,
+:is(.resume-photo, .resume-decoration-photo)[data-movable]:hover + .resume-photo-controls,
 /* 样式组： .resume-photo[data-movable]:focus + .resume-photo-controls,；业务：工作区与编辑器 */
-.resume-photo[data-movable]:focus + .resume-photo-controls,
+:is(.resume-photo, .resume-decoration-photo)[data-movable]:focus + .resume-photo-controls,
 /* 样式组： .resume-photo-controls:hover,；业务：工作区与编辑器 */
 .resume-photo-controls:hover,
 /* 样式组： .resume-photo-controls:focus-within,；业务：工作区与编辑器 */
@@ -315,6 +402,16 @@
 /* 样式组： .resume-photo-controls[data-active]；业务：工作区与编辑器 */
 .resume-photo-controls[data-active] {
   visibility: visible;
+}
+
+/* 固定后工具条只留下图钉，可在原处解除固定。 */
+.resume-photo-controls[data-locked] {
+  visibility: visible;
+}
+
+.resume-photo-controls .resume-photo-pin[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--accent) 12%, white);
+  color: var(--accent);
 }
 /* 手柄所在的框随照片转动，尺寸菜单保持水平。 */
 .resume-photo-handle-frame {
@@ -350,6 +447,45 @@
   left: 0;
   right: 0;
   height: 12px;
+}
+
+/* 工具条沿图框外缘，固定或解锁时图钉保持在同一侧。 */
+.resume-photo-controls[data-has-pin] .resume-photo-toolbar {
+  left: auto;
+  right: 0;
+  transform: scale(var(--photo-control-scale, 1));
+  transform-origin: bottom right;
+}
+
+.resume-photo-controls[data-toolbar-align="start"] .resume-photo-toolbar {
+  left: 0;
+  right: auto;
+  transform-origin: bottom left;
+
+  .resume-photo-pin {
+    order: -1;
+  }
+}
+
+.resume-photo-controls[data-toolbar-side="below"] .resume-photo-toolbar {
+  top: calc(100% + 12px * var(--photo-control-scale, 1));
+  bottom: auto;
+  transform-origin: top right;
+
+  &::after {
+    top: auto;
+    bottom: 100%;
+  }
+}
+
+.resume-photo-controls[data-toolbar-side="inside"] .resume-photo-toolbar {
+  top: 0;
+  bottom: auto;
+  transform-origin: top right;
+}
+
+.resume-photo-controls[data-toolbar-align="start"]:is([data-toolbar-side="below"], [data-toolbar-side="inside"]) .resume-photo-toolbar {
+  transform-origin: top left;
 }
 /* 样式组： .resume-photo-toolbar > span；业务：工作区与编辑器 */
 .resume-photo-toolbar > span {

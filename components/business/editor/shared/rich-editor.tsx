@@ -42,48 +42,19 @@ import { EditableSkillProgressNode } from "./skill-progress-node-view";
 import { EditableParallelLayoutNode } from "./parallel-layout-node-view";
 import { ResumeIconNode } from "@/components/business/resume/resume-icon-node";
 import { useNotice } from "@/components/common/feedback/notice-provider";
-import { isResumeImageDataUrl, normalizeResumeImageUrl, resumeMarkdownLimit } from "@/features/resume/markdown/image";
+import { normalizeResumeImageUrl, resumeMarkdownLimit } from "@/features/resume/markdown/image";
+import { readInlineImage } from "@/features/resume/rendering/read-inline-image";
 import { Dialog } from "@/components/ui/overlay/dialog";
 import { Button, TextField, Label, Input, FieldError } from "@heroui/react";
+import { handleStructuredDelete } from "@/features/editor/content/structured-delete";
 import { syncMarkdown } from "@/features/editor/content/markdown-sync";
 import { MarkdownHighlight, MarkdownTextColor } from "@/features/editor/content/markdown-text-colors";
+import { MarkdownInlineHtml } from "@/features/editor/content/markdown-inline-html";
 import { MarkdownTextFont } from "@/features/editor/content/markdown-text-font";
 import { MarkdownTextSize } from "@/features/editor/content/markdown-text-size";
 import { MarkdownListItem, MarkdownOrderedList } from "@/features/editor/content/markdown-ordered-list";
 import { SimpleLayoutRows } from "../v2/template/simple-layout-rows";
 import { ImageUploadNode } from "../v2/template/tiptap-node/image-upload-node";
-
-/** 读取本地位图。大图压缩成适合存入 Markdown 的图片，尽量保留透明背景。 */
-async function readInlineImage(file: File, _progress?: unknown, signal?: AbortSignal) {
-  const source = await new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => typeof reader.result === "string" ? resolve(reader.result) : reject(new Error("图片读取失败"));
-    reader.onerror = () => reject(new Error("图片读取失败"));
-    reader.readAsDataURL(file);
-  });
-  signal?.throwIfAborted();
-  if (!isResumeImageDataUrl(source)) throw new Error("请选择 PNG、JPEG、WebP 或其他位图格式");
-  if (source.length <= 90_000) return source;
-
-  const bitmap = await createImageBitmap(file);
-  try {
-    signal?.throwIfAborted();
-    const canvas = document.createElement("canvas");
-    const context = canvas.getContext("2d");
-    if (!context) throw new Error("当前浏览器无法压缩图片，请使用图片地址");
-    for (const maxSide of [960, 640, 400, 240]) {
-      const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
-      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-      const compressed = canvas.toDataURL("image/webp", 0.78);
-      if (compressed.length <= 90_000 && isResumeImageDataUrl(compressed)) return compressed;
-    }
-    throw new Error("图片压缩后仍然过大，请使用图片地址");
-  } finally {
-    bitmap.close();
-  }
-}
 
 /** 可视化模板共用现有编辑实例和简历工具操作。 */
 export type VisualSurfaceProps = {
@@ -162,7 +133,9 @@ export function RichEditor({
       EditableParallelLayoutNode,
       // 可视化分栏共用一行，原稿仍保留独立的 Markdown 围栏。
       SimpleLayoutRows,
+      // 本地视图沿用协作 schema 中的手写行内 HTML 节点。
       RawHtml,
+      MarkdownInlineHtml,
       ResumeIconNode,
       EditableSkillProgressNode,
       SkillProgressLabel,
@@ -220,6 +193,8 @@ export function RichEditor({
     immediatelyRender: false,
     editable,
     editorProps: {
+      // 先处理独立块边界，防止默认连接命令拆散原稿结构。
+      handleKeyDown: handleStructuredDelete,
       // 查找命令的滚动由搜索面板处理，避免 ProseMirror 另外滚回原正文选区。
       handleScrollToSelection: (view) => {
         const panel = view.dom.closest(".rich-scroll")?.querySelector(".simple-editor-search-panel[data-open='true']");

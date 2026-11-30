@@ -1,0 +1,44 @@
+/* 原图 2-001。浅蓝肖像栏与独立的右侧经历栏。 */
+.resume-paper {
+  padding: 0;
+  background-image: linear-gradient(
+    to right,
+    #d8e9ea calc(100% * var(--resume-left-ratio)),
+    #fff calc(100% * var(--resume-left-ratio))
+  );
+  color: #293537;
+}
+.resume-paper .resume-two-column {
+  --resume-column-gap: 0px;
+}
+.resume-paper .resume-two-column [data-column="left"] {
+  padding: 204px 24px 42px;
+}
+.resume-paper .resume-two-column [data-column="right"] {
+  padding: 65px 44px 45px 32px;
+}
+.resume-paper .resume-two-column [data-column="left"] h1 {
+  font-size: 24px;
+  color: #29464c;
+}
+.resume-paper .resume-two-column [data-column="left"] h2 {
+  font-size: 11px;
+}
+.resume-paper h2 {
+  font-size: 12px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  border-color: #8facb1;
+  margin: 22px 0 10px;
+}
+.resume-paper h3 {
+  color: #283438;
+}
+.resume-paper .resume-photo {
+  border-radius: 0;
+}
+
+/* 本版已为可拖动照片预留位置，关闭额外的浮动绕排。 */
+.resume-paper .resume-photo-space {
+  display: none;
+}

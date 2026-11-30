@@ -1,9 +1,0 @@
-// 137 · 商务细线 · 居中
-// 正中页名、右上证件照、贯穿全宽的细线标题。
-
-.resume-paper[data-paper-variant="formal-line"] {
-  .resume-page-header { text-align: center; padding-inline: 86px; }
-  .resume-page-header h1 { font-size: 2em; color: #26221e; }
-  h2 { border-color: #817568; color: #302a25; font-size: 1.23em; }
-  .resume-photo { border-radius: 0; }
-}

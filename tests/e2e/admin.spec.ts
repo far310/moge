@@ -32,7 +32,7 @@ async function authenticated(browser: Browser, role = "owner") {
   ]);
   return context;
 }
-test("独立后台：路由、服务端筛选、统一草稿、冲突保护与发布", async ({
+test("独立后台：路由、服务端筛选、系统配置即时生效与冲突保护", async ({
   browser,
 }) => {
   test.setTimeout(90000);
@@ -52,10 +52,10 @@ test("独立后台：路由、服务端筛选、统一草稿、冲突保护与�
       page.getByRole("navigation", { name: "工作台导航" }),
     ).toHaveCount(0);
     await page
-      .getByRole("link", { name: "AI 设置", exact: true })
+      .getByRole("link", { name: "系统配置", exact: true })
       .first()
       .click();
-    await expect(page).toHaveURL(/\/admin\/ai$/);
+    await expect(page).toHaveURL(/\/admin\/settings$/);
     await page
       .getByLabel("服务商显示名称", { exact: true })
       .fill("隔离验收 AI 服务");
@@ -66,7 +66,7 @@ test("独立后台：路由、服务端筛选、统一草稿、冲突保护与�
     await page
       .getByLabel("任务提示词", { exact: true })
       .fill("仅优化语言，保留事实。");
-    const enabled = page.getByRole("checkbox", {
+    const enabled = page.getByRole("switch", {
       name: "启用此任务",
       exact: true,
     });
@@ -83,12 +83,14 @@ test("独立后台：路由、服务端筛选、统一草稿、冲突保护与�
     await expect(
       page.getByLabel("服务商显示名称", { exact: true }),
     ).toHaveValue("隔离验收 AI 服务");
-    await page.getByRole("button", { name: "保存到平台草稿" }).click();
+    await page.getByRole("button", { name: "保存配置" }).click();
     await expect(
-      page.getByRole("button", { name: "保存到平台草稿" }),
+      page.getByRole("button", { name: "保存配置" }),
     ).toBeDisabled();
     const stale = await context.newPage();
+    // 旧 AI 链接仍打开同一系统配置页的默认标签。
     await stale.goto("/admin/ai");
+    await expect(stale).toHaveURL(/\/admin\/settings$/);
     await expect(
       stale.getByLabel("服务商显示名称", { exact: true }),
     ).toHaveValue("隔离验收 AI 服务");
@@ -100,64 +102,38 @@ test("独立后台：路由、服务端筛选、统一草稿、冲突保护与�
       "仅优化语言，保留事实。",
     );
     await expect(
-      stale.getByRole("checkbox", { name: "启用此任务", exact: true }),
+      stale.getByRole("switch", { name: "启用此任务", exact: true }),
     ).not.toBeChecked();
     await stale.getByRole("tab", { name: "简历诊断", exact: true }).click();
-    await page.getByRole("link", { name: "支付与权益", exact: true }).click();
-    await page.getByLabel("免费用户简历份数", { exact: true }).fill("4");
-    await page.getByRole("button", { name: "保存到平台草稿" }).click();
+    await page.getByRole("tab", { name: "支付与权益", exact: true }).click();
+    await page.getByRole("textbox", { name: "免费用户简历份数", exact: true }).fill("4");
+    await page.getByRole("button", { name: "保存配置" }).click();
     await expect(
-      page.getByRole("button", { name: "保存到平台草稿" }),
+      page.getByRole("button", { name: "保存配置" }),
     ).toBeDisabled();
     await page.reload();
     await expect(
-      page.getByLabel("免费用户简历份数", { exact: true }),
+      page.getByRole("textbox", { name: "免费用户简历份数", exact: true }),
     ).toHaveValue("4");
-    const publicBefore = await (
+    const effectiveConfig = await (
       await context.request.get("/api/platform/status")
     ).json();
-    expect(publicBefore.config.quotas.freeCount).toBe(3);
+    expect(effectiveConfig.config.quotas.freeCount).toBe(4);
+    expect(effectiveConfig.config.ai.diagnose.name).toBe("隔离验收 AI 服务");
     await stale
       .getByLabel("服务商显示名称", { exact: true })
       .fill("旧标签页不应覆盖");
     const rejected = stale.waitForResponse(
       (r) =>
-        r.url().endsWith("/admin/workspace") &&
+        r.url().endsWith("/admin/config") &&
         r.request().method() === "PATCH",
     );
-    await stale.getByRole("button", { name: "保存到平台草稿" }).click();
+    await stale.getByRole("button", { name: "保存配置" }).click();
     expect((await rejected).status()).toBe(409);
     await expect(
       stale.getByLabel("服务商显示名称", { exact: true }),
     ).toHaveValue("旧标签页不应覆盖");
     await stale.close();
-    await page
-      .getByRole("link", { name: "配置发布", exact: true })
-      .first()
-      .click();
-    await expect(
-      page.getByRole("heading", { name: "配置发布", exact: true }),
-    ).toBeVisible();
-    await expect(page.getByRole("grid").first()).toContainText(
-      "隔离验收 AI 服务",
-    );
-    await expect(page.getByRole("grid").first()).toContainText("免费简历份数");
-    await expect(
-      page.getByRole("button", { name: "确认发布", exact: true }),
-    ).toBeDisabled();
-    await page.getByRole("button", { name: "测试当前草稿" }).click();
-    await expect(
-      page.getByRole("button", { name: "确认发布", exact: true }),
-    ).toBeEnabled();
-    await page.getByRole("button", { name: "确认发布", exact: true }).click();
-    await page.getByRole("button", { name: "确认操作", exact: true }).click();
-    await expect(
-      page.getByText("当前没有待发布变更", { exact: true }),
-    ).toBeVisible();
-    const publicAfter = await (
-      await context.request.get("/api/platform/status")
-    ).json();
-    expect(publicAfter.config.quotas.freeCount).toBe(4);
     await page.getByRole("link", { name: "模板管理", exact: true }).click();
     await page.getByLabel("搜索列表", { exact: true }).fill("全栈");
     await page.getByRole("button", { name: "搜索", exact: true }).click();
@@ -197,7 +173,8 @@ test("独立后台：路由、服务端筛选、统一草稿、冲突保护与�
     await page
       .getByLabel("处理原因", { exact: true })
       .fill("隔离测试：验证会员调整审计");
-    await page.getByRole("button", { name: "确认调整并记录审计" }).click();
+    // 初始会员状态决定确认按钮显示授予还是撤销。
+    await page.getByRole("button", { name: /^确认(?:授予|撤销) VIP$/ }).click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
     await page.getByRole("link", { name: "审计日志", exact: true }).click();
     await expect(
@@ -228,7 +205,7 @@ test("独立后台：路由、服务端筛选、统一草稿、冲突保护与�
       page.getByRole("heading", { name: "支付与权益" }),
     ).toBeVisible();
     await expect(
-      page.getByLabel("免费用户简历份数", { exact: true }),
+      page.getByRole("textbox", { name: "免费用户简历份数", exact: true }),
     ).toHaveValue("4");
     expect(
       await page.evaluate(
@@ -271,7 +248,7 @@ test("后台登录与普通钱包权限隔离", async ({ browser }) => {
     ).toBeVisible();
     await expect(page.getByRole("navigation")).toHaveCount(0);
     expect(
-      (await anonymous.request.get("/api/platform/admin/workspace")).status(),
+      (await anonymous.request.get("/api/platform/admin/config")).status(),
     ).toBe(401);
     const other = await peer.newPage();
     await other.goto("/admin/orders");

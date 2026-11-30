@@ -1,0 +1,31 @@
+/* 5-031 原稿预览为空白，依据 Word 的可见蓝色列、分隔线和照片跨格设置。 */
+.resume-paper {
+  color: #303c49;
+}
+.resume-paper h1 {
+  margin: 25px 0 17px;
+  color: #243746;
+  text-align: center;
+  font-size: 26px;
+  letter-spacing: 4px;
+}
+.resume-paper table {
+  margin: 0;
+  border: 1px solid #9ba9b5;
+  border-bottom: 0;
+  border-right: 0;
+  border-radius: 0;
+  font-size: 12px;
+}
+.resume-paper table tbody tr td,
+.resume-paper table tbody tr:nth-child(even) td {
+  padding: 6px 8px;
+  background-color: #ffffff;
+  border: 0;
+  border-right: 1px solid #9ba9b5;
+  border-bottom: 1px solid #9ba9b5;
+}
+.resume-paper table tbody tr:nth-child(n + 11) td {
+  padding-top: 11px;
+  padding-bottom: 11px;
+}

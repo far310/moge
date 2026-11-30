@@ -6,7 +6,7 @@ import { requireThat } from "@/server/http/problem";
 import { hash } from "@/server/security/crypto";
 import { bytesOf } from "@/server/services/resume/byte-size";
 import { getConfig } from '../settings/config';
-import { communityDraftSchema } from "@/features/templates/community/community";
+import { communityDraftSchema, newCommunityDraft } from "@/features/templates/community/community";
 import type { CommunityDraft } from "@/types/business/templates/community";
 import { createResume } from "@/features/resume/model/model";
 import type { Resume } from "@/types/business/resume/model";
@@ -50,8 +50,11 @@ async function editable(tx: TX, user: User, id: string) {
   requireThat(!u.submissionPaused,403,'该账号的模板投稿已暂停，请联系平台处理','SUBMISSION_PAUSED');
   return t;
 }
-export async function newSubmission(user: User, sourceId?: string) {
-  let draft: CommunityDraft = {name:'我的原创模板',description:'',category:'通用',markdown:'# 示例姓名\n\n## 个人简介\n请填写不包含私人信息的示例内容。',appearance:createResume('', '').appearance,price:0};
+/** 首次保存可以直接提交工作台内容，也可从本人简历另存为独立的投稿草稿。 */
+export async function newSubmission(user: User, sourceId?: string, value?: unknown, requestId?: string) {
+  requireThat(!sourceId || value === undefined, 400, '请选择导入简历或保存新稿件');
+  let draft: CommunityDraft =
+    value === undefined ? newCommunityDraft : await prepareSubmission(user, value);
   if (sourceId) {
     const d = await owner(user,sourceId);
     requireThat(d.sourceKind !== 'community',409,'社区模板创建的简历不能再次投稿，请提交原创版式');
@@ -59,22 +62,43 @@ export async function newSubmission(user: User, sourceId?: string) {
     draft = {...draft,name:live.title,markdown:live.markdown,appearance:live.appearance};
     draft = await freezeAssets(user,draft) as CommunityDraft;
   }
-  return db().transaction(async tx => {
-    await lock(tx,'user:'+user.id);
-    const [u]=await tx.select().from(users).where(eq(users.id,user.id));
-    requireThat(!u.submissionPaused,403,'模板投稿已暂停');
-    if (sourceId) { const d=await owner(user,sourceId,tx); requireThat(d.sourceKind!=='community',409,'不接受社区模板衍生投稿'); }
-    const [saved] = await tx.insert(templates).values({authorId:user.id,sourceDocumentId:sourceId,draft}).returning();
-    return {id:saved.id};
+  return db().transaction(tx => {
+    /** 在同一事务中检查账号权限并创建独立稿件。 */
+    async function insertDraft() {
+      await lock(tx,'user:'+user.id);
+      const [u]=await tx.select().from(users).where(eq(users.id,user.id));
+      requireThat(!u.submissionPaused,403,'模板投稿已暂停');
+      if (sourceId) { const d=await owner(user,sourceId,tx); requireThat(d.sourceKind!=='community',409,'不接受社区模板衍生投稿'); }
+      const [saved] = await tx.insert(templates).values({authorId:user.id,sourceDocumentId:sourceId,draft}).returning();
+      return {id:saved.id};
+    }
+    // 同一工作台首次保存遇到断线时，可用原请求标识重试。
+    return requestId
+      ? idempotent(tx, user.id, 'community-draft:' + requestId, { sourceId, value }, insertDraft)
+      : insertDraft();
   });
 }
-export async function saveSubmission(user: User,id: string,value: unknown,expected: number) {
+/** 校验价格和素材。旧草稿继承公共主题，新工作台保留用户明确保存的样式。 */
+async function prepareSubmission(user: User, value: unknown) {
   const parsed=communityDraftSchema.parse(value), c=await getConfig();
   requireThat(parsed.price<=c.credits.maxTemplatePrice,400,'价格超过平台当前积分上限');
   const themes=await publishedThemes(),theme=themes.find(t=>t.id===parsed.appearance.theme);
   requireThat(theme,400,'请选择平台公共主题');
-  const draft=await freezeAssets(user,{...parsed,appearance:{...parsed.appearance,layout:parsed.appearance.layout||theme.style,css:parsed.appearance.css||theme.css}}) as CommunityDraft;
+  const draft=await freezeAssets(user,{
+    ...parsed,
+    appearance: parsed.appearance.templateBaseStyle ? parsed.appearance : {
+      ...parsed.appearance,
+      layout: parsed.appearance.layout ?? theme.style,
+      css: parsed.appearance.css || theme.css,
+    },
+  });
   validateMaterials(draft);
+  return draft;
+}
+
+/** 保存当前稿件修订，已锁定或过期的编辑必须重新读取。 */
+export async function saveSubmission(user: User,id: string,value: unknown,expected: number) {
+  const draft = await prepareSubmission(user, value);
   return db().transaction(async tx=>{
     await lock(tx,'template:'+id);
     const t=await editable(tx,user,id);
@@ -84,6 +108,7 @@ export async function saveSubmission(user: User,id: string,value: unknown,expect
     return saved;
   });
 }
+/** 锁定作者确认过的草稿修订，审核队列只接受尚未发布的版本。 */
 export async function submit(user: User,id: string,expected: number,confirmed: boolean) {
   requireThat(confirmed,400,'请先预览并确认隐私清理、原创和公开授权');
   const config=await getConfig();
@@ -91,6 +116,11 @@ export async function submit(user: User,id: string,expected: number,confirmed: b
     await lock(tx,'template:'+id);
     const t=await editable(tx,user,id);
     requireThat(t.draftRevision===expected && t.status!=='pending',409,'稿件已变化，请重新预览确认');
+    if (t.publishedVersion) {
+      const [published] = await tx.select({ revision: versions.revision })
+        .from(versions).where(eq(versions.id, t.publishedVersion));
+      requireThat(published?.revision !== expected, 409, '当前版本已审核通过，请保存修改后再提交', 'ALREADY_PUBLISHED');
+    }
     const draft=communityDraftSchema.parse(t.draft); validateMaterials(draft);
     requireThat(draft.price<=config.credits.maxTemplatePrice,409,'价格超过当前上限，请调整后提交');
     await tx.update(templates).set({status:'pending',submittedRevision:expected,reviewReason:'',updatedAt:new Date()}).where(eq(templates.id,id));
@@ -119,7 +149,9 @@ export async function review(admin: User,id: string,revision: number,approve: bo
     let versionId=t.publishedVersion;
     if (approve) {
       validateMaterials(t.draft);
-      const [v]=await tx.insert(versions).values({templateId:id,revision,value:t.draft}).returning();
+      // 暂存样式用于切换预设后的恢复，不进入公开快照或下载源码。
+      const { customAppearance: _customAppearance, ...value } = t.draft;
+      const [v]=await tx.insert(versions).values({templateId:id,revision,value}).returning();
       versionId=v.id;
     }
     await tx.update(templates).set({status:approve?'draft':'returned',reviewReason:reason,publishedVersion:versionId,
@@ -211,11 +243,31 @@ export async function acquire(user: User,id: string,versionId: string,price: num
     return {id:d.id};
   }));
 }
+/** 读取本人独立稿件和已发布快照的修订号，便于作者区分修改稿与已审版本。 */
+export async function authorSubmission(user: User, id: string) {
+  const [row] = await db().select({
+    draft: templates,
+    publishedRevision: versions.revision,
+    publishedValue: versions.value,
+  })
+    .from(templates).leftJoin(versions, eq(templates.publishedVersion, versions.id))
+    .where(and(eq(templates.id, id), eq(templates.authorId, user.id)));
+  requireThat(row, 404, '投稿不存在');
+  return {
+    ...row.draft,
+    publishedRevision: row.publishedRevision,
+    defaultAppearance: row.publishedValue?.appearance,
+  };
+}
+
+/** 返回作者的稿件状态和使用收益，附带已发布快照修订号。 */
 export async function authorList(user: User) {
-  const rows=await db().select().from(templates).where(eq(templates.authorId,user.id)).orderBy(desc(templates.updatedAt));
+  const rows=await db().select({ draft: templates, publishedRevision: versions.revision })
+    .from(templates).leftJoin(versions, eq(templates.publishedVersion, versions.id))
+    .where(eq(templates.authorId,user.id)).orderBy(desc(templates.updatedAt));
   const stats=await db().select().from(useStats());
   const earnings=await db().select().from(creditLedger).where(and(eq(creditLedger.userId,user.id),or(eq(creditLedger.kind,'receipt'),eq(creditLedger.kind,'subsidy'))));
-  return rows.map(t=>({...t,uses:Number(stats.find(s=>s.templateId===t.id)?.uses)||0,
+  return rows.map(({ draft: t, publishedRevision })=>({...t,publishedRevision,uses:Number(stats.find(s=>s.templateId===t.id)?.uses)||0,
     earned:earnings.filter(e=>e.templateId===t.id).reduce((n,e)=>n+e.amount,0),
     subsidies:earnings.filter(e=>e.templateId===t.id && e.kind==='subsidy').reduce((n,e)=>n+e.amount,0)}));
 }

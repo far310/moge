@@ -1,0 +1,804 @@
+/* 目录页减少顶栏下方的留白，让两个来源共用紧凑的首屏。 */
+.mg-workspace .workspace-view > .page-content.template-library {
+  padding-top: clamp(8px, 1.3vw, 16px);
+}
+
+/* 模板目录与预览沿用墨格折页、蓝紫色与冷白纸面。 */
+.template-library {
+  --template-line: color-mix(in oklab, var(--accent) 13%, var(--separator));
+  --template-interaction-ease: cubic-bezier(0.23, 1, 0.32, 1);
+
+  /* 封面复用工作台渐变，插画只占桌面封面右侧，给标题和操作留出空间。 */
+  .template-library-cover.workspace-cover {
+    display: grid;
+    align-items: center;
+    margin-bottom: 12px;
+    padding: clamp(16px, 2vw, 28px);
+    background:
+      url("/workspace/template-layouts.webp") right 7% center / auto 112% no-repeat,
+      var(--workspace-cover);
+
+    h1 {
+      font-size: clamp(24px, 3vw, 34px);
+      font-weight: 750;
+      line-height: 1.2;
+    }
+    p {
+      margin-top: 6px;
+      font-size: 14px;
+      text-wrap: pretty;
+    }
+    .workspace-action-link {
+      min-height: 44px;
+      margin-top: 10px;
+    }
+  }
+  .template-library-cover-copy {
+    min-width: 0;
+    max-width: 54%;
+  }
+
+  /* 来源和发布入口分开后，窄屏页签可以平分整行。 */
+  .template-catalog-tabs {
+    gap: 0;
+    > .tabs__panel {
+      margin: 0;
+      padding: 12px 0 0;
+    }
+  }
+  .template-catalog-nav {
+    border-bottom: 1px solid var(--separator);
+  }
+  .template-source-switch.tabs__list {
+    min-width: 0;
+    max-width: 100%;
+    gap: 16px;
+    padding: 0;
+    .tabs__tab {
+      width: auto;
+      min-height: 48px;
+      gap: 6px;
+      padding-inline: 10px;
+      border-radius: 8px;
+      color: var(--muted);
+      font-weight: 650;
+      white-space: nowrap;
+      @media (hover: hover) {
+        &[data-hovered]:not([data-selected]) {
+          color: var(--foreground);
+          opacity: 1;
+        }
+      }
+    }
+    .tabs__tab[data-selected] {
+      color: var(--accent);
+    }
+    .tabs__indicator {
+      border-radius: 0;
+      background: transparent;
+      box-shadow: none;
+      &::after {
+        position: absolute;
+        inset: auto 0 0;
+        width: 28px;
+        height: 2px;
+        margin-inline: auto;
+        border-radius: 2px 2px 0 0;
+        background: var(--accent);
+        content: "";
+      }
+    }
+    /* HeroUI 负责位置衔接；仅滑动选中线，内容和触控目标保持稳定。 */
+    @media (prefers-reduced-motion: no-preference) {
+      .tabs__indicator {
+        transition-duration: 180ms;
+        transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+      }
+    }
+  }
+
+  /* 搜索和筛选与结果总数共用一行，目录首屏给模板纸面留出空间。 */
+  .template-platform-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 16px;
+    margin-bottom: 12px;
+  }
+  .template-platform-summary,
+  .template-platform-controls {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .template-platform-summary {
+    white-space: nowrap;
+    > span {
+      color: var(--muted);
+      font-size: 12px;
+      font-variant-numeric: tabular-nums;
+    }
+  }
+  .template-platform-controls {
+    flex: 0 1 356px;
+    .mg-search {
+      flex: 1;
+      min-width: 0;
+    }
+    .search-field__group,
+    .select__trigger {
+      min-height: 40px;
+      border: 1px solid var(--template-line);
+      border-radius: 10px;
+      background: var(--surface);
+      box-shadow: none;
+    }
+    .search-field__group:focus-within {
+      border-color: var(--accent);
+    }
+  }
+
+  /* 复用早期的两行筛选结构，只有选中项带底色，减少边框的视觉密度。 */
+  .template-inline-filter {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    margin-bottom: 8px;
+    padding: 8px 12px;
+    border: 1px solid var(--template-line);
+    border-radius: 12px;
+    background: var(--surface);
+  }
+  .template-facet-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .template-facet-search {
+    flex: 0 1 248px;
+    min-width: 0;
+    .mg-search {
+      width: 100%;
+    }
+    .search-field__group {
+      min-height: 40px;
+      border: 1px solid var(--template-line);
+      border-radius: 10px;
+      background: var(--surface);
+      box-shadow: none;
+      &:focus-within {
+        border-color: var(--accent);
+      }
+    }
+  }
+  .template-facet-row {
+    display: grid;
+    grid-template-columns: 64px minmax(0, 1fr);
+    align-items: center;
+    gap: 4px 12px;
+    min-width: 0;
+    > span {
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 650;
+    }
+    .studio-segments {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: flex-start;
+      min-width: 0;
+      width: 100%;
+      gap: 4px 8px;
+      padding: 0;
+      background: transparent;
+    }
+    .toggle-button {
+      flex: none;
+      min-height: 36px;
+      padding-inline: 9px;
+      border: 1px solid transparent;
+      border-radius: 8px;
+      background: transparent;
+      color: var(--muted);
+      &[data-selected] {
+        border-color: color-mix(
+          in oklab,
+          var(--accent) 25%,
+          var(--template-line)
+        );
+        background: var(--workspace-tint);
+        color: var(--accent);
+      }
+      @media (hover: hover) {
+        &[data-hovered]:not([data-selected]) {
+          background: var(--surface-secondary);
+        }
+      }
+    }
+  }
+  .template-facet-results {
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+    min-height: 32px;
+    color: var(--muted);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    .template-clear-filters {
+      min-height: 32px;
+      padding-inline: 6px;
+      color: var(--accent);
+    }
+  }
+
+  /* 社区和平台共用结果标题与搜索样式，社区的排序和获取条件维持原交互。 */
+  .template-community-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px 12px;
+    .template-platform-controls {
+      flex: 0 1 310px;
+      min-width: 0;
+      .studio-select {
+        flex: 0 1 134px;
+        min-width: 0;
+        .select__trigger {
+          width: 100%;
+          white-space: nowrap;
+        }
+      }
+    }
+  }
+  .template-community-access.studio-segments {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 4px;
+    padding: 0;
+    background: transparent;
+    .toggle-button {
+      min-height: 36px;
+      border: 1px solid var(--template-line);
+      border-radius: 8px;
+      background: var(--surface);
+      color: var(--muted);
+    }
+    .toggle-button[data-selected] {
+      border-color: color-mix(in oklab, var(--accent) 34%, var(--separator));
+      background: var(--workspace-tint);
+      color: var(--accent);
+    }
+  }
+
+  .template-grid,
+  .community-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 222px), 1fr));
+    gap: 16px;
+  }
+
+  .template-load-more,
+  .community-pagination {
+    display: flex;
+    margin: 18px auto 0;
+  }
+  .community-pagination {
+    justify-content: center;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  /* 卡片外壳与内嵌纸台各有边界，真实简历仍是卡片的主体。 */
+  .template-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    border: 1px solid color-mix(in oklab, var(--foreground) 13%, var(--surface));
+    border-radius: 18px;
+    background: var(--surface);
+    box-shadow:
+      0 2px 4px color-mix(in oklab, var(--foreground) 5%, transparent),
+      0 9px 18px -14px color-mix(in oklab, var(--foreground) 28%, transparent);
+    isolation: isolate;
+    overflow: clip;
+
+    &:focus-within {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+  }
+
+  /* ID 驱动的压纹只出现在纸台外缘，保持简历纸面本身的颜色和排版。 */
+  .template-folio {
+    position: relative;
+    display: grid;
+    align-items: center;
+    margin: 8px 8px 0;
+    padding: clamp(10px, 1vw, 18px) clamp(10px, 1.3vw, 20px);
+    border: 1px solid var(--template-line);
+    border-radius: 12px;
+    overflow: clip;
+    background: color-mix(in oklab, var(--accent) 5%, var(--surface-secondary));
+  }
+
+  .template-folio::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    opacity: 0.78;
+    background:
+      var(--folio-impressions),
+      linear-gradient(
+        var(--folio-angle),
+        color-mix(in oklab, var(--surface) 42%, transparent) var(--folio-fold),
+        color-mix(in oklab, var(--accent) 9%, transparent) var(--folio-fold)
+      );
+  }
+  .template-folio-paper {
+    position: relative;
+    min-width: 0;
+    border-radius: 4px;
+    overflow: hidden;
+    background: #fff;
+    box-shadow:
+      0 5px 18px #24346029,
+      0 0 0 1px #1d2c4f12;
+  }
+  .template-stage {
+    position: relative;
+    container-type: inline-size;
+    overflow: hidden;
+  }
+  .template-cover {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+  .template-paper-scale {
+    position: absolute;
+    inset: 0 auto auto 0;
+    width: var(--template-paper-width, 794px);
+    transform: scale(0.25);
+    transform: scale(tan(atan2(100cqw, var(--template-paper-width, 794px))));
+    transform-origin: left top;
+  }
+
+  .template-card-info {
+    display: grid;
+    gap: 5px;
+    padding: 12px 13px 9px;
+  }
+  .template-card-info h3 {
+    line-height: 1.35;
+    font-size: 14px;
+    font-weight: 700;
+    overflow-wrap: anywhere;
+  }
+  .template-card-meta {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 9px;
+    color: var(--muted);
+    font-size: 11px;
+  }
+  .template-card-author {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    overflow-wrap: anywhere;
+  }
+  .template-card-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    margin: auto 13px 0;
+    padding: 5px 0;
+    border-top: 1px solid var(--template-line);
+  }
+
+  .template-access {
+    padding: 2px 7px;
+    border-radius: 7px;
+    background: var(--workspace-tint);
+    color: var(--accent);
+    font-size: 11px;
+    font-weight: 650;
+    white-space: nowrap;
+  }
+  .template-card-trigger {
+    position: static;
+    gap: 4px;
+    min-height: 36px;
+    padding-inline: 8px;
+    border-radius: 8px;
+    background: var(--workspace-tint);
+    color: var(--accent);
+    font-size: 12px;
+    font-weight: 650;
+    transform: none;
+
+    &::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      z-index: 2;
+    }
+    &[data-hovered] {
+      background: color-mix(in oklab, var(--accent) 14%, var(--surface));
+    }
+    &[data-pressed] {
+      transform: none;
+    }
+  }
+
+  /* 指针经过时纸面轻微抬起，触屏和键盘的状态变化保持即时。 */
+  @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+    .template-folio-paper {
+      transition: transform 145ms var(--template-interaction-ease);
+    }
+    .template-card:hover .template-folio-paper {
+      transform: translateY(-2px);
+    }
+    .template-card:has(.template-card-trigger[data-pressed])
+      .template-folio-paper {
+      transform: scale(0.985);
+    }
+  }
+
+  @media (max-width: 850px) {
+    /* 侧栏收起后，封面用完整宽度容纳文字和发布入口。 */
+    .template-library-cover.workspace-cover {
+      background: var(--workspace-cover);
+    }
+    .template-library-cover-copy {
+      max-width: 100%;
+    }
+  }
+
+  @media (max-width: 620px) {
+    .template-source-switch.tabs__list {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      width: 100%;
+      gap: 8px;
+      .tabs__tab {
+        min-height: 44px;
+        gap: 5px;
+        padding-inline: 6px;
+        font-size: 13px;
+        svg {
+          width: 14px;
+        }
+      }
+    }
+    /* 手机筛选保留完整标签，允许换行并加大触控区域。 */
+    .template-inline-filter {
+      gap: 6px;
+      padding: 8px 10px;
+    }
+    .template-facet-row {
+      grid-template-columns: minmax(0, 1fr);
+      .studio-segments {
+        gap: 0 4px;
+      }
+      .toggle-button {
+        min-height: 44px;
+        max-width: 100%;
+        padding-inline: 6px;
+        font-size: 12px;
+      }
+    }
+    .template-facet-toolbar {
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 10px;
+    }
+    .template-facet-search {
+      flex: 1 1 145px;
+      .search-field__group {
+        min-height: 44px;
+      }
+    }
+    .template-facet-results .template-clear-filters {
+      min-height: 44px;
+    }
+    .template-community-controls {
+      flex: 0 0 100%;
+      justify-content: flex-start;
+      order: -1;
+      .template-platform-controls {
+        flex-basis: 100%;
+        order: 0;
+      }
+    }
+    /* 手机先放可操作的整行工具，再以简短的结果标题衔接纸面网格。 */
+    .template-platform-controls {
+      flex-basis: 100%;
+      order: -1;
+      .search-field__group,
+      .select__trigger {
+        min-height: 44px;
+      }
+    }
+    .template-community-access.studio-segments .toggle-button,
+    .template-card-trigger {
+      min-height: 44px;
+    }
+    .template-grid,
+    .community-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+    .template-card {
+      border-radius: 14px;
+    }
+    .template-card-info {
+      padding: 9px 10px 7px;
+    }
+    .template-folio {
+      margin: 6px 6px 0;
+      padding: 9px;
+      border-radius: 9px;
+    }
+    .template-card-footer {
+      margin-inline: 10px;
+    }
+  }
+
+  /* 超窄屏让搜索和排序各占一行，避免输入区被排序控件压缩。 */
+  @media (max-width: 360px) {
+    .template-community-controls .template-platform-controls {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  @media (max-width: 340px) {
+    .template-grid,
+    .community-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+}
+
+/* 社区预览保留服务端纸面宽度，缩放发生在外部承托区域。 */
+.community-preview {
+  container-type: inline-size;
+  overflow: hidden;
+  aspect-ratio: 794 / 1123;
+  background: var(--background);
+
+  .community-preview-content {
+    width: 794px;
+    zoom: min(1, tan(atan2(100cqw, 794px)));
+    margin-inline: auto;
+  }
+
+  &.is-large {
+    aspect-ratio: auto;
+    overflow: visible;
+  }
+  > p {
+    padding: 12px;
+    color: var(--muted);
+  }
+}
+
+/* 预览标题和使用入口固定在外侧，纸面、源码及资料在中间区域阅读。 */
+.template-preview-backdrop {
+  background: #0f172a85;
+}
+.template-preview-container.modal__container {
+  padding: clamp(12px, 3vw, 38px);
+}
+
+.template-preview-dialog.modal__dialog {
+  max-width: 1080px;
+  padding: 0;
+  border: 1px solid color-mix(in oklab, var(--accent) 18%, var(--separator));
+  border-radius: 20px;
+  background: var(--surface);
+}
+
+.template-preview-dialog {
+  .modal__header,
+  .modal__footer {
+    flex: none;
+    padding: 14px clamp(14px, 2.5vw, 24px);
+  }
+  .modal__header {
+    padding-inline-end: 54px;
+    border-bottom: 1px solid var(--separator);
+  }
+  .modal__heading {
+    font-size: clamp(17px, 2vw, 22px);
+    font-weight: 720;
+    overflow-wrap: anywhere;
+  }
+  .template-preview-description {
+    color: var(--muted);
+    font-size: 12px;
+    overflow-wrap: anywhere;
+  }
+  .modal__footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    border-top: 1px solid var(--separator);
+  }
+  .modal__body {
+    padding: 14px clamp(14px, 2.5vw, 24px);
+  }
+  .template-footer-note {
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .template-preview-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 2.2fr) minmax(190px, 1fr);
+    gap: 14px;
+    align-items: start;
+  }
+  .template-preview-reader,
+  .template-preview-info {
+    min-width: 0;
+    border: 1px solid var(--separator);
+    border-radius: 14px;
+  }
+  .template-preview-reader {
+    overflow: hidden;
+  }
+  .template-preview-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 42px;
+    padding: 6px 10px;
+    border-bottom: 1px solid var(--separator);
+    color: var(--accent);
+    font-size: 12px;
+    font-weight: 650;
+  }
+  .template-preview-toolbar .studio-segments {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 0;
+    background: transparent;
+    .toggle-button {
+      border-radius: 8px;
+      background: transparent;
+    }
+    .toggle-button[data-selected] {
+      background: color-mix(in oklab, var(--accent) 10%, var(--surface));
+      color: var(--accent);
+    }
+  }
+  .template-detail-preview {
+    container-type: inline-size;
+    max-height: 57dvh;
+    overflow: auto;
+    padding: clamp(9px, 1.65vw, 18px);
+    background: #edf1fa;
+
+    > .resume-paper {
+      zoom: min(1, tan(atan2(100cqw, var(--resume-width, 794px))));
+    }
+    > .resume-paper,
+    > .community-preview {
+      margin-inline: auto;
+      max-width: 100%;
+    }
+    > pre {
+      margin: 0;
+      padding: 12px;
+      border-radius: 8px;
+      background: var(--surface);
+      color: var(--foreground);
+      font-size: 12px;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+  }
+  .template-preview-info {
+    display: grid;
+    gap: 12px;
+    padding: 13px;
+  }
+  .template-preview-info-title,
+  .community-identity {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 650;
+  }
+  .template-preview-info-title svg {
+    color: var(--accent);
+  }
+  .template-preview-facts {
+    display: grid;
+    gap: 7px;
+  }
+  .template-preview-facts > div {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .template-preview-facts dt,
+  .community-identity p,
+  .template-preview-info small,
+  .community-cost p {
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .template-preview-facts dd {
+    font-weight: 650;
+    margin: 0;
+  }
+  .community-cost {
+    padding: 10px;
+    border-radius: 9px;
+    background: color-mix(in oklab, var(--accent) 8%, var(--surface));
+  }
+  .community-cost strong {
+    font-size: 17px;
+  }
+  .community-cost p {
+    margin-top: 2px;
+  }
+
+  @media (max-width: 690px) {
+    .template-preview-layout {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 10px;
+    }
+    .template-detail-preview {
+      max-height: none;
+    }
+    .modal__footer {
+      justify-content: flex-end;
+      padding-bottom: max(12px, env(safe-area-inset-bottom));
+    }
+    .template-footer-note {
+      margin-inline-end: auto;
+    }
+    /* 源码切换和获取入口在手机上保留独立的触控高度。 */
+    .template-preview-toolbar .toggle-button,
+    .modal__footer .button {
+      min-height: 44px;
+      max-width: 100%;
+    }
+  }
+}
+
+/* 偶发弹窗使用短促的透明度与位移过渡，缩减动态效果时沿用系统静态布局。 */
+@media (prefers-reduced-motion: no-preference) and (hover: hover) {
+  .template-preview-container.modal__container[data-entering][data-placement] {
+    animation: template-preview-enter 200ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
+}
+@keyframes template-preview-enter {
+  from {
+    opacity: 0;
+    transform: translateY(5px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}

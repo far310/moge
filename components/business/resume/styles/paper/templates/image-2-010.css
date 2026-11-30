@@ -1,0 +1,42 @@
+/* 原图 2-010。通栏姓名、细灰横线和窄左栏。 */
+.resume-paper > section:first-of-type,
+.resume-paper [data-paper-header] section {
+  padding: 25px 105px 31px 0;
+  border-bottom: 1px solid #a7a8a9;
+  margin-bottom: 30px;
+}
+.resume-paper h1 {
+  font-size: 33px;
+  letter-spacing: 5px;
+  color: #26272a;
+}
+.resume-paper > section:first-of-type p,
+.resume-paper [data-paper-header] section p {
+  font-size: 11px;
+  letter-spacing: 2px;
+}
+.resume-paper .resume-two-column {
+  --resume-column-gap: 0px;
+}
+.resume-paper .resume-two-column [data-column="left"] {
+  padding: 0 22px 0 0;
+  border-right: 1px solid #a7a8a9;
+}
+.resume-paper .resume-two-column [data-column="right"] {
+  padding-left: 26px;
+}
+.resume-paper h2 {
+  color: #303239;
+  font-size: 12px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  border-bottom: 0;
+}
+.resume-paper .resume-photo {
+  border-radius: 0;
+}
+
+/* 本版已为可拖动照片预留位置，关闭额外的浮动绕排。 */
+.resume-paper .resume-photo-space {
+  display: none;
+}

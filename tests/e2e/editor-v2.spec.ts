@@ -1,8 +1,155 @@
-import { expect, test, type Locator } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import type { TiptapEditorHTMLElement } from "@tiptap/core";
 import { localLibrary } from "./helpers/local-library";
 import { selectSource, sourceSnapshot, sourceValue } from "./helpers/markdown-source";
 import { formatSkillProgress } from "@/features/resume/markdown/skill-progress";
 import { createResume } from "@/features/resume/model/model";
+
+/** 验证移动、尺寸调整与保存，以及关闭时恢复默认排版。 */
+test("V2 预览的自由布局可拖动和恢复整章", async ({ page }) => {
+  const markdown = "# 林墨\n\n::: columns\n::: column-left\n## 工作经历\n\n负责产品交付。\n::: column-right\n## 专业技能\n\n界面设计。\n::: end-columns\n\n## 教育经历\n\n设计专业。";
+  const resume = createResume("自由布局验收", markdown);
+  await page.addInitScript((value) => {
+    if (localStorage.getItem("moge.library.v1")) return;
+    localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [value] }));
+  }, resume);
+  await page.goto("/editor-v2/" + resume.id);
+  const toggle = page.getByText("自由布局", { exact: true });
+  const paper = page.getByTestId("resume-paper");
+  const placed = paper.locator("[data-section-position]");
+  await toggle.click();
+  const handle = paper.getByRole("button", { name: "自由移动工作经历" });
+  const original = paper.getByText("负责产品交付。", { exact: true });
+  await expect(handle).toBeVisible();
+  const from = (await handle.boundingBox())!;
+  const before = (await original.boundingBox())!;
+  const bounds = (await paper.boundingBox())!;
+  const x = from.x + from.width / 2;
+  const y = from.y + from.height / 2;
+  const dx = bounds.width * 0.37;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + dx, y + 100, { steps: 8 });
+  // 拖动预览与松手后的短章节都应该比原来的栏宽窄。
+  const dragging = paper.locator("[data-section-dragging]");
+  await expect(dragging).toBeVisible();
+  expect((await dragging.boundingBox())!.width).toBeLessThan(before.width / 2);
+  const movingGrip = (await handle.boundingBox())!;
+  expect(movingGrip.x + movingGrip.width / 2).toBeCloseTo(x + dx, 0);
+  await page.mouse.up();
+  await expect(placed).toHaveCount(1);
+  await expect(placed).toContainText("负责产品交付。");
+  await expect(placed).toHaveCSS("padding", "6px");
+  const moved = (await original.boundingBox())!;
+  const placedGrip = (await handle.boundingBox())!;
+  expect(placedGrip.x + placedGrip.width / 2).toBeCloseTo(x + dx, 0);
+  // 拖动距离以框为准，正文还会向内缩进 6 个未缩放像素。
+  const zoom = bounds.width / await paper.evaluate((node) => (node as HTMLElement).offsetWidth);
+  expect(moved.y - before.y).toBeCloseTo(100 + 6 * zoom, 0);
+  expect(moved.width).toBeLessThan(before.width / 2);
+
+  // 加长已放置的正文时，章节应当变宽并在纸面剩余的空间内换行。
+  const longText = "负责跨团队产品交付与项目协调，组织不同部门按时完成需求分析、实现和验收。".repeat(3);
+  await selectSource(page.getByTestId("markdown-source"), "负责产品交付。");
+  await page.keyboard.insertText(longText);
+  const expanded = placed.getByText(longText, { exact: true });
+  await expect(expanded).toBeVisible();
+  const wrapped = (await expanded.boundingBox())!;
+  expect(wrapped.width).toBeGreaterThan(moved.width);
+  expect(wrapped.height).toBeGreaterThan(moved.height);
+  expect(wrapped.x + wrapped.width).toBeLessThanOrEqual(bounds.x + bounds.width + 1);
+
+  // 从下沿拉高选框，横向大小及当前落点应保持一致。
+  const heightHandle = paper.getByRole("button", { name: "调整工作经历框高" });
+  const originalFrame = (await placed.boundingBox())!;
+  const grip = (await heightHandle.boundingBox())!;
+  const gripX = grip.x + grip.width / 2;
+  const gripY = grip.y + grip.height / 2;
+  await page.mouse.move(gripX, gripY);
+  await page.mouse.down();
+  await page.mouse.move(gripX, gripY + 85, { steps: 5 });
+  await expect(placed).toHaveAttribute("data-section-resizing", "");
+  // 同一个玻璃框即时跟手，正文留到松手时统一重排。
+  const glass = placed.locator(".resume-free-section-glass");
+  await expect(placed).toHaveCSS("outline-style", "none");
+  expect((await glass.boundingBox())!.height).toBeCloseTo(originalFrame.height + 85, 0);
+  expect((await placed.boundingBox())!.height).toBeCloseTo(originalFrame.height, 0);
+  await page.mouse.up();
+  const tallerFrame = (await placed.boundingBox())!;
+  expect(tallerFrame.height).toBeCloseTo(originalFrame.height + 85, 0);
+  expect(tallerFrame.x).toBe(originalFrame.x);
+  expect(tallerFrame.y).toBe(originalFrame.y);
+  expect(tallerFrame.width).toBe(originalFrame.width);
+
+  // 从右下角收窄并继续拉高，正文重排但左上角仍停在原处。
+  const cornerHandle = paper.getByRole("button", { name: "调整工作经历宽高" });
+  const corner = (await cornerHandle.boundingBox())!;
+  const cornerX = corner.x + corner.width / 2;
+  const cornerY = corner.y + corner.height / 2;
+  await page.mouse.move(cornerX, cornerY);
+  await page.mouse.down();
+  await page.mouse.move(cornerX - 48, cornerY + 38, { steps: 5 });
+  await page.mouse.up();
+  const resizedFrame = (await placed.boundingBox())!;
+  expect(resizedFrame.x).toBe(tallerFrame.x);
+  expect(resizedFrame.y).toBe(tallerFrame.y);
+  expect(resizedFrame.width).toBeCloseTo(tallerFrame.width - 48, 0);
+  expect(resizedFrame.height).toBeCloseTo(tallerFrame.height + 38, 0);
+
+  // 高度可单独设置并保存，未移动的章节仍留在原栏。
+  const skillHeight = paper.getByRole("button", { name: "调整专业技能框高" });
+  await skillHeight.press("Shift+ArrowDown");
+  await expect(placed).toHaveCount(1);
+  await expect.poll(async () => (await localLibrary(page)).resumes[0].appearance.sectionPositions).toMatchObject({
+    '["工作经历",0]': { widthPx: expect.any(Number), height: expect.any(Number) },
+    '["专业技能",0]': { height: expect.any(Number) },
+  });
+  await page.reload();
+  await expect(expanded).toBeVisible();
+  // 刷新后等预览恢复自动缩放再比较保存的尺寸。
+  await expect.poll(async () => (await placed.boundingBox())?.width).toBeCloseTo(resizedFrame.width, 0);
+  await expect.poll(async () => (await placed.boundingBox())?.height).toBeCloseTo(resizedFrame.height, 0);
+  await toggle.click();
+  await paper.getByRole("button", { name: "自由移动专业技能" }).press("ArrowDown");
+  await expect(placed).toHaveCount(2);
+
+  // 在关闭前确认坐标已保存，刷新时验证的是清除结果。
+  await expect(page.getByRole("status").filter({ hasText: "已保存" })).toHaveCount(1);
+  await toggle.click();
+  await expect(handle).toHaveCount(0);
+  await expect(placed).toHaveCount(0);
+  const leftColumn = paper.locator('[data-column="left"]');
+  await expect(leftColumn).toContainText(longText);
+  await expect(page.getByRole("status").filter({ hasText: "已保存" })).toHaveCount(1);
+  await page.reload();
+  await expect(leftColumn).toContainText(longText);
+  const saved = (await localLibrary(page)).resumes.find(({ id }) => id === resume.id);
+  expect(saved).toMatchObject({
+    markdown: markdown.replace("负责产品交付。", longText),
+    appearance: { sectionPositions: {} },
+  });
+
+  // 触屏预览重新启用时从自动排版开始，仍可单独恢复一个章节。
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("radio", { name: "预览", exact: true }).click();
+  await toggle.click();
+  await expect(handle).toBeVisible();
+  await expect(placed).toHaveCount(0);
+  await handle.press("Shift+ArrowDown");
+  await expect(placed).toHaveCount(1);
+  // 窄屏上可分别调整宽高，Home 恢复把手对应的自动尺寸并保留落点。
+  await heightHandle.press("Shift+ArrowDown");
+  await expect(placed).toHaveAttribute("style", /--resume-free-section-height:/);
+  const widthHandle = paper.getByRole("button", { name: "调整工作经历框宽" });
+  await widthHandle.press("Shift+ArrowLeft");
+  await expect(placed).toHaveAttribute("style", /--resume-free-section-width:/);
+  await cornerHandle.press("Home");
+  await expect(placed).not.toHaveAttribute("style", /--resume-free-section-height:/);
+  await expect(placed).not.toHaveAttribute("style", /--resume-free-section-width:/);
+  await paper.getByRole("button", { name: "恢复工作经历自动排版" }).click();
+  await expect(placed).toHaveCount(0);
+  await expect(leftColumn).toContainText(longText);
+});
 
 /** 章节图标保留在正文，桌面可视化和手机源码都能写入同一种技能条。 */
 test("V2 章节导航和技能进度条", async ({ page }) => {
@@ -1036,12 +1183,36 @@ test("V2 选中文字后右击保留选区并打开菜单", async ({ page }) => 
   await expect(paragraph).toHaveText("straße projects");
 });
 
+/** 保留真实浏览器请求，将标记的模拟响应分两次交付。 */
+async function installAIStreamFixture(page: Page) {
+  await page.addInitScript(() => {
+    const fetchResponse = window.fetch.bind(window);
+    window.fetch = async (...args) => {
+      const response = await fetchResponse(...args);
+      if (!response.headers.has("x-ai-stream-fixture")) return response;
+      const [first, ...rest] = (await response.text()).split("\n");
+      const encode = new TextEncoder();
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(encode.encode(first + "\n"));
+          window.addEventListener("ai-fixture-finish", () => {
+            controller.enqueue(encode.encode(rest.join("\n")));
+            controller.close();
+          }, { once: true });
+        },
+      });
+      return new Response(stream, { status: response.status, headers: response.headers });
+    };
+  });
+}
+
 /** 桌面和窄屏共同验证两个 AI 入口、发送边界、审核和插入；不调用真实模型。 */
 test("V2 斜杠菜单就地续写和问 AI，支持停止", async ({ page }) => {
   const resume = createResume("斜杠验收", "负责编辑器的可用性测试。\n\n---");
   await page.addInitScript((value) => {
     localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [value] }));
   }, resume);
+  await installAIStreamFixture(page);
   await page.route("**/api/platform/auth/session", (route) => route.fulfill({ json: { user: { id: "user", wallet: "0x1234", vip: false, admin: false } } }));
   await page.route("**/api/platform/status", (route) => route.fulfill({ json: { database: true, config: { ai: {
     polish: { enabled: true, name: "测试服务", inputLimit: 2000, revision: "a".repeat(64) },
@@ -1057,6 +1228,21 @@ test("V2 斜杠菜单就地续写和问 AI，支持停止", async ({ page }) => 
       await route.fulfill({ json: { text: "已停止的旧结果" } });
       return;
     }
+    // 手机尺寸下第一次发送时模拟额度用尽，验证错误色和后续重试。
+    if (requests.length === 3)
+      return route.fulfill({
+        contentType: "text/event-stream",
+        body: `data: ${JSON.stringify({ type: "error", status: 429, code: "REQUEST_FAILED", message: "今日 AI 次数已用完" })}\n\n`,
+      });
+    if (input.writingMode === "ask") return route.fulfill({
+      contentType: "text/event-stream",
+      headers: { "x-ai-stream-fixture": "1" },
+      body: [
+        JSON.stringify({ type: "delta", text: "- 用行动和结果说明贡献。" }),
+        JSON.stringify({ type: "delta", text: "\n- **补充可量化的影响。**" }),
+        JSON.stringify({ type: "done" }),
+      ].map((event) => `data: ${event}\n\n`).join(""),
+    });
     return route.fulfill({ json: { text: input.writingMode === "ask" ? "用行动和结果说明贡献。" : "整理测试反馈并跟踪修复进度。" } });
   });
   await page.goto("/editor-v2/" + resume.id);
@@ -1089,7 +1275,7 @@ test("V2 斜杠菜单就地续写和问 AI，支持停止", async ({ page }) => 
   await expect.poll(() => requests.length).toBe(1);
   await continuation.getByRole("button", { name: "停止生成" }).click();
   release?.();
-  await expect(continuation.getByRole("alert")).toContainText("已停止生成");
+  await expect(continuation.getByRole("status")).toContainText("已停止生成");
   await expect(continuation).not.toContainText("已停止的旧结果");
   await expect(first).toHaveText("负责编辑器的可用性测试。");
   await continuation.getByRole("button", { name: "确认生成" }).click();
@@ -1121,10 +1307,18 @@ test("V2 斜杠菜单就地续写和问 AI，支持停止", async ({ page }) => 
   await ask.getByRole("combobox", { name: "语气" }).selectOption("professional");
   expect(requests).toHaveLength(2);
   await ask.getByRole("button", { name: "发送给 AI" }).click();
-  await expect(ask).toContainText("用行动和结果说明贡献。");
-  expect(requests[2]).toMatchObject({ writingMode: "ask", text: "怎么突出我的贡献？", consent: true, inline: { tone: "professional" } });
+  const quotaAlert = ask.getByRole("alert");
+  await expect(quotaAlert).toHaveText("今日 AI 次数已用完");
+  await expect(quotaAlert).toHaveClass(/\btext-danger\b/);
+  await ask.getByRole("button", { name: "发送给 AI" }).click();
+  await expect(ask.getByLabel("正在生成的建议")).toContainText("用行动和结果说明贡献。");
+  await expect(ask.getByRole("button", { name: "插入正文" })).toHaveCount(0);
+  await expect(rich).not.toContainText("用行动和结果说明贡献。");
+  await page.evaluate(() => window.dispatchEvent(new Event("ai-fixture-finish")));
+  await expect(ask.getByLabel("AI 建议").locator("strong")).toHaveText("补充可量化的影响。");
+  expect(requests[3]).toMatchObject({ writingMode: "ask", text: "怎么突出我的贡献？", consent: true, inline: { tone: "professional" } });
   await ask.getByRole("button", { name: "插入正文" }).click();
-  await expect(rich).toContainText("用行动和结果说明贡献。");
+  await expect(rich.locator("li")).toHaveText(["用行动和结果说明贡献。", "补充可量化的影响。"]);
 });
 
 /** 已有正文末尾可输入斜杠命令，执行时仅替换命令片段并保留前文。 */
@@ -1227,12 +1421,15 @@ test("V2 双击正文打开选区工具，局部字体和列表编号进入预�
   await expect(highlight).toHaveCount(0);
 });
 
-/** 模拟平台请求，验证 AI 重试和续改均为显式提交，只有应用才改正文。 */
+/** 验证选区润色直接流式生成、浮层避让，以及用户应用前保留正文。 */
 test("V2 选区 AI 支持续改、重试和应用", async ({ page }) => {
-  const resume = createResume("AI 选区验收", "**Portfolio**");
+  const filler = "### 版式测试\n\n".repeat(12);
+  const ordered = '7. <span data-resume-list="A"></span>首项保留\n8. 负责 **产品设计** 的改版';
+  const resume = createResume("AI 选区验收", filler + "**Portfolio**\n\n第一行<br/>第二行\n\n下一段\n\n" + ordered + "\n\n" + filler);
   await page.addInitScript((value) => {
     localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [value] }));
   }, resume);
+  await installAIStreamFixture(page);
   await page.route("**/api/platform/auth/session", (route) => route.fulfill({ json: { user: { id: "user", wallet: "0x1234", vip: false, admin: false } } }));
   await page.route("**/api/platform/status", (route) => route.fulfill({ json: { database: true, config: { ai: {
     polish: { enabled: true, name: "测试服务", inputLimit: 1000, revision: "a".repeat(64) },
@@ -1240,23 +1437,73 @@ test("V2 选区 AI 支持续改、重试和应用", async ({ page }) => {
   const requests: unknown[] = [];
   await page.route("**/api/platform/ai", (route) => {
     requests.push(route.request().postDataJSON());
+    // 结构化建议分两次抵达，先展示已收到的编号，其余位置保留原文。
+    const updates = requests.length === 4 ? ["负责", "体验设计", "的改版"]
+      : requests.length === 5 ? ["首行优化", "第二行优化", "下一节"]
+      : requests.length === 6 ? ["首项保留", "负责", "源码已润色", "的改版"] : null;
+    const fragments = updates?.map((text, id) => JSON.stringify({ id, text }));
+    const chunks = fragments && ["[" + fragments.slice(0, 2).join(",") + ",", fragments.slice(2).join(",") + "]"];
+    if (chunks) return route.fulfill({
+      contentType: "text/event-stream",
+      headers: { "x-ai-stream-fixture": "1" },
+      body: [
+        ...chunks.map((text) => ({ type: "delta", text })),
+        { type: "done" },
+      ].map((event) => `data: ${JSON.stringify(event)}\n\n`).join(""),
+    });
     return route.fulfill({ json: { text: requests.length === 1 ? "作品汇总" : "代表作品" } });
   });
+  await page.setViewportSize({ width: 1440, height: 620 });
   await page.goto("/editor-v2/" + resume.id);
+  // 源码首行已经在格式栏下方，真实鼠标拖选后仍应显示选区工具。
+  const firstSource = page.getByTestId("markdown-source");
+  await firstSource.waitFor({ timeout: 15_000 });
+  await dragAIText(page, firstSource.locator(".cm-line").first(), "版式测试");
+  const firstSourceToolbar = page.getByRole("toolbar", { name: "Markdown 选区操作工具栏" });
+  await expect(firstSourceToolbar).toBeVisible();
+  expect(requests).toHaveLength(0);
+  await page.keyboard.press("Escape");
+  // 源码选区只保留 AI 改进菜单，润色在菜单里可选。
+  await selectSource(firstSource, "### 版式测试", 0);
+  await expect(firstSourceToolbar.getByRole("button", { name: "润色", exact: true })).toHaveCount(0);
+  await firstSourceToolbar.getByRole("button", { name: "改进选中文字" }).click();
+  await expect(page.getByRole("menuitem", { name: "润色", exact: true })).toBeVisible();
+  expect(requests).toHaveLength(0);
+  await page.keyboard.press("Escape");
   await page.getByRole("radio", { name: "可视化", exact: true }).click();
   const rich = page.getByRole("textbox", { name: "可视化简历编辑区" });
-  await rich.getByText("Portfolio", { exact: true }).dblclick({ position: { x: 24, y: 8 } });
+  const portfolio = rich.getByText("Portfolio", { exact: true });
+  await portfolio.evaluate((item) => {
+    // 让选区靠近底部，主菜单向上翻转，语气子菜单经过顶部格式栏。
+    const scroll = item.closest(".rich-scroll")!;
+    scroll.scrollTop += item.getBoundingClientRect().top - window.innerHeight * 0.68;
+  });
+  await portfolio.dblclick({ position: { x: 24, y: 8 } });
   await page.getByRole("button", { name: "改进选中文字" }).click();
   const toneMenu = page.getByRole("menuitem", { name: "调整语气" });
   await toneMenu.focus();
   await toneMenu.press("ArrowRight");
-  await page.getByRole("menuitem", { name: "专业", exact: true }).click();
+  const professional = page.getByRole("menuitem", { name: "专业", exact: true });
+  const toolbar = page.getByRole("toolbar", { name: "可视化格式工具栏" });
+  // 直接检测子菜单与顶部工具栏交叠处，避免 Playwright 点击时自动滚动绕过遮挡。
+  const bar = (await toolbar.boundingBox())!;
+  await expect.poll(() => professional.evaluate((item, bar) => {
+    const menu = item.closest('[role="menu"]')!.getBoundingClientRect();
+    const left = Math.max(menu.left, bar.x);
+    const right = Math.min(menu.right, bar.x + bar.width);
+    const top = Math.max(menu.top, bar.y);
+    const bottom = Math.min(menu.bottom, bar.y + bar.height);
+    if (left >= right || top >= bottom) return false;
+    return item.closest('[role="menu"]')!.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2));
+  }, bar)).toBe(true);
+  await professional.click();
   const dialog = page.getByRole("dialog", { name: "调整语气 · 专业" });
   await expect(dialog).toBeVisible();
   expect(requests).toHaveLength(0);
   await dialog.getByRole("button", { name: "确认生成" }).click();
   await expect(dialog.getByText("作品汇总", { exact: true })).toBeVisible();
   expect(requests[0]).toMatchObject({ text: "Portfolio", consent: true, inline: { improvement: "tone", tone: "professional" } });
+  await dialog.getByText("继续修改", { exact: true }).click();
   await dialog.getByRole("textbox", { name: "追加修改要求" }).fill("更简练");
   expect(requests).toHaveLength(1);
   await dialog.getByRole("button", { name: "发送追加要求" }).click();
@@ -1266,9 +1513,140 @@ test("V2 选区 AI 支持续改、重试和应用", async ({ page }) => {
   await expect.poll(() => requests.length).toBe(3);
   expect(requests[2]).toEqual(requests[1]);
   await expect(rich).toContainText("Portfolio");
-  await dialog.getByRole("button", { name: "替换选区" }).click();
-  await expect(rich.locator("strong")).toHaveText("代表作品");
+  await dialog.getByRole("button", { name: "应用到选区" }).click();
+  await expect(rich.locator("strong").filter({ hasText: "代表作品" })).toHaveCount(1);
+
+  // 第二项预览使用原字母编号，确认后只更新正文，第一项和列表结构保持原样。
+  const list = rich.locator("ol");
+  const item = list.locator("li").nth(1);
+  await item.click();
+  await item.evaluate((node) => {
+    // 让列表项贴近工具栏，验证生成和变高后的对照面板均可操作。
+    const pane = node.closest(".rich-scroll")!;
+    const bar = pane.querySelector(".simple-editor-toolbar-row")!;
+    pane.scrollTop += node.getBoundingClientRect().top - bar.getBoundingClientRect().bottom - 4;
+  });
+  await dragAIText(page, item.locator("p"), "负责 产品设计 的改版");
+  const visualActions = page.getByRole("toolbar", { name: "选区操作工具栏", exact: true });
+  await expect(visualActions.getByRole("button", { name: "润色", exact: true })).toHaveCount(0);
+  await visualActions.getByRole("button", { name: "改进选中文字" }).click();
+  await page.getByRole("menuitem", { name: "润色", exact: true }).click();
+  const listDialog = page.getByRole("dialog", { name: "润色", exact: true });
+  await expect(listDialog.getByRole("button", { name: "确认生成" })).toHaveCount(0);
+  await expect(listDialog.getByLabel("正在生成的建议")).toContainText("体验设计");
+  expect(requests).toHaveLength(4);
+  expect(requests[3]).toMatchObject({ text: "负责 产品设计 的改版", inline: { improvement: "polish" }, consent: true });
+  await expect(item).toHaveText("负责 产品设计 的改版");
+  await expect(listDialog.getByRole("button", { name: "应用到选区" })).toHaveCount(0);
+  await expectAIVisibleBelowToolbar(listDialog, toolbar, listDialog.getByRole("button", { name: "停止生成" }));
+  await page.evaluate(() => window.dispatchEvent(new Event("ai-fixture-finish")));
+  const originalList = listDialog.getByLabel("原文", { exact: true }).locator("ol");
+  const listPreview = listDialog.getByLabel("AI 建议").locator("ol");
+  await expect(originalList).toHaveAttribute("start", "8");
+  await expect(originalList.locator("strong")).toHaveText("产品设计");
+  await expect(listPreview).toHaveAttribute("start", "8");
+  await expect(listPreview).toHaveCSS("list-style-type", "upper-alpha");
+  await expect(listPreview.locator("li")).toHaveText("负责 体验设计 的改版");
+  const originalListBox = (await originalList.boundingBox())!;
+  const listPreviewBox = (await listPreview.boundingBox())!;
+  expect(listPreviewBox.x).toBeGreaterThanOrEqual(originalListBox.x + originalListBox.width);
+  await expect(listDialog.getByRole("button", { name: "插入下方" })).toHaveCount(0);
+  await expect(item).toHaveText("负责 产品设计 的改版");
+  const applyPolish = listDialog.getByRole("button", { name: "应用到选区" });
+  await expectAIVisibleBelowToolbar(listDialog, toolbar, applyPolish);
+  await applyPolish.click();
+  await expect(list).toHaveAttribute("start", "7");
+  await expect(list).toHaveCSS("list-style-type", "upper-alpha");
+  await expect(list.locator("li")).toHaveText(["首项保留", "负责 体验设计 的改版"]);
+  await expect(item.locator("strong")).toHaveText("体验设计");
+
+  // 窄屏跨硬换行和段落均可润色，写回后保留两种换行边界。
+  await page.setViewportSize({ width: 390, height: 844 });
+  const firstParagraph = rich.locator("p").filter({ hasText: "第一行" });
+  await firstParagraph.click();
+  await rich.evaluate((element) => {
+    const paragraphs = element.querySelectorAll("p");
+    getSelection()?.setBaseAndExtent(paragraphs[1].firstChild!, 0, paragraphs[2].firstChild!, 3);
+  });
+  const improve = page.getByRole("button", { name: "改进选中文字" });
+  await expect(improve.getByText("AI 改进")).toBeVisible();
+  await improve.click();
+  await page.getByRole("menuitem", { name: "润色", exact: true }).click();
+  const crossDialog = page.getByRole("dialog", { name: "润色", exact: true });
+  await expect(crossDialog.getByLabel("正在生成的建议")).toContainText("首行优化");
+  expect(requests[4]).toMatchObject({ selectionBlocks: [[{ id: 0, text: "第一行" }, { id: 1, text: "第二行" }], [{ id: 2, text: "下一段" }]] });
+  await expect(firstParagraph.locator("br")).toHaveCount(1);
+  await expect(rich.getByText("下一段", { exact: true })).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new Event("ai-fixture-finish")));
+  await expect(crossDialog.getByLabel("AI 建议").locator("br")).toHaveCount(1);
+  await crossDialog.getByRole("button", { name: "应用到选区" }).click();
+  await expect(rich.locator("p").filter({ hasText: "首行优化" }).locator("br")).toHaveCount(1);
+  await expect(rich.getByText("下一节", { exact: true })).toBeVisible();
+
+  // 源码拖选可覆盖多行列表和粗体标记，应用只替换原来的文字片段。
+  await page.getByRole("radio", { name: "Markdown", exact: true }).click();
+  const source = page.getByTestId("markdown-source");
+  await selectSource(source, '7. <span data-resume-list="A"></span>首项保留\n8. 负责 **体验设计** 的改版', "selection");
+  await page.getByRole("toolbar", { name: "Markdown 选区操作工具栏" })
+    .getByRole("button", { name: "改进选中文字" }).click();
+  await page.getByRole("menuitem", { name: "润色", exact: true }).click();
+  const sourceDialog = page.getByRole("dialog", { name: "润色" });
+  await expect(sourceDialog.getByRole("button", { name: "确认生成" })).toHaveCount(0);
+  await expect.poll(() => requests.length).toBe(6);
+  await expect(sourceDialog.getByLabel("正在生成的建议")).toContainText("首项保留");
+  await expect.poll(() => sourceValue(source)).toContain("8. 负责 **体验设计** 的改版");
+  await page.evaluate(() => window.dispatchEvent(new Event("ai-fixture-finish")));
+  const originalSource = sourceDialog.getByLabel("原文", { exact: true });
+  await expect(originalSource).toContainText("8. 负责 **体验设计** 的改版");
+  await expect(sourceDialog.getByLabel("AI 建议")).toContainText("8. 负责 **源码已润色** 的改版");
+  const originalBox = (await originalSource.boundingBox())!;
+  const proposalBox = (await sourceDialog.getByLabel("AI 建议").boundingBox())!;
+  expect(proposalBox.y).toBeGreaterThanOrEqual(originalBox.y + originalBox.height);
+  const applySource = sourceDialog.getByRole("button", { name: "应用到选区" });
+  await expectAIVisibleBelowToolbar(sourceDialog, page.getByRole("toolbar", { name: "Markdown 格式工具栏" }), applySource);
+  await applySource.click();
+  expect(requests[5]).toMatchObject({ selectionBlocks: [[{ id: 0, text: "首项保留" }], [{ id: 1, text: "负责" }, { id: 2, text: "体验设计" }, { id: 3, text: "的改版" }]] });
+  await expect.poll(() => sourceValue(source)).toContain("首行优化<br/>第二行优化");
+  await expect.poll(() => sourceValue(source)).toContain('7. <span data-resume-list="A"></span>首项保留\n8. 负责 **源码已润色** 的改版');
 });
+
+/** 用实际鼠标拖选触发编辑器的原生选区事件；DOM Range 只用于读取坐标。 */
+async function dragAIText(page: Page, line: Locator, text: string) {
+  await expect(line).toBeVisible();
+  const [start, end] = await line.evaluate((element, value) => {
+    const first = element.textContent?.indexOf(value) ?? -1;
+    if (first < 0) throw new Error(`找不到待拖选的文字：${value}`);
+    const last = first + value.length;
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    let offset = 0;
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const next = offset + (node.textContent?.length ?? 0);
+      if (offset <= first && first < next) range.setStart(node, first - offset);
+      if (offset < last && last <= next) {
+        range.setEnd(node, last - offset);
+        const { left, right, top, height } = range.getBoundingClientRect();
+        return [{ x: left + 1, y: top + height / 2 }, { x: right - 1, y: top + height / 2 }];
+      }
+      offset = next;
+    }
+    throw new Error(`无法定位待拖选文字的结束位置：${value}`);
+  }, text);
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(end.x, end.y, { steps: 8 });
+  await page.mouse.up();
+}
+
+/** 按真实工具栏和按钮位置验收避让与层级，点击前直接检查命中结果。 */
+async function expectAIVisibleBelowToolbar(panel: Locator, toolbar: Locator, action: Locator) {
+  const bottom = await toolbar.evaluate((node) => node.closest(".simple-editor-toolbar-row")!.getBoundingClientRect().bottom);
+  await expect.poll(() => panel.evaluate((node, edge) => node.getBoundingClientRect().top >= edge, bottom)).toBe(true);
+  await expect.poll(() => action.evaluate((node) => {
+    const { x, y, width, height } = node.getBoundingClientRect();
+    return node.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+  })).toBe(true);
+}
 
 /** 验证双模式切换、工具栏反馈，以及刷新后仍保留编辑结果。 */
 test("V2 切换到可视化后可直接输入，切回源码并刷新仍保留修改", async ({
@@ -2121,6 +2499,112 @@ test("V2 分割线高亮并可拖动", async ({ page }) => {
   })).toBe(true);
 });
 
+/** 验证左右两边同步单元格选区，并对同一张表分别执行合并和拆分。 */
+test("纸面表格与可视化正文双向高亮并调整结构", async ({ page }) => {
+  const resume = createResume("纸面表格", "## 项目\n\n| 项目 | 职责 | 周期 |\n| --- | --- | ---: |\n| 官网 | 设计 | 2 周 |\n| 会员 | 开发 | 4 周 |");
+  await page.addInitScript((value) => {
+    localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [value] }));
+  }, resume);
+  await page.goto("/editor-v2/" + resume.id);
+  await page.getByRole("radio", { name: "可视化", exact: true }).click();
+  const rich = page.getByRole("textbox", { name: "可视化简历编辑区" });
+  const paper = page.locator("#editor-paper");
+  const leftOutline = page.locator(".simple-table-selection");
+  const rightOutline = page.locator(".paper-table-selection");
+
+  /** 同步高亮应围住所选单元格，允许表格边框造成少量像素差。 */
+  async function expectOutlineAt(outline: Locator, cell: Locator) {
+    await expect(outline).toBeVisible();
+    await expect.poll(async () => {
+      const box = (await outline.boundingBox())!;
+      const target = (await cell.boundingBox())!;
+      return Math.max(Math.abs(box.x - target.x), Math.abs(box.y - target.y));
+    }).toBeLessThan(3);
+  }
+
+  await rich.getByRole("cell", { name: "设计", exact: true }).click();
+  await expectOutlineAt(rightOutline, paper.getByRole("cell", { name: "设计", exact: true }));
+  await expect(rightOutline).toHaveCSS("border-top-width", "2px");
+  await expect(rightOutline).toHaveCSS("border-top-color", await rich.evaluate((node) => getComputedStyle(node).caretColor));
+  // 框选两个单元格时，同一 AI 改进菜单仍然可访问。
+  const design = (await rich.getByRole("cell", { name: "设计", exact: true }).boundingBox())!;
+  const development = (await rich.getByRole("cell", { name: "开发", exact: true }).boundingBox())!;
+  await page.mouse.move(design.x + design.width / 2, design.y + design.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(development.x + development.width / 2, development.y + development.height / 2, { steps: 8 });
+  await page.mouse.up();
+  await expect(rich.locator(".selectedCell")).toHaveCount(2);
+  await page.getByRole("button", { name: "改进选中文字" }).click();
+  await expect(page.getByRole("menuitem", { name: "润色", exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await paper.getByRole("cell", { name: "官网", exact: true }).click();
+  await expectOutlineAt(leftOutline, rich.getByRole("cell", { name: "官网", exact: true }));
+  await paper.getByRole("cell", { name: "开发", exact: true }).click({ modifiers: ["Shift"] });
+  await page.getByRole("button", { name: "预览单元格操作", exact: true }).click();
+  await page.getByRole("menuitem", { name: "合并选中单元格" }).click();
+  const merged = rich.locator('td[colspan="2"][rowspan="2"]');
+  const paperMerged = paper.locator('td[colspan="2"][rowspan="2"]');
+  await expect(merged.locator("p")).toHaveText(["官网", "设计", "会员", "开发"]);
+  await expect(paperMerged.locator("p")).toHaveText(["官网", "设计", "会员", "开发"]);
+  await expectOutlineAt(rightOutline, paperMerged);
+
+  await merged.getByText("官网", { exact: true }).click();
+  await page.getByRole("button", { name: "单元格操作", exact: true }).click();
+  await page.getByRole("menuitem", { name: "拆分单元格" }).click();
+  await expect(merged).toHaveCount(0);
+  await expect(paperMerged).toHaveCount(0);
+
+  await paper.getByRole("cell", { name: "4 周", exact: true }).hover();
+  await page.getByRole("button", { name: "在预览表格底部添加一行" }).click();
+  await expect(rich.getByRole("row")).toHaveCount(4);
+  await expect(paper.getByRole("row")).toHaveCount(4);
+
+  await paper.getByText("官网", { exact: true }).click();
+  const resize = page.getByRole("separator", { name: "调整预览表格第 1 列宽" });
+  await resize.press("ArrowRight");
+  await expect(paper.locator("colgroup col")).toHaveCount(3);
+  await expect(rich.locator("td[colwidth]").first()).toHaveCount(1);
+  // 拖动后纸面和正文仍按同一组逻辑列宽渲染。
+  const previous = await rich.locator("td[colwidth]").first().getAttribute("colwidth");
+  const grip = (await resize.boundingBox())!;
+  await page.mouse.move(grip.x + grip.width / 2, grip.y + 4);
+  await page.mouse.down();
+  await page.mouse.move(grip.x + grip.width / 2 + 16, grip.y + 4, { steps: 4 });
+  await page.mouse.up();
+  await expect(rich.locator("td[colwidth]").first()).not.toHaveAttribute("colwidth", previous!);
+});
+
+test.describe("触屏表格", () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+  /** 触屏在预览中扩选并合并，切回可视化正文时保留合并后的选区。 */
+  test("触屏可在纸面扩大表格选区并合并", async ({ page }) => {
+    const resume = createResume("触屏表格", "| 项目 | 职责 |\n| --- | --- |\n| 甲 | 乙 |");
+    await page.addInitScript((value) => {
+      localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [value] }));
+    }, resume);
+    await page.goto("/editor-v2/" + resume.id);
+    await page.getByRole("radio", { name: "可视化", exact: true }).tap();
+    await page.getByRole("radio", { name: "预览", exact: true }).tap();
+    const paper = page.locator("#editor-paper");
+    const first = paper.getByRole("cell", { name: "甲", exact: true });
+    await expect(first).toHaveAttribute("tabindex", "0");
+    await first.tap();
+    const menu = page.getByRole("button", { name: "预览单元格操作" });
+    await menu.tap();
+    const merge = page.getByRole("menuitem", { name: "合并选中单元格" });
+    await expect(merge).toBeDisabled();
+    await page.getByRole("menuitem", { name: "扩大单元格选区" }).tap();
+    await page.getByRole("menuitem", { name: "向右选一列" }).tap();
+    await menu.tap();
+    await merge.tap();
+    await expect(paper.locator('td[colspan="2"]')).toContainText("乙");
+    await page.getByRole("radio", { name: "编辑", exact: true }).tap();
+    const rich = page.getByRole("textbox", { name: "可视化简历编辑区" });
+    await expect(rich.locator('td[colspan="2"].selectedCell')).toContainText("乙");
+  });
+});
+
 /** 验证悬停另一格时输入框仍贴着光标，以及纸张预览保留表格对齐方式。 */
 test("表格输入选框与行列悬停独立，选图时可就地对齐", async ({ page, baseURL }, testInfo) => {
   const image = new URL("/brand/folded-order.png", baseURL).href;
@@ -2140,7 +2624,7 @@ test("表格输入选框与行列悬停独立，选图时可就地对齐", async
   await expect(outline).toHaveCSS("border-top-color", focusColor);
   const origin = (await cell.boundingBox())!;
   await expect.poll(async () => Math.abs((await outline.boundingBox())!.x - origin.x)).toBeLessThan(2);
-  const dot = page.getByRole("button", { name: "单元格操作" });
+  const dot = page.getByRole("button", { name: "单元格操作", exact: true });
   await dot.hover();
   await expect(dot.locator("span.simple-table-cell-dots")).toHaveCSS("opacity", "1");
   await rich.locator(".tableWrapper").locator("..").screenshot({ path: testInfo.outputPath("table-edit.png") });
@@ -2418,4 +2902,82 @@ test("V2 纸面每组左右栏宽度独立保存", async ({ page }) => {
   await page.reload();
   const restored = await page.locator(".resume-column-resizer").evaluateAll((items) => items.map((item) => Number(item.getAttribute("aria-valuenow"))));
   expect(restored).toEqual(resized);
+});
+
+/** 源码先选中被碰到的完整围栏；可视化从栏内跨出时只移动光标。 */
+test("V2 删除在排版边界保留结构，显式删除后可撤销", async ({ page }) => {
+  const layout = "::: left\n左栏正文\n:::";
+  const right = "::: right\n右栏正文\n:::";
+  const parallel = '\`\`\`moge-parallel-v1\n{"items":["并排甲","并排乙"]}\n\`\`\`';
+  const columns = "::: columns\n::: column-left\n双栏甲\n::: column-right\n双栏乙\n::: end-columns";
+  const markdown = ["前段", layout, right, parallel, columns, "后段"].join("\n\n");
+  const resume = createResume("排版删除验收", markdown);
+  await page.addInitScript((value) => {
+    localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [value] }));
+  }, resume);
+  await page.goto("/editor-v2/" + resume.id);
+  const source = page.getByTestId("markdown-source");
+  await selectSource(source, "::: left");
+  await source.press("ArrowLeft");
+  await page.keyboard.down("Delete");
+  await expect.poll(async () => (await sourceSnapshot(source)).selected).toBe(layout);
+  await page.keyboard.down("Delete");
+  await page.keyboard.up("Delete");
+  expect(await sourceValue(source)).toBe(markdown);
+  await source.press("Delete");
+  await expect.poll(() => sourceValue(source)).not.toContain("::: left");
+  await source.press("ControlOrMeta+z");
+  await expect.poll(() => sourceValue(source)).toBe(markdown);
+  await selectSource(source, "moge-parallel-v1");
+  await source.press("ArrowRight");
+  await source.press("Delete");
+  await expect.poll(async () => (await sourceSnapshot(source)).selected).toBe(parallel);
+  await selectSource(source, "::: column-right");
+  await source.press("ArrowLeft");
+  await source.press("Delete");
+  await expect.poll(async () => (await sourceSnapshot(source)).selected).toBe(columns);
+
+  await page.getByRole("radio", { name: "可视化", exact: true }).click();
+  const rich = page.getByRole("textbox", { name: "可视化简历编辑区" });
+  const leftBlock = rich.locator("[data-layout=left]");
+  const rightBlock = rich.locator("[data-layout=right]");
+  /** 等原生光标位置进入 ProseMirror 选区后再模拟删除按键。 */
+  async function placeCaret(paragraph: Locator, offset: number) {
+    await paragraph.click();
+    await paragraph.evaluate((element, offset) => getSelection()?.collapse(element.firstChild!, offset), offset);
+    await expect.poll(() => paragraph.evaluate((element, offset) => {
+      const editor = (element.closest(".tiptap") as TiptapEditorHTMLElement).editor;
+      if (!editor) return false;
+      const { $head, empty } = editor.state.selection;
+      return empty && $head.depth > 0 && $head.parentOffset === offset && editor.view.nodeDOM($head.before()) === element;
+    }, offset)).toBe(true);
+  }
+
+  await placeCaret(rightBlock.locator("p"), 0);
+  await page.keyboard.press("Backspace");
+  await expect(leftBlock).toHaveText("左栏正文");
+  await expect(rightBlock).toHaveText("右栏正文");
+  await expect.poll(() => leftBlock.evaluate((element) => element.contains(getSelection()?.focusNode ?? null))).toBe(true);
+  await placeCaret(rich.getByText("前段", { exact: true }), 2);
+  await page.keyboard.down("Delete");
+  await expect(leftBlock).toHaveClass(/ProseMirror-selectednode/);
+  await page.keyboard.down("Delete");
+  await page.keyboard.up("Delete");
+  await expect(leftBlock).toHaveClass(/ProseMirror-selectednode/);
+  await page.keyboard.press("Delete");
+  await expect(leftBlock).toHaveCount(0);
+  await expect(rightBlock).toHaveText("右栏正文");
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(leftBlock).toHaveText("左栏正文");
+
+  // 并排格和独立双栏也保留各自的内容，删除键只跨到相邻文字位置。
+  for (const [first, second] of [["并排甲", "并排乙"], ["双栏甲", "双栏乙"]]) {
+    const origin = rich.getByText(first, { exact: true });
+    const target = rich.getByText(second, { exact: true });
+    await placeCaret(origin, first.length);
+    await page.keyboard.press("Delete");
+    await expect(origin).toBeVisible();
+    await expect(target).toBeVisible();
+    await expect.poll(() => target.evaluate((element) => element.contains(getSelection()?.focusNode ?? null))).toBe(true);
+  }
 });

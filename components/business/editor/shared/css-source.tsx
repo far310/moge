@@ -7,11 +7,17 @@ import { cn } from "cn";
 export type CssSourceProps = {
   value: string;
   onChange: (value: string) => void;
+  /** 回传主光标所在规则的选择器，离开规则时返回空字符串。 */
+  onSelectorChange?: (selector: string) => void;
   maxLength: number;
   onLimit: () => void;
   readOnly?: boolean;
+  /** 基础样式允许纸张根节点和额外的排版属性。 */
+  styleKind?: "base" | "custom";
   /** 供辅助技术区分基础和自定义编辑区。 */
   label?: string;
+  /** 在自定义编辑区提供追加规则的入口。 */
+  showAddRule?: boolean;
   className?: string;
 };
 

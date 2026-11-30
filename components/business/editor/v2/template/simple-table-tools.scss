@@ -63,7 +63,8 @@
   pointer-events: none;
 }
 
-.simple-table-selection {
+.simple-table-selection,
+.paper-table-selection {
   position: absolute;
   box-sizing: border-box;
   /* 单元格边框和右侧圆点跟随正文输入光标的主题色。 */
@@ -71,6 +72,29 @@
   border-radius: 3px;
   pointer-events: none;
   &[data-range] { background: color-mix(in srgb, var(--tt-cursor-color) 9%, transparent); }
+}
+
+/* 纸面操作浮层在纸张外，屏幕显示时不改变表格正文和纸张尺寸。 */
+@media print {
+  [data-paper-table-tools] { display: none; }
+}
+
+/* 纸面分隔线只在悬停、键盘聚焦和拖动时着色，保留透出的表格边框。 */
+.paper-table-column-grip {
+  position: absolute;
+  pointer-events: auto;
+  touch-action: none;
+  cursor: col-resize;
+
+  &::before {
+    content: "";
+    position: absolute;
+    inset: 0 4px;
+    background: var(--tt-cursor-color);
+    opacity: 0;
+  }
+
+  &:is(:hover, :focus-visible, [data-dragging])::before { opacity: 1; }
 }
 
 /* 输入框紧贴实际选区；离开编辑器与表格工具后收起输入态。 */
@@ -131,6 +155,8 @@
 
 /* 菜单共用 H1 选项的颜色和状态，长菜单可以在自身范围内滚动。 */
 .simple-editor-context-menu.simple-table-menu {
+  /* 高表格的圆点菜单可能跨过粘性工具栏，保持操作项可点击。 */
+  z-index: 110;
   width: min(13rem, calc(100vw - 16px));
   min-width: 0;
   max-height: min(

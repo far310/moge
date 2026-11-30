@@ -1,0 +1,42 @@
+/* 原图 2-018。右侧灰底人物栏，左侧图标与横线组织经历。 */
+.resume-paper {
+  padding: 0;
+  background-image: linear-gradient(
+    to right,
+    #fff calc(100% * var(--resume-left-ratio)),
+    #ececea calc(100% * var(--resume-left-ratio))
+  );
+  color: #3e403e;
+}
+.resume-paper .resume-two-column {
+  --resume-column-gap: 0px;
+}
+.resume-paper .resume-two-column [data-column="left"] {
+  padding: 55px 28px 50px 40px;
+}
+.resume-paper .resume-two-column [data-column="right"] {
+  padding: 187px 31px 40px;
+}
+.resume-paper h1 {
+  color: #363936;
+  font-size: 23px;
+  text-align: center;
+  text-transform: uppercase;
+}
+.resume-paper h1 + p {
+  text-align: center;
+}
+.resume-paper h2 {
+  color: #494b49;
+  border-color: #b1b2ad;
+  text-transform: uppercase;
+}
+.resume-paper .resume-photo {
+  border: 4px solid #d9d9d6;
+  border-radius: 50%;
+}
+
+/* 本版已为可拖动照片预留位置，关闭额外的浮动绕排。 */
+.resume-paper .resume-photo-space {
+  display: none;
+}

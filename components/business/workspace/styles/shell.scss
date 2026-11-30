@@ -1,0 +1,232 @@
+@use "../../../common/layout/styles/product-surface";
+
+/* 共享壳层让导航与内容独立滚动，窄屏由 HeroUI 弹窗接管导航。 */
+.mg-workspace {
+  --workspace-sidebar-width: 224px;
+  /* 工作台内容靠近侧栏并保留窄屏安全边距。 */
+  --workspace-gutter: clamp(12px, 2vw, 32px);
+  display: grid;
+  grid-template-columns: var(--workspace-sidebar-width) minmax(0, 1fr);
+  min-height: 100dvh;
+  background: var(--background);
+
+  &.collapsed {
+    --workspace-sidebar-width: 72px;
+  }
+}
+
+.mg-workspace .workspace-side {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  height: 100dvh;
+  overflow: auto;
+  border-right: 1px solid var(--separator);
+  background: var(--surface);
+  padding: 20px 14px 16px;
+}
+
+.mg-workspace .side-brand {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 44px;
+  margin: 0 0 28px 8px;
+
+  .brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    font-size: 18px;
+    font-weight: 750;
+    line-height: 1.15;
+
+    img {
+      width: 34px;
+      height: 34px;
+    }
+    small {
+      display: block;
+      margin-top: 4px;
+      color: var(--muted);
+      font-size: 9px;
+      letter-spacing: 0.14em;
+    }
+  }
+}
+
+/* 顶栏独立控制留白，让面包屑靠近侧栏，并保留钱包按钮的点击高度。 */
+.mg-workspace .workspace-top {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 56px;
+  gap: 6px 12px;
+  padding: 5px 20px;
+  border-bottom: 1px solid var(--separator);
+  background: var(--surface);
+}
+
+.mg-workspace .mg-workspace-context,
+.mg-workspace .mg-workspace-context > span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mg-workspace {
+  .workspace-context-root,
+  .mg-workspace-context > span > svg {
+    color: var(--muted);
+  }
+  .mg-workspace-menu {
+    display: none;
+  }
+  .mg-workspace-status {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .mg-workspace-status .platform-unavailable {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    color: var(--muted);
+    font-size: 12px;
+  }
+
+  .workspace-view > .page-content,
+  .workspace-view > .workspace-loading {
+    max-width: 1680px;
+    margin-inline: auto;
+    padding: 36px var(--workspace-gutter) 64px;
+  }
+
+  .page-heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 24px;
+
+    h1 {
+      font-size: clamp(28px, 3vw, 38px);
+      font-weight: 750;
+      letter-spacing: -0.035em;
+      line-height: 1.2;
+    }
+
+    p {
+      margin-top: 8px;
+      color: var(--muted);
+    }
+  }
+}
+
+/* 弹窗挂在 body 下，与侧栏共用导航样式和焦点反馈。 */
+.mg-workspace .workspace-side,
+.mg-workspace-mobile {
+  nav {
+    display: grid;
+    gap: 4px;
+  }
+  .workspace-nav-label {
+    display: block;
+    padding: 10px 10px 6px;
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 600;
+  }
+
+  nav a,
+  .workspace-help-link,
+  .mg-back-home {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 44px;
+    padding: 8px 10px;
+    border-radius: 10px;
+    color: var(--muted);
+    font-weight: 550;
+
+    svg {
+      flex: none;
+    }
+    &:hover {
+      background: var(--background);
+      color: var(--foreground);
+    }
+    &:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+  }
+
+  nav a.active {
+    background: color-mix(in oklab, var(--accent) 10%, var(--surface));
+    color: var(--accent);
+  }
+
+  nav a > svg:nth-of-type(2) {
+    margin-left: auto;
+  }
+}
+
+.mg-workspace .workspace-side .workspace-help-link {
+  margin-top: auto;
+}
+
+.mg-workspace.collapsed .workspace-side {
+  .side-brand {
+    flex-direction: column;
+    margin-inline: 0;
+  }
+  .brand > span,
+  .workspace-nav-label,
+  nav a span,
+  nav a > svg:nth-of-type(2),
+  .workspace-help-link span,
+  .workspace-help-link > svg:nth-of-type(2),
+  .mg-back-home span {
+    display: none;
+  }
+  nav a,
+  .workspace-help-link,
+  .mg-back-home {
+    justify-content: center;
+    padding-inline: 0;
+  }
+}
+
+@media (max-width: 850px) {
+  .mg-workspace {
+    display: block;
+    .workspace-side {
+      display: none;
+    }
+    .mg-workspace-menu {
+      display: inline-flex;
+    }
+    .workspace-context-root,
+    .mg-workspace-context > span > svg {
+      display: none;
+    }
+    .workspace-top {
+      min-height: 52px;
+      padding: 4px 10px;
+    }
+    .workspace-view > .page-content,
+    .workspace-view > .workspace-loading {
+      padding-top: 26px;
+    }
+  }
+}

@@ -284,8 +284,8 @@
   --tt-color-highlight-pink-contrast: rgba(220, 76, 145, 0.22);
 }
 
-/* 块手柄、查找和上传控件沿用工作台交互色。 */
-:is(.simple-editor-wrapper, .simple-editor-toolbar-row) {
+/* 正文工具和纸面表格浮层统一使用工作台交互色。 */
+:is(.simple-editor-wrapper, .simple-editor-toolbar-row, .preview-panel) {
   --tt-brand-color-500: var(--studio-control-selected-color);
   --tt-brand-color-50: color-mix(in oklab, var(--tt-brand-color-500) 8%, white);
   --tt-brand-color-100: color-mix(in oklab, var(--tt-brand-color-500) 15%, white);

@@ -20,6 +20,8 @@ import {
   ArrowRight,
   Clock3,
   LayoutTemplate,
+  CircleHelp,
+  LockKeyhole,
 } from "lucide-react";
 import dayjs from "dayjs";
 import { CreateDialog } from "./create-dialog";
@@ -31,7 +33,11 @@ import { StudioSegments } from "@/components/ui/selection/studio-segments";
 import { DataGrid } from "@/components/ui/table/data-grid";
 import { api } from "@/lib/http/platform-client";
 import { useSession } from "@/features/account/session/queries";
-import { createResume, librarySchema, fileName } from "@/features/resume/model/model";
+import {
+  createResume,
+  librarySchema,
+  fileName,
+} from "@/features/resume/model/model";
 import type { Resume, Snapshot } from "@/types/business/resume/model";
 import { downloadFile } from "@/lib/browser/download-file";
 import { WalletControl } from "../account/wallet/wallet";
@@ -51,6 +57,7 @@ type ImportItem = {
   cloud?: Resume;
   cloudId?: string;
 };
+/** 展示当前账号的云端简历与管理操作，并为访客提供登录入口。 */
 export function Dashboard() {
   const session = useSession(),
     u = session.data?.user,
@@ -81,18 +88,19 @@ export function Dashboard() {
   const input = useRef<HTMLInputElement>(null),
     actionIds = useRef(new Map<string, string>()),
     importsRef = useRef<ImportItem[]>([]);
+  const query = search.trim();
   const rows = useMemo(
     () =>
       [...(docs.data || [])]
         .filter((d) =>
-          d.resume.title.toLowerCase().includes(search.trim().toLowerCase()),
+          d.resume.title.toLowerCase().includes(query.toLowerCase()),
         )
         .sort((a, b) =>
           sort === "name"
             ? a.resume.title.localeCompare(b.resume.title)
             : +new Date(b.updatedAt) - +new Date(a.updatedAt),
         ),
-    [docs.data, search, sort],
+    [docs.data, query, sort],
   );
   const latest = useMemo(
     () =>
@@ -282,17 +290,14 @@ export function Dashboard() {
       <div className="dashboard page-content">
         <div className="page-heading">
           <div>
-            <span className="workspace-eyebrow">
-              每一份准备，都在靠近新的可能
-            </span>
             <h1>我的简历</h1>
-            <p>专注写好经历，墨格为你保存每一步。</p>
+            <p>在云端管理简历，随时接着写。</p>
           </div>
           <div className="mg-dashboard-actions">
             {u && (
               <Button variant="outline" onPress={() => input.current?.click()}>
                 <Upload size={15} />
-                导入
+                导入简历
               </Button>
             )}
             <Button onPress={() => setCreate(true)}>
@@ -312,164 +317,142 @@ export function Dashboard() {
             e.currentTarget.value = "";
           }}
         />
-        {!hydrated || session.isPending ? (
-          <div
-            className="empty-state"
-            aria-label="正在读取账号"
-            aria-busy="true"
-          />
-        ) : !u ? (
-          <>
-            <section className="workspace-welcome">
-              <div className="workspace-welcome-copy">
-                <span className="workspace-card-kicker">
-                  <span /> YOUR NEXT CHAPTER
-                </span>
-                <h2>
-                  好好表达，
-                  <br />
-                  让下一步更从容。
-                </h2>
-                <p>
-                  连接钱包，开启你的云端创作空间。
-                  <br />
-                  从第一行经历，到最后一次打磨，都安心保存。
-                </p>
-                <WalletControl />
-              </div>
-              <div className="workspace-paper-art" aria-hidden="true">
-                <div className="workspace-paper-sheet">
-                  <span>MOGE / RESUME</span>
-                  <b>你的名字</b>
-                  <small>每一段经历，都有自己的分量。</small>
-                  <i />
-                  <i />
-                  <i />
-                  <em>工作经历</em>
-                  <i />
-                  <i />
-                  <i />
-                  <em>教育背景</em>
-                  <i />
-                  <i />
+        {/* 会话与简历库加载时保留首屏结构，避免短暂显示访客或空库。 */}
+        {!hydrated || session.isPending || (u && docs.isPending) ? (
+          <div className="workspace-dashboard-loading" role="status">
+            <span className="sr-only">正在加载简历工作台</span>
+            <div aria-hidden="true" />
+            <div aria-hidden="true" />
+          </div>
+        ) : (
+          <div className="workspace-launch-grid">
+            {latest ? (
+              <section className="workspace-focus" aria-label="最近编辑">
+                <div className="workspace-focus-copy">
+                  <span className="workspace-focus-label">
+                    <Clock3 size={15} /> 最近编辑
+                  </span>
+                  <h2 title={latest.resume.title}>{latest.resume.title}</h2>
+                  <p>
+                    {dayjs(latest.updatedAt).format("MM月DD日 HH:mm")} 更新 · 第{" "}
+                    {latest.revision} 版
+                  </p>
+                  <Link
+                    className="workspace-focus-action"
+                    href={"/editor-v2/" + latest.id}
+                  >
+                    继续编辑 <ArrowRight size={16} />
+                  </Link>
                 </div>
-                <span className="workspace-paper-note">
-                  从一张纸，走向更大的世界。
-                </span>
-              </div>
-            </section>
-            <div className="workspace-onboarding-links">
+                <div className="workspace-focus-art" aria-hidden="true" inert>
+                  <div className="workspace-focus-paper">
+                    <ResumePaper
+                      markdown={latest.resume.markdown}
+                      appearance={latest.resume.appearance}
+                      compact
+                    />
+                  </div>
+                </div>
+              </section>
+            ) : (
+              <section
+                className="workspace-focus workspace-focus-start"
+                aria-label={u ? "开始准备简历" : "云端简历空间"}
+              >
+                <div className="workspace-focus-copy">
+                  <span className="workspace-focus-label">
+                    <Cloud size={16} /> 云端简历空间
+                  </span>
+                  <h2>
+                    {u && docs.isSuccess
+                      ? "从第一份简历开始"
+                      : "把经历，写成一张能投的纸"}
+                  </h2>
+                  <p>
+                    {u
+                      ? "从示例内容或空白纸面开始，边写边预览。"
+                      : "连接钱包登录，即可创建和管理云端简历。"}
+                  </p>
+                  {!u && <WalletControl />}
+                </div>
+              </section>
+            )}
+            <aside className="workspace-shortcuts" aria-label="创作资源">
               <Link href="/templates">
-                <LayoutTemplate size={20} />
-                <span>
-                  <b>从喜欢的模板开始</b>
-                  <small>找到适合你的表达方式</small>
+                <span className="workspace-shortcut-icon">
+                  <LayoutTemplate size={21} />
                 </span>
-                <ArrowUpRight size={18} />
+                <span>
+                  <strong>模板中心</strong>
+                  <small>挑选适合目标岗位的版式</small>
+                </span>
+                <ArrowUpRight size={17} />
               </Link>
               <Link href="/help">
-                <FileText size={20} />
-                <span>
-                  <b>第一次使用墨格？</b>
-                  <small>看看如何写出一份好简历</small>
+                <span className="workspace-shortcut-icon">
+                  <CircleHelp size={21} />
                 </span>
-                <ArrowUpRight size={18} />
-              </Link>
-            </div>
-          </>
-        ) : (
-          <>
-            <div className="workspace-launch-grid">
-              {latest ? (
-                <Link
-                  href={"/editor-v2/" + latest.id}
-                  className="workspace-continue-card"
-                >
-                  <div>
-                    <span className="workspace-card-kicker">
-                      <Clock3 size={13} /> 接着上次的灵感
-                    </span>
-                    <h2>{latest.resume.title}</h2>
-                    <p>
-                      {dayjs(latest.updatedAt).format("MM月DD日 HH:mm")} 更新 ·
-                      第 {latest.revision} 版
-                    </p>
-                    <span className="workspace-continue-action">
-                      继续编辑 <ArrowRight size={16} />
-                    </span>
-                  </div>
-                  <span className="workspace-document-icon" aria-hidden="true">
-                    <FileText size={46} strokeWidth={1} />
-                  </span>
-                </Link>
-              ) : (
-                <section className="workspace-continue-card">
-                  <div>
-                    <span className="workspace-card-kicker">A FRESH START</span>
-                    <h2>下一段故事，从这里开始。</h2>
-                    <p>用一份认真准备的简历，打开新的可能。</p>
-                    <span className="workspace-continue-action">
-                      <Cloud size={14} /> 创作与修改，都会同步到云端
-                    </span>
-                  </div>
-                  <span className="workspace-document-icon" aria-hidden="true">
-                    <FileText size={46} strokeWidth={1} />
-                  </span>
-                </section>
-              )}
-              <Link href="/templates" className="workspace-discover-card">
-                <LayoutTemplate size={24} strokeWidth={1.4} />
-                <span className="workspace-card-kicker">一点新的灵感</span>
-                <h2>
-                  好的内容，
-                  <br />
-                  也需要合适的留白。
-                </h2>
                 <span>
-                  探索模板中心 <ArrowUpRight size={16} />
+                  <strong>使用指南</strong>
+                  <small>了解编辑、导出和分享</small>
                 </span>
+                <ArrowUpRight size={17} />
               </Link>
-            </div>
+            </aside>
+          </div>
+        )}
+        {hydrated && u && !docs.isPending && (
+          <section
+            className="workspace-library"
+            aria-labelledby="workspace-library-title"
+          >
             <div className="library-toolbar">
               <div className="mg-library-label">
-                全部简历 <span>{docs.data?.length ?? "—"}</span>
+                <h2 id="workspace-library-title">全部简历</h2>
+                {docs.data && (
+                  <span aria-label={`共 ${docs.data.length} 份`}>
+                    {docs.data.length}
+                  </span>
+                )}
               </div>
-              <div className="library-tools">
-                <LibrarySearch
-                  label="搜索简历"
-                  placeholder="搜索简历…"
-                  value={search}
-                  onChange={setSearch}
-                />
-                <StudioSelect
-                  label="简历排序"
-                  value={sort}
-                  onChange={setSort}
-                  options={[
-                    { id: "updated", label: "最近更新" },
-                    { id: "name", label: "名称排序" },
-                  ]}
-                />
-                <StudioSegments
-                  label="简历视图"
-                  value={view}
-                  onChange={setView}
-                  options={[
-                    {
-                      id: "grid",
-                      label: "卡片视图",
-                      icon: <LayoutGrid size={16} />,
-                      iconOnly: true,
-                    },
-                    {
-                      id: "list",
-                      label: "列表视图",
-                      icon: <List size={16} />,
-                      iconOnly: true,
-                    },
-                  ]}
-                />
-              </div>
+              {!!docs.data?.length && (
+                <div className="library-tools">
+                  <LibrarySearch
+                    label="搜索简历"
+                    placeholder="搜索简历…"
+                    value={search}
+                    onChange={setSearch}
+                  />
+                  <StudioSelect
+                    label="简历排序"
+                    value={sort}
+                    onChange={setSort}
+                    options={[
+                      { id: "updated", label: "最近更新" },
+                      { id: "name", label: "名称排序" },
+                    ]}
+                  />
+                  <StudioSegments
+                    label="简历视图"
+                    value={view}
+                    onChange={setView}
+                    options={[
+                      {
+                        id: "grid",
+                        label: "卡片视图",
+                        icon: <LayoutGrid size={16} />,
+                        iconOnly: true,
+                      },
+                      {
+                        id: "list",
+                        label: "列表视图",
+                        icon: <List size={16} />,
+                        iconOnly: true,
+                      },
+                    ]}
+                  />
+                </div>
+              )}
             </div>
             {docs.error ? (
               <div className="platform-panel" role="alert">
@@ -478,24 +461,23 @@ export function Dashboard() {
                   重新加载
                 </Button>
               </div>
-            ) : docs.isPending ? (
-              <div className="resume-grid">
-                {[1, 2, 3].map((n) => (
-                  <div key={n} className="community-skeleton" />
-                ))}
-              </div>
             ) : !rows.length ? (
-              <section className="empty-state">
-                <FileText size={32} />
-                <h2>{search ? "没有找到匹配的简历" : "开始你的下一份简历"}</h2>
-                <p>新建一份，或到模板中心找一点灵感。</p>
-                <Button
-                  variant="outline"
-                  onPress={() => (search ? setSearch("") : setCreate(true))}
-                >
-                  {search ? "清除搜索" : "新建简历"}
-                </Button>
-              </section>
+              <div className="empty-state">
+                <span className="workspace-empty-icon">
+                  <FileText size={23} />
+                </span>
+                <h3>{query ? "没有找到匹配的简历" : "还没有云端简历"}</h3>
+                <p>
+                  {query
+                    ? `试试其他关键词，或清除「${query}」。`
+                    : "新建或导入后，简历会出现在这里。"}
+                </p>
+                {query && (
+                  <Button variant="outline" onPress={() => setSearch("")}>
+                    清除搜索
+                  </Button>
+                )}
+              </div>
             ) : view === "list" ? (
               <DataGrid
                 label="我的云端简历"
@@ -529,28 +511,35 @@ export function Dashboard() {
               <div className="resume-grid">
                 {rows.map((d) => (
                   <article className="resume-card" key={d.id}>
-                    <Link
-                      href={"/editor-v2/" + d.id}
-                      className="resume-card-preview"
-                      aria-label={"编辑 " + d.resume.title}
-                    >
-                      <div className="resume-card-scale">
+                    <div className="resume-card-preview">
+                      {/* 预览里的 Markdown 链接与进入编辑器的链接互为独立节点。 */}
+                      <div
+                        className="resume-card-scale"
+                        aria-hidden="true"
+                        inert
+                      >
                         <ResumePaper
                           markdown={d.resume.markdown}
                           appearance={d.resume.appearance}
                           compact
                         />
                       </div>
-                      <div className="edit-overlay">
-                        <Pencil size={15} />
-                        继续编辑
-                      </div>
-                    </Link>
+                      <Link
+                        href={"/editor-v2/" + d.id}
+                        className="resume-card-preview-link"
+                        aria-label={"编辑 " + d.resume.title}
+                      >
+                        <span className="edit-overlay">
+                          <Pencil size={15} />
+                          继续编辑
+                        </span>
+                      </Link>
+                    </div>
                     <div className="resume-card-info">
                       <Link href={"/editor-v2/" + d.id}>
                         <h3>{d.resume.title}</h3>
                         <p>
-                          <span className="resume-cloud-dot" />
+                          <Cloud size={13} aria-hidden="true" />
                           {dayjs(d.updatedAt).format("MM月DD日 HH:mm")} 更新
                         </p>
                       </Link>
@@ -560,13 +549,31 @@ export function Dashboard() {
                 ))}
               </div>
             )}
-          </>
+          </section>
+        )}
+        {!hydrated || session.isPending || session.isError || u ? null : (
+          <section
+            className="workspace-library"
+            aria-labelledby="workspace-guest-title"
+          >
+            <div className="mg-library-label">
+              <h2 id="workspace-guest-title">全部简历</h2>
+            </div>
+            <div className="empty-state">
+              <span className="workspace-empty-icon">
+                <LockKeyhole size={22} />
+              </span>
+              <h3>登录后查看简历</h3>
+              <p>云端简历仅在你的账号下显示。</p>
+            </div>
+          </section>
         )}
       </div>
       <CreateDialog open={create} onClose={() => setCreate(false)} />
       <Dialog
         open={!!rename}
         onClose={() => !busy && setRename(null)}
+        className="workspace-resume-dialog"
         title="重命名简历"
       >
         <form
@@ -600,6 +607,7 @@ export function Dashboard() {
       <Dialog
         open={!!deleting}
         onClose={() => !busy && setDeleting(null)}
+        className="workspace-resume-dialog"
         title="删除云端简历？"
         description="删除后分享停止访问，历史版本不再可用，请先导出需要保留的内容。"
       >
@@ -632,6 +640,7 @@ export function Dashboard() {
       <Dialog
         open={importOpen}
         onClose={() => !busy && setImportOpen(false)}
+        className="workspace-resume-dialog"
         title="导入到云端"
         description="按条目导入；失败可以重试，已完成的条目不会重复创建。"
       >

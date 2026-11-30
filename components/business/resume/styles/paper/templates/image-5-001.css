@@ -1,0 +1,26 @@
+/* 原图 5-001。窄标签列、细框线和右上角表内肖像。 */
+.resume-paper h1 {
+  text-align: center;
+  color: #222;
+  font-size: 27px;
+  margin-bottom: 18px;
+}
+.resume-paper table {
+  border: 1px solid #8c8e91;
+  border-right: 0;
+  border-bottom: 0;
+  border-radius: 0;
+  font-size: 12px;
+}
+.resume-paper table tbody tr td,
+.resume-paper table tbody tr:nth-child(even) td {
+  color: #2b2e31;
+  background-color: #fff;
+  padding: 9px 10px;
+  border: 0;
+  border-right: 1px solid #8c8e91;
+  border-bottom: 1px solid #8c8e91;
+}
+.resume-paper table h3 {
+  margin-top: 0;
+}

@@ -9,7 +9,7 @@ import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { db, closeDatabase } from '../server/db';
 import { configSchema } from '../features/admin/settings/schema';
 import { createResume } from '../features/resume/model/model';
-import { configs, users, communityTemplates, communityVersions, templateUnlocks } from '../server/db/schema';
+import { configs, users, communityTemplates, templateUnlocks } from '../server/db/schema';
 import { seedThemes } from '../server/services/templates/themes';
 import * as community from '../server/services/templates/community';
 
@@ -38,10 +38,32 @@ async function main() {
   const [author] = await db().insert(users).values({ wallet: authorWallet.address.toLowerCase(), nickname: '作者', credits: 0, creditGranted: true }).returning();
   const [buyer] = await db().insert(users).values({ wallet: buyerWallet.address.toLowerCase(), credits: 20, creditGranted: true }).returning();
   const [vip] = await db().insert(users).values({ wallet: vipWallet.address.toLowerCase(), vip: true, credits: 0, creditGranted: true }).returning();
-  const draft = { name: '清晰表达', description: '社区原创模板', category: '产品', markdown: '# 示例姓名\n\n## 个人简介\n请替换为你的经历。', appearance: createResume('', '').appearance, price: 10 };
-  const [submission] = await db().insert(communityTemplates).values({ authorId: author.id, draft, status: 'pending', submittedRevision: 1 }).returning();
+  const appearance = createResume('', '').appearance;
+  const draft = { name: '清晰表达', description: '社区原创模板', category: '产品', markdown: '# 示例姓名\n\n## 个人简介\n请替换为你的经历。', appearance, price: 10 };
+  // 工作台首次保存即包含正文和设计，使用相同请求标识重试保持同一个稿件。
+  const initial = { ...draft, appearance: { ...appearance, paperSize: 'a5', templateBaseStyle: 'preset' },
+    customAppearance: { ...appearance, css: 'h2 { letter-spacing: 1px; }' } };
+  const requestId = crypto.randomUUID();
+  const submission = await community.newSubmission(author, undefined, initial, requestId);
+  assert.deepEqual(await community.newSubmission(author, undefined, initial, requestId), submission);
+  const created = await community.authorSubmission(author, submission.id);
+  assert.equal(created.status, 'draft');
+  assert.equal(created.draft.appearance.paperSize, 'a5');
+  assert.equal(created.draft.customAppearance?.css, initial.customAppearance.css);
+  await assert.rejects(community.authorSubmission(buyer, submission.id), /投稿不存在/);
+  const saved = await community.saveSubmission(author, submission.id, initial, created.draftRevision);
+  await community.submit(author, submission.id, saved.draftRevision, true);
+  assert.equal((await community.authorSubmission(author, submission.id)).status, 'pending');
+  assert.equal((await community.discover(null, new URLSearchParams())).rows.length, 0);
   const admin = { ...author, wallet: authorWallet.address.toLowerCase() };
-  await community.review(admin, submission.id, 1, true, '');
+  await community.review(admin, submission.id, saved.draftRevision, true, '');
+  const released = await community.authorSubmission(author, submission.id);
+  assert.equal(released.publishedRevision, saved.draftRevision);
+  assert.equal(released.defaultAppearance?.paperSize, 'a5');
+  await assert.rejects(
+    community.submit(author, submission.id, saved.draftRevision, true),
+    /当前版本已审核通过/,
+  );
   const [published] = await db().select().from(communityTemplates).where(eq(communityTemplates.id, submission.id));
   assert(published.publishedVersion);
   const version = published.publishedVersion;
@@ -65,6 +87,17 @@ async function main() {
   assert.equal(discovered.rows[0].uses, 2);
   const source = await community.templateVersion(submission.id, buyer, version, true);
   assert.equal(source.v.id, version);
+  assert.equal(source.v.value.customAppearance, undefined);
+  assert.equal(source.v.value.appearance.paperSize, 'a5');
+  // 更新稿件可重新提交，待审期间社区仍使用之前通过的版本。
+  const update = await community.saveSubmission(author, submission.id, {
+    ...draft, name: '清晰表达 · 更新版',
+  }, saved.draftRevision);
+  await community.submit(author, submission.id, update.draftRevision, true);
+  const pendingUpdate = await community.authorSubmission(author, submission.id);
+  assert.equal(pendingUpdate.status, 'pending');
+  assert.equal(pendingUpdate.publishedRevision, saved.draftRevision);
+  assert.equal((await community.discover(null, new URLSearchParams())).rows[0].name, draft.name);
   console.log('PASS community template review, paid settlement, VIP subsidy, dedupe and popularity');
 }
 

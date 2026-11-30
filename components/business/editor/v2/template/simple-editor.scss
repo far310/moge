@@ -188,6 +188,8 @@
     --editor-menu-selected-text: var(--tt-gray-dark-900);
   }
 
+  // 菜单通过 Portal 挂载时，浮层本身也可能是样式作用域。
+  &:is(.tiptap-dropdown-menu-content, .tiptap-dropdown-menu-sub-content),
   :is(.tiptap-dropdown-menu-content, .tiptap-dropdown-menu-sub-content) {
     min-width: 9rem;
     max-width: var(--radix-dropdown-menu-content-available-width);
@@ -544,7 +546,8 @@
   }
 
   @container (max-width: 550px) {
-    .tiptap-button > span:not(:has(svg)), .simple-selection-extra.tiptap-button { display: none; }
+    // 保留 AI 入口的文字，其余操作用图标节省横向空间。
+    .tiptap-button:not(.simple-selection-improve) > span:not(:has(svg)), .simple-selection-extra.tiptap-button { display: none; }
   }
   @media (pointer: coarse) {
     .tiptap-button { min-width: 36px; min-height: 36px; }
@@ -615,9 +618,14 @@
   .tiptap-dropdown-menu-item-indicator { position: absolute; inset-inline-end: 0.5rem; }
 }
 
-/* 改进菜单与子菜单保持同一密度，窄屏由菜单原语翻转并限制高度。 */
-.simple-improve-menu,
-.simple-improve-submenu {
+/* 子菜单有独立的 Portal 和定位层，需与主菜单一起置于粘性工具栏之上。 */
+.simple-selection-shell .tiptap-dropdown-menu-content,
+:is(.simple-improve-menu, .simple-improve-submenu):is(.tiptap-dropdown-menu-content, .tiptap-dropdown-menu-sub-content) {
+  z-index: 110;
+}
+
+/* 主菜单和子菜单共用可用高度，窄屏由菜单原语翻转。 */
+:is(.simple-improve-menu, .simple-improve-submenu):is(.tiptap-dropdown-menu-content, .tiptap-dropdown-menu-sub-content) {
   min-width: 9rem;
   max-height: var(--radix-dropdown-menu-content-available-height);
   overflow-y: auto;
@@ -634,13 +642,14 @@
 }
 
 .simple-inline-ai {
-  z-index: 55;
+  // 与选区子菜单同层，确保浮层位于粘性格式工具栏之上。
+  z-index: 110;
   width: min(520px, calc(100cqw - 24px));
-  padding: 6px;
+  padding: 8px;
   overflow: auto;
   overscroll-behavior: contain;
   border: 1px solid var(--editor-simple-toolbar-border);
-  border-radius: 8px;
+  border-radius: 12px;
   background: var(--editor-simple-toolbar-surface, white);
   color: var(--editor-simple-toolbar-icon);
   box-shadow: var(--tt-shadow-elevated-md);
@@ -649,11 +658,11 @@
   outline: none;
 
   &:focus-within { border-color: var(--studio-control-focus-color); }
-  > form { display: grid; gap: 5px; }
+  > form { display: grid; gap: 8px; }
   textarea, input, select { min-width: 0; background: transparent; color: inherit; }
-  textarea { width: 100%; padding: 6px 8px; resize: none; }
+  textarea { width: 100%; padding: 8px; resize: vertical; border: 1px solid var(--editor-simple-toolbar-border); border-radius: 6px; }
   :is(textarea, input, select):focus-visible { outline: 1px solid var(--studio-control-focus-color); outline-offset: -1px; border-radius: 5px; }
-  .tiptap-button { min-width: 30px; min-height: 30px; height: 30px; padding-inline: 6px; border-radius: 5px; }
+  .tiptap-button { min-width: 32px; min-height: 32px; height: 32px; padding-inline: 7px; border-radius: 6px; }
   .simple-inline-ai-primary:not(:disabled) {
     background: var(--editor-simple-toolbar-selected-surface);
     color: var(--editor-simple-toolbar-selected-text);
@@ -668,29 +677,62 @@
 }
 
 .simple-inline-ai-header {
-  padding-inline-start: 6px;
+  padding: 0 0 4px 5px;
   > svg { width: 16px; height: 16px; flex: none; color: var(--editor-simple-toolbar-selected-text); }
   strong { flex: 1; min-width: 0; }
 }
 
-.simple-inline-ai-source, .simple-inline-ai-result {
-  margin: 3px 0;
-  padding: 5px 8px;
+.simple-inline-ai-source {
+  margin: 2px 0;
+  padding: 4px 7px;
   overflow-wrap: anywhere;
   p { margin: 4px 0 0; max-height: 6rem; overflow: auto; white-space: pre-wrap; }
   summary { cursor: pointer; font-size: 0.75rem; }
 }
 
+/* 预览与原生正文使用同类段落和列表排版，限高后可单独滚动。 */
 .simple-inline-ai-result {
-  max-height: 10rem;
+  margin: 4px 0 8px;
+  padding: 8px 10px;
+  max-height: min(14rem, 38vh);
   overflow: auto;
+  overflow-wrap: anywhere;
   border-inline-start: 2px solid var(--studio-control-focus-color);
+  border-radius: 0 6px 6px 0;
   background: var(--editor-simple-toolbar-selected-surface);
-  color: var(--editor-simple-toolbar-selected-text);
-  white-space: pre-wrap;
+  > * + * { margin-block-start: 0.4em; }
+  :is(ul, ol) { padding-inline-start: 1.4em; }
+  ul { list-style: disc; }
+  ol { list-style: decimal; }
+  blockquote { padding-inline-start: 0.65em; border-inline-start: 2px solid var(--editor-simple-toolbar-border); }
+}
+
+/* 选区预览显示原始段落与列表编号，任务项的勾选状态仅供查看。 */
+.simple-inline-ai-native {
+  :is(ul, ol) { list-style-position: outside; }
+  ul[data-type="taskList"] {
+    list-style: none;
+    padding-inline-start: 0;
+    > li { display: flex; align-items: baseline; gap: 6px; }
+    input[type="checkbox"] { appearance: auto; }
+  }
+}
+
+/* 宽面板并排对照，窄面板保持原文在前，建议在后。 */
+.simple-inline-ai-comparison {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12.5rem), 1fr));
+  gap: 8px;
+  > section { min-width: 0; }
+  h3 { margin: 0; padding-inline: 6px; font-size: 0.75rem; font-weight: 600; }
+  .simple-inline-ai-original {
+    border-inline-start-color: var(--editor-simple-toolbar-border);
+    background: transparent;
+  }
 }
 
 .simple-inline-ai-followup {
+  margin-block-start: 6px;
   padding: 2px;
   border: 1px solid var(--editor-simple-toolbar-border);
   border-radius: 6px;
@@ -701,6 +743,12 @@
   justify-content: flex-end;
   flex-wrap: wrap;
   margin-block-start: 3px;
+}
+.simple-inline-ai-result ~ .simple-inline-ai-actions,
+.simple-inline-ai-comparison ~ .simple-inline-ai-actions {
+  margin-block-start: 7px;
+  padding-block-start: 5px;
+  border-block-start: 1px solid var(--editor-simple-toolbar-border);
 }
 
 .simple-inline-ai-tone {
@@ -940,18 +988,6 @@
   }
 }
 
-/* 自定义面板复用现有取色组件，色值输入和应用按钮放在同一行。 */
-.simple-color-custom-picker {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 6px;
-
-  .color-picker { display: contents; }
-  .studio-theme-slider { grid-column: 1 / -1; }
-  .simple-color-apply { padding-inline: 8px; }
-}
-
 /* 块取色器和选区取色器共用高度，块面板继续使用原来的锚点与滚动。 */
 .studio-theme-popover.simple-block-color-picker {
   width: min(224px, calc(100vw - 24px));
@@ -963,7 +999,7 @@
   .studio-theme-presets .color-swatch-picker__item { width: 20px; height: 24px; }
 }
 
-:is(.simple-color-custom-picker, .simple-block-color-picker) {
+.simple-block-color-picker {
   .studio-theme-area {
     max-width: none;
     aspect-ratio: 2.35;

@@ -1,0 +1,113 @@
+/* 工作台业务页共用的纸面、品牌封面及导航入口。 */
+:is(.mg-workspace, .template-workbench-page) {
+  --workspace-panel-radius: 16px;
+  --workspace-panel-padding: clamp(16px, 2.4vw, 28px);
+  --workspace-tint: color-mix(in oklab, var(--accent) 8%, var(--surface));
+  /* 采用品牌设计包的墨色与蓝紫配色，插画由各业务页按用途引入。 */
+  --workspace-cover: linear-gradient(
+    118deg,
+    #0f172a 25%,
+    color-mix(in oklab, #0f172a 78%, #4f6ee5) 70%,
+    color-mix(in oklab, #0f172a 72%, #8b5cf6)
+  );
+
+  .workspace-panel {
+    min-width: 0;
+    padding: var(--workspace-panel-padding);
+    border: 1px solid var(--separator);
+    border-radius: var(--workspace-panel-radius);
+    background: var(--surface);
+  }
+
+  .workspace-cover {
+    min-width: 0;
+    padding: clamp(20px, 3vw, 36px);
+    border-radius: 18px;
+    background: var(--workspace-cover);
+    color: #fff;
+
+    p {
+      color: #c9d2ed;
+    }
+  }
+
+  .workspace-icon {
+    display: inline-grid;
+    flex: none;
+    width: 42px;
+    height: 42px;
+    place-items: center;
+    border-radius: 11px;
+    background: var(--workspace-tint);
+    color: var(--accent);
+  }
+
+  .workspace-inline-link,
+  .workspace-action-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    width: fit-content;
+    max-width: 100%;
+    font-weight: 650;
+
+    svg {
+      flex: none;
+    }
+  }
+
+  .workspace-inline-link {
+    min-height: 36px;
+    color: var(--accent);
+    &:hover {
+      text-decoration: underline;
+    }
+  }
+
+  .workspace-action-link {
+    min-height: 40px;
+    padding: 8px 14px;
+    border-radius: 12px;
+    background: var(--accent);
+    color: var(--accent-foreground);
+    &:hover {
+      background: var(--accent-hover);
+    }
+  }
+
+  .workspace-cover .workspace-action-link {
+    background: #f2f5ff;
+    color: #1b2c65;
+    &:hover {
+      background: #dce5ff;
+    }
+  }
+
+  .workspace-inline-link:focus-visible,
+  .workspace-action-link:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+  }
+
+  .workspace-state {
+    display: grid;
+    justify-items: start;
+    align-content: center;
+    gap: 10px;
+    min-height: 140px;
+
+    h2 {
+      font-size: 18px;
+      font-weight: 700;
+    }
+    p {
+      color: var(--muted);
+      overflow-wrap: anywhere;
+    }
+  }
+
+  .workspace-section-title {
+    font-size: 18px;
+    font-weight: 700;
+  }
+}

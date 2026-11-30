@@ -57,6 +57,7 @@ import {
   isLiveTable,
   readTableTarget,
   selectTableScope,
+  setTableColumnWidths,
   sortTableRows,
   type TableTarget,
   type TableToolScope,
@@ -83,6 +84,17 @@ type TableGeometry = {
   addRow: CSSProperties | null;
   addColumn: CSSProperties | null;
   selection: CSSProperties | null;
+  /** 纸面内两列之间的分隔位置与逻辑列宽，宽度单位为纸张未缩放像素。 */
+  resize: { style: CSSProperties; widths: number[]; scale: number } | null;
+};
+
+/** 纸面表格与 ProseMirror 共用文档位置，覆盖层通过此接口读取纸面 DOM。 */
+export type PaperTableView = {
+  paper: HTMLElement;
+  scroller: HTMLElement;
+  tableAt: (position: number) => HTMLTableElement | null;
+  cellAt: (position: number) => HTMLTableCellElement | null;
+  positionOf: (cell: HTMLTableCellElement) => number | undefined;
 };
 
 /** 用表格自身和正文滚动区的交集定位操作入口，裁剪后的选区仍随网格移动。 */
@@ -91,9 +103,10 @@ function measureTable(
   surface: HTMLElement,
   target: TableTarget,
   table: HTMLTableElement,
+  paperView?: PaperTableView,
 ): TableGeometry {
   const outer = surface.getBoundingClientRect();
-  const scroller = surface.closest<HTMLElement>(".rich-scroll") ?? surface;
+  const scroller = paperView?.scroller ?? surface.closest<HTMLElement>(".rich-scroll") ?? surface;
   const frame = scroller.getBoundingClientRect();
   const frameLeft = Math.max(frame.left + scroller.clientLeft, 0);
   const frameRight = Math.min(
@@ -108,7 +121,7 @@ function measureTable(
     frame.top + scroller.clientTop + scroller.clientHeight,
     window.innerHeight,
   );
-  const viewport = table.parentElement?.getBoundingClientRect() ?? frame;
+  const viewport = paperView ? frame : (table.parentElement?.getBoundingClientRect() ?? frame);
   const grid = table.getBoundingClientRect();
   const left = Math.max(grid.left, viewport.left, frameLeft);
   const right = Math.min(grid.right, viewport.right, frameRight);
@@ -116,26 +129,45 @@ function measureTable(
   const bottom = Math.min(grid.bottom, frameBottom);
   const rows = table.rows;
   const columns = table.querySelectorAll("colgroup > col");
-  const cell = (
-    editor.view.nodeDOM(target.cell) as HTMLElement | null
-  )?.getBoundingClientRect();
+  const cell = (paperView ? paperView.cellAt(target.cell) : editor.view.nodeDOM(target.cell) as HTMLElement | null)?.getBoundingClientRect();
   const rect =
     editor.state.selection instanceof CellSelection &&
     readTableTarget(editor)?.pos === target.pos
       ? selectedRect(editor.state)
       : null;
   const row = rows.item(target.top)?.getBoundingClientRect();
-  const column = columns.item(target.left)?.getBoundingClientRect();
+  /** 纸面 GFM 表格没有 colgroup，用覆盖该列且跨度最小的实际单元格定位。 */
+  function columnBounds(index: number) {
+    const column = columns.item(index)?.getBoundingClientRect();
+    if (column?.width || !paperView) return column;
+    let best = target.map.width + 1;
+    let result: { left: number; right: number } | undefined;
+    for (let row = 0; row < target.map.height; row++) {
+      const relative = target.map.map[row * target.map.width + index];
+      const bounds = target.map.findCell(relative);
+      const span = bounds.right - bounds.left;
+      if (span >= best) continue;
+      const rect = paperView.cellAt(target.start + relative)?.getBoundingClientRect();
+      if (!rect?.width) continue;
+      const width = rect.width / span;
+      result = { left: rect.left + (index - bounds.left) * width, right: rect.left + (index + 1 - bounds.left) * width };
+      best = span;
+      if (span === 1) break;
+    }
+    return result;
+  }
+
+  const column = columnBounds(target.left);
   const rowTop = Math.max(row?.top ?? bottom, top);
   const rowBottom = Math.min(row?.bottom ?? top, bottom);
   const colLeft = Math.max(column?.left ?? cell?.left ?? right, left);
   const colRight = Math.min(column?.right ?? cell?.right ?? left, right);
   const bandLeft =
-    (rect && columns.item(rect.left)?.getBoundingClientRect().left) ??
+    (rect && columnBounds(rect.left)?.left) ??
     cell?.left ??
     right;
   const bandRight =
-    (rect && columns.item(rect.right - 1)?.getBoundingClientRect().right) ??
+    (rect && columnBounds(rect.right - 1)?.right) ??
     cell?.right ??
     left;
   const bandTop =
@@ -178,6 +210,10 @@ function measureTable(
     return { left: x - outer.left, top: y - outer.top, width, height };
   }
 
+  const divider = column?.right;
+  const canResize = paperView && valid && target.left + 1 < target.map.width &&
+    divider !== undefined && divider > left + 5 && divider < right - 5;
+  const scale = grid.width / table.offsetWidth;
   return {
     row:
       valid && rowBottom > rowTop && left - rowLeft >= 10
@@ -204,24 +240,33 @@ function measureTable(
           selectionBottom - selectionTop,
         )
       : null,
+    resize: canResize && scale > 0 ? {
+      style: place(divider - 5, top, 10, bottom - top),
+      widths: Array.from({ length: target.map.width }, (_, index) => {
+        const bounds = columnBounds(index);
+        return Math.round((bounds ? bounds.right - bounds.left : grid.width / target.map.width) / scale);
+      }),
+      scale,
+    } : null,
   };
 }
 
 /** 跟随目标表和面板滚动测量位置，悬停手柄与实际输入选区可以独立定位。 */
-function useTableGeometry(editor: Editor, surface: HTMLElement, target: TableTarget | null) {
+function useTableGeometry(editor: Editor, surface: HTMLElement, target: TableTarget | null, paperView?: PaperTableView) {
   const [geometry, setGeometry] = useState<TableGeometry | null>(null);
   const wrapper = target && editor.view.nodeDOM(target.pos);
-  const table = wrapper instanceof HTMLTableElement ? wrapper : wrapper instanceof HTMLElement ? wrapper.querySelector("table") : null;
+  const table = paperView ? (target && paperView.tableAt(target.pos))
+    : wrapper instanceof HTMLTableElement ? wrapper : wrapper instanceof HTMLElement ? wrapper.querySelector("table") : null;
   const { doc, selection } = editor.state;
   useLayoutEffect(() => {
     if (!table || !target) {
       setGeometry(null);
       return;
     }
-    return autoUpdate(table, surface, () => setGeometry(measureTable(editor, surface, target, table)));
+    return autoUpdate(table, surface, () => setGeometry(measureTable(editor, surface, target, table, paperView)));
     // 逻辑位置、文档或选区变化时才需要重建监听。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editor, surface, table, target?.cell, doc, selection]);
+  }, [editor, surface, table, target?.cell, doc, selection, paperView]);
   return geometry;
 }
 
@@ -290,9 +335,11 @@ export function SimpleTableResizeGuide({
 export function SimpleTableTools({
   editor,
   surface,
+  paperView,
 }: {
   editor: Editor;
   surface: HTMLElement;
+  paperView?: PaperTableView;
 }) {
   const { selection } = useEditorState({
     editor,
@@ -311,13 +358,14 @@ export function SimpleTableTools({
     selection: CellSelection;
   } | null>(null);
   const dom = editor.view.dom;
+  const root = paperView?.paper ?? dom;
   const activeMenu =
     menu && isLiveTable(editor, menu.target) && menu.selection.eq(selection)
       ? menu
       : null;
   const position =
-    hovered?.isConnected && dom.contains(hovered)
-      ? editor.view.posAtDOM(hovered, 0) - 1
+    hovered?.isConnected && root.contains(hovered)
+      ? (paperView ? paperView.positionOf(hovered) : editor.view.posAtDOM(hovered, 0) - 1)
       : undefined;
   const selectedTarget = readTableTarget(editor);
   const cellSelection = selection instanceof CellSelection;
@@ -326,9 +374,9 @@ export function SimpleTableTools({
   const target =
     activeMenu?.target ??
     (cellSelection ? selectedTarget : (hoverTarget ?? selectedTarget));
-  const geometry = useTableGeometry(editor, surface, target);
+  const geometry = useTableGeometry(editor, surface, target, paperView);
   const sameCell = selectedTarget?.cell === target?.cell;
-  const separateFocus = useTableGeometry(editor, surface, sameCell ? null : selectedTarget);
+  const separateFocus = useTableGeometry(editor, surface, sameCell ? null : selectedTarget, paperView);
   const focusGeometry = sameCell ? geometry : separateFocus;
 
   useEffect(() => {
@@ -339,7 +387,7 @@ export function SimpleTableTools({
       if (event.target.closest(".simple-table-tools, .simple-table-menu"))
         return;
       const cell = event.target.closest("td, th");
-      if (cell instanceof HTMLTableCellElement && dom.contains(cell))
+      if (cell instanceof HTMLTableCellElement && root.contains(cell))
         setHovered(cell);
       else if (!event.target.closest(".tableWrapper")) setHovered(null);
     }
@@ -349,13 +397,13 @@ export function SimpleTableTools({
     }
     surface.addEventListener("pointermove", hover);
     surface.addEventListener("pointerleave", resetHover);
-    dom.addEventListener("pointerdown", resetHover);
+    root.addEventListener("pointerdown", resetHover);
     return () => {
       surface.removeEventListener("pointermove", hover);
       surface.removeEventListener("pointerleave", resetHover);
-      dom.removeEventListener("pointerdown", resetHover);
+      root.removeEventListener("pointerdown", resetHover);
     };
-  }, [dom, surface]);
+  }, [root, surface]);
 
   const activeAnchor = activeMenu?.scope === "cell" ? focusGeometry?.cell : activeMenu && geometry?.[activeMenu.scope];
   useEffect(() => {
@@ -378,10 +426,11 @@ export function SimpleTableTools({
 
   return (
     <OverlayContainerContext.Provider value={surface}>
-      <div className="simple-table-tools" aria-label="表格操作" role="group">
+      <div className="simple-table-tools" data-paper-table-tools={paperView ? "" : undefined}
+        aria-label={paperView ? "预览表格操作" : "表格操作"} role="group">
         {selectedTarget && focusGeometry?.selection && (
           <div
-            className="simple-table-selection"
+            className={paperView ? "paper-table-selection" : "simple-table-selection"}
             data-range={cellSelection || undefined}
             style={focusGeometry.selection}
             aria-hidden="true"
@@ -389,6 +438,7 @@ export function SimpleTableTools({
         )}
         <TableHandle
           editor={editor}
+          preview={!!paperView}
           compactMenu={compactMenu}
           scope="row"
           target={target}
@@ -398,6 +448,7 @@ export function SimpleTableTools({
         />
         <TableHandle
           editor={editor}
+          preview={!!paperView}
           compactMenu={compactMenu}
           scope="column"
           target={target}
@@ -407,6 +458,7 @@ export function SimpleTableTools({
         />
         <TableHandle
           editor={editor}
+          preview={!!paperView}
           compactMenu={compactMenu}
           scope="cell"
           target={selectedTarget ?? target}
@@ -416,22 +468,95 @@ export function SimpleTableTools({
         />
         {geometry.addColumn && (
           <TableEdgeButton
-            label="在表格右侧添加一列"
+            label={paperView ? "在预览表格右侧添加一列" : "在表格右侧添加一列"}
             kind="column"
             style={geometry.addColumn}
-            onClick={() => extendTableEdge(editor, target, "column")}
+            onClick={() => extendTableEdge(editor, target, "column", !paperView)}
           />
         )}
         {geometry.addRow && (
           <TableEdgeButton
-            label="在表格底部添加一行"
+            label={paperView ? "在预览表格底部添加一行" : "在表格底部添加一行"}
             kind="row"
             style={geometry.addRow}
-            onClick={() => extendTableEdge(editor, target, "row")}
+            onClick={() => extendTableEdge(editor, target, "row", !paperView)}
           />
+        )}
+        {paperView && geometry.resize && !activeMenu && (
+          <PaperColumnGrip editor={editor} target={target} geometry={geometry.resize} />
         )}
       </div>
     </OverlayContainerContext.Provider>
+  );
+}
+
+/** 纸面分隔线在拖动时预览位置，松开后只提交一次可撤销的表格事务。 */
+function PaperColumnGrip({ editor, target, geometry }: {
+  editor: Editor;
+  target: TableTarget;
+  geometry: NonNullable<TableGeometry["resize"]>;
+}) {
+  const drag = useRef<{ pointer: number; start: number; delta: number } | null>(null);
+  const [offset, setOffset] = useState(0);
+  const index = target.left;
+  const width = geometry.widths[index];
+  const next = geometry.widths[index + 1];
+  const min = Math.min(25, width, next);
+
+  /** 相邻两列分配同一段宽度，避免拖动时整张纸面表格缩放。 */
+  function resize(delta: number, commit: boolean) {
+    const amount = Math.max(min - width, Math.min(next - min, Math.round(delta)));
+    if (!commit) {
+      setOffset(amount * geometry.scale);
+      return;
+    }
+    setOffset(0);
+    if (!amount) return;
+    const widths = [...geometry.widths];
+    widths[index] += amount;
+    widths[index + 1] -= amount;
+    setTableColumnWidths(editor, target, widths);
+  }
+
+  return (
+    <div
+      role="separator"
+      aria-label={`调整预览表格第 ${index + 1} 列宽`}
+      aria-orientation="vertical"
+      aria-valuemin={min}
+      aria-valuemax={width + next - min}
+      aria-valuenow={width}
+      tabIndex={0}
+      className="paper-table-column-grip"
+      style={{ ...geometry.style, transform: `translateX(${offset}px)` }}
+      data-dragging={offset !== 0 || undefined}
+      onPointerDown={(event) => {
+        if (event.button !== 0 || drag.current) return;
+        event.currentTarget.setPointerCapture(event.pointerId);
+        drag.current = { pointer: event.pointerId, start: event.clientX, delta: 0 };
+      }}
+      onPointerMove={(event) => {
+        const current = drag.current;
+        if (current?.pointer !== event.pointerId) return;
+        current.delta = (event.clientX - current.start) / geometry.scale;
+        resize(current.delta, false);
+      }}
+      onPointerUp={(event) => {
+        const current = drag.current;
+        if (current?.pointer !== event.pointerId) return;
+        drag.current = null;
+        resize(current.delta, true);
+      }}
+      onLostPointerCapture={() => {
+        drag.current = null;
+        setOffset(0);
+      }}
+      onKeyDown={(event) => {
+        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+        event.preventDefault();
+        resize(event.key === "ArrowLeft" ? -12 : 12, true);
+      }}
+    />
   );
 }
 
@@ -475,6 +600,17 @@ const verticalOptions = [
   { value: "middle", label: "垂直居中", Icon: AlignCenterHorizontal },
   { value: "bottom", label: "底部对齐", Icon: AlignEndHorizontal },
 ] as const;
+
+/** 每次向指定方向增加一行或一列，触屏和键盘也能建立矩形选区。 */
+const rangeOptions = [
+  { edge: "top", step: -1, label: "向上选一行", Icon: ArrowUp },
+  { edge: "bottom", step: 1, label: "向下选一行", Icon: ArrowDown },
+  { edge: "left", step: -1, label: "向左选一列", Icon: ArrowLeft },
+  { edge: "right", step: 1, label: "向右选一列", Icon: ArrowRight },
+] as const;
+
+/** 单元格菜单内可切换的操作面板。 */
+type TableMenuPanel = "color" | "alignment" | "range";
 
 /** 小屏与触屏使用同一个菜单面板显示子项，避免两个并排浮层互相遮挡。 */
 function useCompactTableMenu() {
@@ -525,6 +661,7 @@ function TableStyleSubmenu({
 /** 行列菜单操作真实整行列，单元格菜单支持现有框选范围和合并单元格。 */
 function TableHandle({
   editor,
+  preview,
   scope,
   target,
   style,
@@ -533,6 +670,7 @@ function TableHandle({
   compactMenu,
 }: {
   editor: Editor;
+  preview: boolean;
   scope: TableToolScope;
   target: TableTarget;
   style: CSSProperties | null;
@@ -540,21 +678,21 @@ function TableHandle({
   compactMenu: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
-  const [panel, setPanel] = useState<"color" | "alignment" | null>(null);
+  const [panel, setPanel] = useState<TableMenuPanel | null>(null);
   const backItem = useRef<HTMLDivElement>(null);
   const colorTrigger = useRef<HTMLDivElement>(null);
   const alignmentTrigger = useRef<HTMLDivElement>(null);
-  const returning = useRef<"color" | "alignment" | null>(null);
+  const rangeTrigger = useRef<HTMLDivElement>(null);
+  const returning = useRef<TableMenuPanel | null>(null);
   useEffect(() => {
-    if (!open || !compactMenu) setPanel(null);
+    setPanel((current) => open && (compactMenu || current === "range") ? current : null);
   }, [open, compactMenu]);
   useLayoutEffect(() => {
     if (panel) backItem.current?.focus();
-    else if (returning.current)
-      (returning.current === "color"
-        ? colorTrigger
-        : alignmentTrigger
-      ).current?.focus();
+    else if (returning.current) {
+      const triggers = { color: colorTrigger, alignment: alignmentTrigger, range: rangeTrigger };
+      triggers[returning.current].current?.focus();
+    }
     returning.current = null;
   }, [panel]);
   if (!style) return null;
@@ -566,7 +704,7 @@ function TableHandle({
   const count = row ? target.map.height : target.map.width;
   const header = row && index === 0 && hasTableHeader(target);
   const Icon = row ? MoreVertical : MoreHorizontal;
-  const label = axis ? `第 ${index + 1} ${name}操作` : "单元格操作";
+  const label = (preview ? "预览" : "") + (axis ? `第 ${index + 1} ${name}操作` : "单元格操作");
   const min = row && hasTableHeader(target) ? 1 : 0;
   const editorSelection = editor.state.selection;
   const cellRange =
@@ -592,7 +730,21 @@ function TableHandle({
     )
       return;
     command();
-    if (!editor.isDestroyed) editor.view.focus();
+    if (!preview && !editor.isDestroyed) editor.view.focus();
+  }
+
+  /** 用逻辑网格的两个角建立选区，合并格占据的位置仍指向原单元格。 */
+  function extendRange(option: (typeof rangeOptions)[number]) {
+    if (!range) return;
+    const { edge, step } = option;
+    const bounds = { ...range, [edge]: range[edge] + step };
+    const { map, tableStart } = range;
+    const anchor = map.map[bounds.top * map.width + bounds.left];
+    const head = map.map[(bounds.bottom - 1) * map.width + bounds.right - 1];
+    run(() => editor.commands.setCellSelection({
+      anchorCell: tableStart + anchor,
+      headCell: tableStart + head,
+    }));
   }
 
   /** 官方移动命令处理合并单元格边界，表头行仍放在首行。 */
@@ -653,8 +805,8 @@ function TableHandle({
     );
   }
 
-  /** 保持根菜单打开，手机端在同一面板内进入颜色或对齐选项。 */
-  function showStylePanel(event: Event, next: "color" | "alignment") {
+  /** 保持根菜单打开，在同一面板内进入子项。 */
+  function showPanel(event: Event, next: TableMenuPanel) {
     event.preventDefault();
     setPanel(next);
   }
@@ -695,6 +847,18 @@ function TableHandle({
       )}
     </>
   );
+  // 触及表格边界的方向不可继续扩选，其他方向使用同一张逻辑网格。
+  const rangeLimits = { top: 0, left: 0, bottom: target.map.height, right: target.map.width };
+  const rangeItems = range && rangeOptions.map((option) => (
+    <DropdownMenuItem
+      key={option.edge}
+      disabled={range[option.edge] === rangeLimits[option.edge]}
+      onSelect={() => extendRange(option)}
+    >
+      <option.Icon />
+      {option.label}
+    </DropdownMenuItem>
+  ));
 
   return (
     <DropdownMenu modal={false} open={open} onOpenChange={onOpenChange}>
@@ -733,7 +897,7 @@ function TableHandle({
         align={axis ? "start" : "end"}
         sideOffset={8}
       >
-        {compactMenu && panel ? (
+        {panel ? (
           <>
             <DropdownMenuItem
               ref={backItem}
@@ -747,7 +911,7 @@ function TableHandle({
               返回表格操作
             </DropdownMenuItem>
             <DropdownMenuSeparator />
-            {panel === "color" ? colorItems : alignmentItems}
+            {{ color: colorItems, alignment: alignmentItems, range: rangeItems }[panel]}
           </>
         ) : (
           <>
@@ -838,16 +1002,15 @@ function TableHandle({
                 <DropdownMenuSeparator />
               </>
             )}
-            {(canMerge || canSplit) && (
+            {!axis && (
               <>
-                {canMerge && (
-                  <DropdownMenuItem
-                    onSelect={() => run(editor.commands.mergeCells)}
-                  >
-                    <Merge />
-                    合并选中单元格
-                  </DropdownMenuItem>
-                )}
+                <DropdownMenuItem
+                  disabled={!canMerge}
+                  onSelect={() => run(editor.commands.mergeCells)}
+                >
+                  <Merge />
+                  合并选中单元格
+                </DropdownMenuItem>
                 {canSplit && (
                   <DropdownMenuItem
                     onSelect={() => run(editor.commands.splitCell)}
@@ -856,6 +1019,15 @@ function TableHandle({
                     拆分单元格
                   </DropdownMenuItem>
                 )}
+                <DropdownMenuItem
+                  ref={rangeTrigger}
+                  disabled={!range || rangeOptions.every(({ edge }) => range[edge] === rangeLimits[edge])}
+                  onSelect={(event) => showPanel(event, "range")}
+                >
+                  <Scan />
+                  扩大单元格选区
+                  <ChevronRight className="simple-table-menu-chevron" />
+                </DropdownMenuItem>
                 <DropdownMenuSeparator />
               </>
             )}
@@ -863,7 +1035,7 @@ function TableHandle({
               <>
                 <DropdownMenuItem
                   ref={colorTrigger}
-                  onSelect={(event) => showStylePanel(event, "color")}
+                  onSelect={(event) => showPanel(event, "color")}
                 >
                   <PaintBucket />
                   单元格背景
@@ -871,7 +1043,7 @@ function TableHandle({
                 </DropdownMenuItem>
                 <DropdownMenuItem
                   ref={alignmentTrigger}
-                  onSelect={(event) => showStylePanel(event, "alignment")}
+                  onSelect={(event) => showPanel(event, "alignment")}
                 >
                   <Scan />
                   对齐方式

@@ -13,6 +13,11 @@ export function SimpleImproveItems({ onSelect }: { onSelect: (action: SelectionA
   const container = useContext(OverlayContainerContext) ?? undefined;
   const submenuClass = "simple-selection-dropdown simple-editor-context-menu simple-improve-submenu";
   return <>
+    {/* 选区菜单优先提供直接调整现有文字的常用操作。 */}
+    {([["polish", Sparkles], ["grammar", SpellCheck], ["shorten", AlignLeft]] as const)
+      .map(([improvement, Icon]) => <DropdownMenuItem key={improvement} onSelect={() => onSelect({ improvement })}>
+        <Icon />{inlineImprovements[improvement].label}
+      </DropdownMenuItem>)}
     <DropdownMenuSub>
       <DropdownMenuSubTrigger><AudioLines />调整语气<ChevronRight className="simple-improve-chevron" /></DropdownMenuSubTrigger>
       <DropdownMenuPortal container={container}>
@@ -23,7 +28,7 @@ export function SimpleImproveItems({ onSelect }: { onSelect: (action: SelectionA
       </DropdownMenuPortal>
     </DropdownMenuSub>
     {([
-      ["polish", Sparkles], ["grammar", SpellCheck], ["expand", WrapText], ["shorten", AlignLeft], ["simplify", Text], ["emoji", SmilePlus],
+      ["expand", WrapText], ["simplify", Text], ["emoji", SmilePlus],
       ["custom", MessageCircle], ["complete", ListEnd], ["summarize", Text],
     ] as const).map(([improvement, Icon]) => <div key={improvement} role="presentation">
       {improvement === "custom" && <DropdownMenuSeparator />}

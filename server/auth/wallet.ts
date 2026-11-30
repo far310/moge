@@ -8,6 +8,13 @@ import { hash, token } from "@/server/security/crypto";
 import { platformOrigin } from "@/server/config/origin";
 import { requireThat } from "@/server/http/problem";
 import { getConfig } from "../services/settings/config";
+import { paymentChains } from "@/config/payment-chains";
+
+/** 保留现有登录节点，其他支持网络使用与收款配置共享的默认 RPC。 */
+const preferredLoginRpc: Partial<Record<number, string>> = {
+  1: "https://ethereum-rpc.publicnode.com",
+  137: "https://polygon-bor-rpc.publicnode.com",
+};
 
 /** 创建短时钱包签名挑战，按来源限制生成频率。 */
 export async function challenge(request: Request) {
@@ -89,18 +96,12 @@ export async function verifyLogin(
     401,
     "签名签发时间无效",
   );
-  const rpcMap: Record<number, string> = {
-    1: "https://ethereum-rpc.publicnode.com",
-    8453: "https://mainnet.base.org",
-    42161: "https://arb1.arbitrum.io/rpc",
-    10: "https://mainnet.optimism.io",
-    137: "https://polygon-bor-rpc.publicnode.com",
-  };
+  const chain = paymentChains.find(({ id }) => id === parsed.chainId);
   const c = await getConfig();
   const rpc =
     parsed.chainId === c.payment.chainId && c.payment.rpc
       ? c.payment.rpc
-      : rpcMap[parsed.chainId];
+      : preferredLoginRpc[parsed.chainId] ?? chain?.rpcUrls.default.http[0];
   requireThat(rpc, 400, "该登录网络尚未支持");
   const client = createPublicClient({
     transport: http(rpc, { timeout: 12000 }),

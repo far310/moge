@@ -1,0 +1,34 @@
+/* 原图 1-001。浅蓝灰纸面、左侧胶囊题头及同色小节标签。 */
+.resume-paper h1 {
+  color: #fff;
+  background-color: #507193;
+  margin: -2px 320px 0 -42px;
+  padding: 14px 28px 14px 42px;
+  border-radius: 0 44px 44px 0;
+  letter-spacing: 4px;
+}
+.resume-paper > section:first-of-type > p {
+  color: #507193;
+  font-size: 10px;
+  letter-spacing: 2px;
+}
+.resume-paper h2 {
+  color: #fff;
+  background-image: linear-gradient(to right, #507193 122px, #f5f6fb 122px);
+  border-radius: 15px 0 0 15px;
+  border-bottom: 1px solid #b4c5d4;
+  padding: 2px 12px;
+  margin-top: 20px;
+  font-size: 12px;
+}
+.resume-paper .resume-two-column {
+  margin-right: 122px;
+}
+.resume-paper .resume-photo {
+  border-radius: 0;
+}
+
+/* 本版已为可拖动照片预留位置，关闭额外的浮动绕排。 */
+.resume-paper .resume-photo-space {
+  display: none;
+}

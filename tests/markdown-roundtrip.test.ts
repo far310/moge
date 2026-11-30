@@ -16,7 +16,10 @@ import {
 } from "../features/editor/content/tiptap-extensions";
 import { ResumeIconNode as EditorIconNode } from "../components/business/resume/resume-icon-node";
 import { ResumeIconNode as SharedIconNode } from "../features/editor/content/resume-icon-node";
+import { resumeIconDefinitions } from "../components/business/resume/resume-icons";
+import { resumeIconNames } from "../features/resume/config/icon-names";
 import { documentSchema, markdownManager } from "../features/editor/collaboration/collaboration-schema";
+import { readResumeHtml } from "../features/resume/markdown/safe-html";
 import { readImageLayout, writeImageLayout } from "../features/resume/markdown/image-layout";
 
 import { formatSkillProgress, skillProgressLevel } from "../features/resume/markdown/skill-progress";
@@ -175,6 +178,7 @@ describe.each([
     expect(output).toContain("## 经历");
     expect(manager.parse(output)).toEqual(parsed);
   });
+  /** 图标库、可视化节点和 Markdown 解析使用相同的短码目录。 */
   it("保留图标 shortcode 并只解析图标库内的名称", () => {
     const manager = new MarkdownManager({
       extensions: [StarterKit.configure({ underline: false }), ResumeIconNode],
@@ -184,6 +188,17 @@ describe.each([
     const output = manager.serialize(parsed);
     expect(output).toContain("icon:email");
     expect(output).toContain("icon:award");
+    expect(resumeIconDefinitions.map(({ name }) => name).sort()).toEqual(
+      [...resumeIconNames].sort(),
+    );
+    for (const name of ["folder", "file"]) {
+      const shortcode = "icon:" + name;
+      const parsedIcon = manager.parse(shortcode);
+      expect(parsedIcon.content?.[0].content?.[0]).toMatchObject({
+        type: "resumeIcon", attrs: { name },
+      });
+      expect(manager.serialize(parsedIcon)).toBe(shortcode);
+    }
     expect(manager.serialize(manager.parse("icon:unknown"))).toContain(
       "icon:unknown",
     );
@@ -279,4 +294,20 @@ it("章节分栏经过协作 Markdown 往返后随标题保留", () => {
   expect(output).toContain("## 技术能力<!--resume:sidebar-->");
   const schema = documentSchema();
   expect(schema.nodeFromJSON(manager.parse(output)).eq(schema.nodeFromJSON(doc))).toBe(true);
+});
+
+/** 手写 HTML 的原稿与可渲染结构各自保留，行内和块级片段都能往返。 */
+it("手写 HTML 往返保留原稿并过滤预览属性", () => {
+  const manager = markdownManager();
+  const inline = '<kbd title="快捷键">Ctrl</kbd>';
+  const block = '<div><a href="javascript:void(0)" onclick="void(0)">链接</a><img src="invalid"><style>p{color:red}</style></div>';
+  const source = `快捷键 ${inline}\n\n${block}`;
+  const parsed = manager.parse(source);
+  expect(parsed.content?.[0].content?.[1]).toMatchObject({ type: "resumeInlineHtml", attrs: { raw: inline } });
+  expect(parsed.content?.[1]).toMatchObject({ type: "rawHtml", attrs: { raw: block } });
+  expect(manager.serialize(parsed).trimEnd()).toBe(source);
+  expect(readResumeHtml(block)).toEqual([{ tag: "div", attrs: {}, children: [
+    { tag: "a", attrs: {}, children: ["链接"] },
+    { tag: "img", attrs: {}, children: [] },
+  ] }]);
 });

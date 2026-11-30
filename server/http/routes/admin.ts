@@ -1,11 +1,11 @@
 import { adminList } from "@/server/services/admin/admin-lists";
+import { templateCoverImageSchema, templateMetadataColumns } from "@/server/services/templates/template-cover";
 import { z } from "zod";
 import { and, eq, desc, gte, lte, sql } from "drizzle-orm";
 import { db, lock } from "@/server/db";
 import {
   users,
   versions,
-  configs,
   orders,
   themeRows,
   templateRows,
@@ -17,19 +17,13 @@ import { body } from "@/server/http/body";
 import { requireThat } from "@/server/http/problem";
 import { hash } from "@/server/security/crypto";
 import { mustAdmin } from "@/server/auth/permissions";
-import { configSchema } from "@/features/admin/settings/schema";
 import { offsetOverviewDay, overviewMaxDays, type AdminStats } from "@/features/admin/overview/model";
 import { shanghaiDay } from "@/utils/shanghai-day";
 import {
-  getConfig,
-  masked,
-  saveConfig,
-  testConfig,
-  publishConfig,
+  readPaymentTokenDecimals,
   log,
-  configWorkspace,
+  systemConfig,
   saveConfigSection,
-  rollbackConfig,
 } from "@/server/services/settings/config";
 import { verifyOrder, publicOrder } from "@/server/services/account/payments";
 import { saveTheme, publishTheme } from "@/server/services/templates/themes";
@@ -60,27 +54,31 @@ export async function adminRoute({
 }: PlatformRequest): Promise<Response | undefined> {
   if (path[0] === "admin") {
     const admin = await mustAdmin(request);
-    if (route === "admin/workspace" && method === "GET")
-      return json(await configWorkspace());
-    if (route === "admin/workspace" && method === "PATCH") {
+    if (route === "admin/config" && method === "GET")
+      return json(await systemConfig());
+    if (route === "admin/payment/token-decimals" && method === "GET") {
+      // 只接收链 ID 和合约地址，服务端自行选择公共 RPC。
+      const { chainId, token } = z
+        .object({
+          chainId: z.coerce.number().int().positive(),
+          token: z.string().regex(/^0x[\da-fA-F]{40}$/),
+        })
+        .parse({
+          chainId: url.searchParams.get("chainId"),
+          token: url.searchParams.get("token"),
+        });
+      return json(await readPaymentTokenDecimals(chainId, token.toLowerCase() as `0x${string}`));
+    }
+    if (route === "admin/config" && method === "PATCH") {
       const b = z
         .object({
           section: z.enum(["ai", "billing"]),
           config: z.unknown(),
-          expectedHead: z.string().uuid().nullable(),
+          expectedRevision: z.uuid().nullable(),
         })
         .parse(await body(request));
-      return json(
-        {
-          id: await saveConfigSection(
-            b.section,
-            b.config,
-            b.expectedHead,
-            admin.wallet,
-          ),
-        },
-        201,
-      );
+      // 仅保存所编辑的分区，返回本次已生效的配置。
+      return json(await saveConfigSection(b.section, b.config, b.expectedRevision, admin.wallet));
     }
     if (
       method === "GET" &&
@@ -89,59 +87,6 @@ export async function adminRoute({
       url.searchParams.has("page")
     )
       return json(await adminList(path[1], url.searchParams));
-    if (route === "admin/config" && method === "GET") {
-      const rows = await db()
-        .select()
-        .from(configs)
-        .orderBy(desc(configs.createdAt))
-        .limit(30);
-      return json({
-        current: masked(await getConfig()),
-        versions: rows.map((r) => ({
-          ...r,
-          value: masked(configSchema.parse(r.value)),
-        })),
-      });
-    }
-    if (route === "admin/config" && method === "POST") {
-      const raw = await body(request);
-      const envelope = z
-        .object({ config: z.unknown(), baseId: z.string().uuid().optional() })
-        .safeParse(raw);
-      return json(
-        {
-          id: await saveConfig(
-            envelope.success ? envelope.data.config : raw,
-            admin.wallet,
-            envelope.success ? envelope.data.baseId : undefined,
-          ),
-        },
-        201,
-      );
-    }
-    if (path[1] === "config" && path[2]) {
-      const id = uuid.parse(path[2]);
-      if (path[3] === "test" && method === "POST") {
-        await testConfig(id);
-        await log(admin.wallet, "config.test", id);
-        return json({ ok: true });
-      }
-      if (path[3] === "publish" && method === "POST") {
-        const b = z
-          .object({ expectedHead: z.string().uuid().nullable().optional() })
-          .parse(request.body ? await body(request) : {});
-        await publishConfig(id, admin.wallet, b.expectedHead);
-        return json({ ok: true });
-      }
-      if (path[3] === "rollback" && method === "POST") {
-        const b = z
-          .object({ expectedHead: z.string().uuid().nullable().optional() })
-          .parse(request.body ? await body(request) : {});
-        return json({
-          id: await rollbackConfig(id, admin.wallet, b.expectedHead),
-        });
-      }
-    }
     // 通用字典供模板、状态和后续业务复用，沿用后台登录和审计链路。
     if (route === "admin/dictionary" && method === "GET")
       return json(await getSystemDictionary());
@@ -200,14 +145,20 @@ export async function adminRoute({
     }
     if (route === "admin/templates" && method === "GET")
       return json(
-        await db().select().from(templateRows).orderBy(templateRows.position),
+        await db().select(templateMetadataColumns).from(templateRows).orderBy(templateRows.position),
       );
     if (route === "admin/templates" && method === "POST") {
-      // 同一次请求可保存并发布，避免发布旧草稿。
+      // 封面与内容在同一次请求保存，也可一并发布。
       const b = z
-        .object({ template: z.unknown(), position: z.number().int().min(0).optional(), publish: z.boolean().optional() })
-        .parse(await body(request));
-      return json(await saveTemplate(b.template, b.position, admin.wallet, b.publish));
+        .object({
+          template: z.unknown(),
+          position: z.number().int().min(0).optional(),
+          publish: z.boolean().optional(),
+          coverImage: templateCoverImageSchema.optional(),
+        })
+        // 留出封面编码空间，正文及内嵌图片继续受模板字段的现有上限约束。
+        .parse(await body(request, 2_350_000));
+      return json(await saveTemplate(b.template, b.position, admin.wallet, b.publish, b.coverImage));
     }
     if (path[1] === "templates" && path[2] && method === "POST") {
       const b = z.object({ active: z.boolean() }).parse(await body(request));

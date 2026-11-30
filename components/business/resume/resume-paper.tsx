@@ -1,5 +1,7 @@
 "use client";
-import { createContext, Fragment, useContext, useId, type ComponentProps, type CSSProperties, type ReactNode } from "react";
+
+import { readResumeHtml, resumeInlineHtmlTags, type ResumeHtmlElement } from "@/features/resume/markdown/safe-html";
+import { createContext, Fragment, useContext, useId, useLayoutEffect, useMemo, useRef, type ComponentProps, type CSSProperties, type ReactNode } from "react";
 import ReactMarkdown, { defaultUrlTransform, type ExtraProps, type UrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { defaultAppearance } from "@/features/resume/model/model";
@@ -24,6 +26,10 @@ import { scopePaperBaseCss } from "@/features/resume/rendering/paper-styles";
 import { getLayoutItems, getResumeHeaderLayout, scopeCss, splitLayout } from "@/features/resume/markdown/markdown";
 import { themes } from "@/features/resume/config/themes";
 import { getPaperSize } from "@/features/resume/rendering/paper";
+import { getPaperBackgroundStyle, isPaperImage } from "@/features/resume/rendering/paper-images";
+import { PaperDecorations, type PaperDecorationActions } from "./paper-decorations";
+import { getSectionPlacementKeys, positionFreeSections, type SectionPosition } from "@/features/resume/rendering/section-position";
+import { bindFreeSectionSelection, maskCoveredFreeSectionHandles } from "./paper-free-section-feedback";
 import {
   getColumnWidthKey,
   layoutRowFallbackKey,
@@ -32,7 +38,7 @@ import {
   sidebarHeadingMarker,
 } from "@/features/resume/markdown/section-column";
 import { ResumeIcon } from "@/components/business/resume/resume-icons";
-import { resumeIconMap } from "@/components/business/resume/resume-icons";
+import { isResumeIconName } from "@/features/resume/config/icon-names";
 import { ResumeSkillProgress } from "./skill-progress";
 import { ResumePhoto } from "./resume-photo";
 import { ResumeBodyImage } from "./resume-body-image";
@@ -40,6 +46,8 @@ import { PaperParallelGrid, PaperParallelResizeContext, type PaperParallelResize
 import { PaperColumnLane, PaperColumnResizer, PaperDesignContext, PaperDragBlock, PaperDropColumn, PaperHeaderLane, type PaperDrop } from "./paper-design";
 import type { PhotoPosition } from "@/features/resume/rendering/photo";
 import type { ImageTransform } from "@/features/resume/rendering/image-transform";
+import { paperSourceAttributes, type PaperSourceAttributes } from "./paper-source-range";
+import { PaperFreeSection, PaperFreeSectionContext } from "./paper-free-section";
 /** 预览处理 Markdown 行内格式时使用的节点字段。 */
 interface MdNode {
   type: string;
@@ -48,13 +56,14 @@ interface MdNode {
   lang?: string;
   meta?: string;
   ordered?: boolean;
-  position?: { start: { offset?: number } };
+  position?: { start: { offset?: number }; end?: { offset?: number } };
   children?: MdNode[];
-  data?: { hName?: string; hProperties?: Record<string, string> };
+  data?: { resumeHtml?: boolean; hName?: string; hProperties?: Record<string, string> };
 }
 
-/** 查找允许渲染的字体和色值标签，其他 HTML 继续按源码转义。 */
+/** 查找其内部仍按 Markdown 解释的项目行内格式。 */
 function readInlineFormat(value: string) {
+  if (value === "<u>") return { tag: "u", style: undefined };
   const size = readResumeTextSizeTag(value);
   if (size) return { tag: "span", style: `font-size: ${size}px` };
   const font = readResumeFontTag(value);
@@ -63,8 +72,17 @@ function readInlineFormat(value: string) {
   return color && { tag: color.tag, style: `${color.property}: ${color.color}${color.tag === "mark" ? "; color: inherit" : ""}` };
 }
 
-/** 将配对的行内标签转换成普通 Markdown 节点，同名标签可嵌套。 */
-function groupInlineFormats(children: MdNode[]) {
+/** 将过滤后的 HTML 映射为普通渲染节点，使纸面复用现有链接和图片组件。 */
+function paperHtmlNode(node: ResumeHtmlElement | string): MdNode {
+  return typeof node === "string" ? { type: "text", value: node } : {
+    type: "emphasis",
+    data: { resumeHtml: true, hName: node.tag, hProperties: node.attrs },
+    children: node.children.map(paperHtmlNode),
+  };
+}
+
+/** 匹配行内 HTML 的标签对，项目格式递归处理 Markdown，手写 HTML 按原始片段解析。 */
+function groupInlineFormats(children: MdNode[], source: string) {
   const result: MdNode[] = [];
   const pairs = new Map<number, number>();
   const openings: { tag: string; index: number }[] = [];
@@ -72,27 +90,38 @@ function groupInlineFormats(children: MdNode[]) {
     const node = children[index];
     if (node.type !== "html" || !node.value) continue;
     const current = openings.at(-1);
-    if (current && node.value === `</${current.tag}>`) {
+    if (current && new RegExp(`^</${current.tag}\\s*>`, "i").test(node.value)) {
       pairs.set(current.index, index);
       openings.pop();
     } else {
-      const format = readInlineFormat(node.value);
-      if (format) openings.push({ tag: format.tag, index });
+      const tag = /^<([a-z][\w-]*)(?=[\s/>])/i.exec(node.value)?.[1].toLowerCase();
+      if (tag && tag !== "br" && tag !== "img") openings.push({ tag, index });
     }
   }
   for (let index = 0; index < children.length; index++) {
     const end = pairs.get(index);
     const node = children[index];
     const format = end && readInlineFormat(node.value ?? "");
-    if (!end || !format) {
+    if (!end) {
       result.push(node);
+      continue;
+    }
+    if (!format) {
+      const start = node.position?.start.offset;
+      const finish = children[end].position?.end?.offset;
+      if (start !== undefined && finish !== undefined) {
+        result.push(...readResumeHtml(source.slice(start, finish)).map(paperHtmlNode));
+        index = end;
+      } else {
+        result.push(node);
+      }
       continue;
     }
     result.push({
       type: "emphasis",
       data: {
         hName: format.tag,
-        hProperties: { style: format.style },
+        hProperties: format.style ? { style: format.style } : {},
       },
       children: children.slice(index + 1, end),
     });
@@ -124,7 +153,8 @@ function normalizeEmailContact(children: MdNode[]) {
 
 /** 在转义原始 HTML 前还原编号、局部文字样式和其他简历专用写法。 */
 function inlineExtras() {
-  return (tree: MdNode) => {
+  return (tree: MdNode, file: { value: unknown }) => {
+    const source = String(file.value);
     /** 浏览器默认不为段末最后一个 br 生成新行，只在渲染时补一个零宽字符。 */
     function keepTrailingBreak(node: MdNode) {
       const tail = node.children?.at(-1);
@@ -150,12 +180,19 @@ function inlineExtras() {
         }
       }
       const children = node.type === "paragraph" ? normalizeEmailContact(node.children) : node.children;
-      node.children = groupInlineFormats(children).flatMap((child) => {
+      node.children = groupInlineFormats(children, source).flatMap((child) => {
         if (child.type === "html") {
           // 页眉边界用于原稿分组，不出现在纸张或导出中。
           if (node.type === "root" && child.value?.trim() === resumeHeaderMarker) return [];
           const count = countMarkdownHardBreaks(child.value ?? "");
-          if (!count) return [{ type: "code", value: child.value }];
+          if (!count) {
+            const raw = child.value ?? "";
+            // 不成对的行内标签保留原稿，块级片段和独立媒体正常渲染。
+            if (/^<\/?[a-z]+(?:\s[^>]*)?>$/i.test(raw) && node.type !== "root"
+              && resumeInlineHtmlTags.has(/^<\/?([a-z]+)/i.exec(raw)?.[1].toLowerCase() ?? "")
+              && !/^<img\b/i.test(raw)) return [];
+            return readResumeHtml(raw).map(paperHtmlNode);
+          }
           // 由 Markdown 树生成普通 br 元素，不启用原始 HTML 渲染。
           const breaks = Array.from({ length: count }, () => ({ type: "break" }));
           if (node.type === "root" || node.type === "blockquote" || node.type === "listItem") {
@@ -166,7 +203,7 @@ function inlineExtras() {
           return breaks;
         }
         if (child.type !== "text") {
-          if (child.type !== "code" && child.type !== "inlineCode") walk(child);
+          if (child.type !== "code" && child.type !== "inlineCode" && !child.data?.resumeHtml) walk(child);
           return [child];
         }
         const value = child.value || "";
@@ -176,17 +213,18 @@ function inlineExtras() {
         for (const m of value.matchAll(re)) {
           if (m.index! > last)
             nodes.push({ type: "text", value: value.slice(last, m.index) });
-          if (
-            m[4] &&
-            resumeIconMap[m[4].toLowerCase() as keyof typeof resumeIconMap]
-          ) {
+          // 与可视化编辑器共用短码名称，未知短码保持原文。
+          const icon = m[4]?.toLowerCase();
+          if (icon && isResumeIconName(icon)) {
             nodes.push({
               type: "emphasis",
               data: {
                 hName: "span",
-                hProperties: { "data-resume-icon": m[4].toLowerCase(), ...(m[5] ? { style: `--resume-icon-color: ${m[5]}` } : {}) },
+                hProperties: { "data-resume-icon": icon, ...(m[5] ? { style: `--resume-icon-color: ${m[5]}` } : {}) },
               },
             });
+          } else if (icon) {
+            nodes.push({ type: "text", value: m[0] });
           } else {
             nodes.push({
               type: "emphasis",
@@ -299,7 +337,7 @@ function resumeContentBlocks({ inParallel }: { inParallel: boolean }) {
 }
 
 /** 预览和导出共享安全的表格结构，单元格正文继续使用 Markdown 渲染。 */
-function ResumeRichTable({ source, interactive }: { source: string; interactive: boolean }) {
+function ResumeRichTable({ source, interactive, sourceRange }: { source: string; interactive: boolean; sourceRange?: PaperSourceAttributes }) {
   const rows = readResumeTable(source);
   if (!rows) return null;
   const widths = rows[0].flatMap((cell) => cell.colwidth ?? Array<number>(cell.colspan ?? 1).fill(0));
@@ -307,7 +345,7 @@ function ResumeRichTable({ source, interactive }: { source: string; interactive:
   const hasWidths = total > 0;
   const columnTotal = total + widths.filter((width) => !width).length * (total / widths.filter(Boolean).length);
   return (
-    <table>
+    <table {...sourceRange}>
       {hasWidths && <colgroup>{widths.map((width, index) => (
         <col key={index} style={width ? { width: `${width / columnTotal * 100}%` } : undefined} />
       ))}</colgroup>}
@@ -320,7 +358,7 @@ function ResumeRichTable({ source, interactive }: { source: string; interactive:
               verticalAlign: cell.verticalAlign,
               backgroundColor: cell.background,
             }}>
-              <Markdown text={cell.markdown} interactive={interactive} />
+              <Markdown text={cell.markdown} interactive={interactive} trackSource={false} />
             </Tag>
           );
         })}</tr>
@@ -386,30 +424,61 @@ function hasColumnChapters(block: ReturnType<typeof findColumnBlocks>[number]) {
 /** Markdown 设计态的块偏移随局部段落、双栏和页眉一起传递。 */
 type PaperMarkdownLayout = PaperColumnDrag & { start: number; header?: number; top?: boolean; kind?: "column-item" };
 
+/** 只有编辑器纸面需要记录原稿位置。 */
+const PaperSourceContext = createContext(false);
+
+type PaperHtmlElement = NonNullable<ExtraProps["node"]>;
+type PaperHtmlChild = PaperHtmlElement["children"][number] | { type: "doctype" };
+
+/** 为直接渲染的内容块记录范围，跨过仅负责拖放的包装层。 */
+function markPaperSource(start: number) {
+  return (root: { children: PaperHtmlChild[] }) => {
+    /** 顶层块用于正文定位，列表和引用中的表格另记范围以便绑定单元格。 */
+    function markChildren(children: PaperHtmlChild[], nested = false) {
+      for (const node of children) {
+        if (node.type !== "element") continue;
+        if (node.properties["data-resume-layout-item"] !== undefined) markChildren(node.children, nested);
+        else {
+          if (!nested || node.tagName === "table") Object.assign(node.properties, paperSourceAttributes(node, start));
+          markChildren(node.children, true);
+        }
+      }
+    }
+    markChildren(root.children);
+  };
+}
+
 const PaperMarkdownContext = createContext<{
   text: string;
   start: number;
   interactive: boolean;
+  trackSource: boolean;
   layout?: PaperMarkdownLayout;
+  freeHeader: boolean;
   items?: ReturnType<typeof getLayoutItems>;
 } | null>(null);
 
-/** 保持纸面布局节点的组件身份，更新原稿时分隔线不会失去指针捕获或键盘焦点。 */
+/** 还原纸面布局节点，并给页眉单项分别挂载原稿拖放与自由移动控件。 */
 function PaperMarkdownDiv({ node, children }: ComponentProps<"div"> & ExtraProps) {
   const context = useContext(PaperMarkdownContext);
   const resizeParallel = useContext(PaperParallelResizeContext);
   if (!context) return <div>{children}</div>;
-  const { text, start, interactive, layout, items } = context;
+  const { text, start, interactive, trackSource, layout, freeHeader, items } = context;
+  const sourceRange = trackSource && node?.properties["data-paper-source-start"] !== undefined
+    ? paperSourceAttributes(node, start) : undefined;
   const index = node?.properties?.["data-resume-layout-item"];
   const item = typeof index === "string" && items ? items[Number(index)] : undefined;
-  if (layout && item) {
+  if (item) {
     // 二级和三级标题由整章或子章节把手负责，其余正文仍可单独拖动。
-    if (layout.insideChapter && /^(?:[ \t]*::: align=[^\n]+\n\s*\n)?[ \t]*#{2,3}[ \t]/.test(item.text)) return <>{children}</>;
-    return (
+    if (layout?.insideChapter && /^(?:[ \t]*::: align=[^\n]+\n\s*\n)?[ \t]*#{2,3}[ \t]/.test(item.text)) return <>{children}</>;
+    const content = layout ? (
       <PaperDragBlock item={{ ...layout, kind: layout.kind ?? "row-item", start: layout.start + item.start }} label={layoutItemLabel(item.text)}>
         {children}
       </PaperDragBlock>
-    );
+    ) : children;
+    return freeHeader ? <PaperFreeSection start={start + item.start} title={layoutItemLabel(item.text)}>
+      {content}
+    </PaperFreeSection> : <>{content}</>;
   }
   const parallelSource = node?.properties?.["data-resume-parallel"];
   const parallel = typeof parallelSource === "string" ? readParallelLayout(parallelSource) : undefined;
@@ -424,10 +493,10 @@ function PaperMarkdownDiv({ node, children }: ComponentProps<"div"> & ExtraProps
         resizeParallel({ ...change, start: offset, fence: text.slice(from, to), body: parallelSource })
       : undefined;
     return (
-      <PaperParallelGrid layout={parallel} start={offset} onResize={onResize}>
+      <PaperParallelGrid layout={parallel} start={offset} onResize={onResize} sourceRange={sourceRange}>
         {parallel.items.map((item, index) => (
           <div key={index} className="resume-parallel-cell">
-            <Markdown text={item} interactive={interactive} inParallel />
+            <Markdown text={item} interactive={interactive} inParallel trackSource={false} />
           </div>
         ))}
       </PaperParallelGrid>
@@ -435,23 +504,26 @@ function PaperMarkdownDiv({ node, children }: ComponentProps<"div"> & ExtraProps
   }
   const skillSource = node?.properties?.["data-resume-skill-progress"];
   const skill = typeof skillSource === "string" ? readSkillProgress(skillSource) : undefined;
-  if (skill) return <ResumeSkillProgress skill={skill}
-    label={skill.labelMarkdown ? <Markdown text={skill.labelMarkdown} interactive={interactive} /> : undefined}
-    level={skill.levelMarkdown ? <Markdown text={skill.levelMarkdown} interactive={interactive} /> : undefined} />;
+  if (skill) return <ResumeSkillProgress skill={skill} sourceRange={sourceRange}
+    label={skill.labelMarkdown ? <Markdown text={skill.labelMarkdown} interactive={interactive} trackSource={false} /> : undefined}
+    level={skill.levelMarkdown ? <Markdown text={skill.levelMarkdown} interactive={interactive} trackSource={false} /> : undefined} />;
   const source = node?.properties?.["data-resume-rich-table"];
   return typeof source === "string"
-    ? <ResumeRichTable source={source} interactive={interactive} />
-    : <div>{children}</div>;
+    ? <ResumeRichTable source={source} interactive={interactive}
+        sourceRange={trackSource ? paperSourceAttributes(node, start) : undefined} />
+    : <div {...sourceRange}>{children}</div>;
 }
 
-/** 渲染简历 Markdown，局部双栏的设计态通过源码偏移提交单项拖放。 */
+/** 渲染简历 Markdown，通过源码偏移绑定局部拖放或页眉自由布局，保留整栏的引用上下文。 */
 function Markdown({
   text,
   interactive = true,
   start = 0,
   layoutOptions,
   layout,
+  freeHeader = false,
   inParallel = false,
+  trackSource: trackSourceOverride,
 }: {
   text: string;
   inParallel?: boolean;
@@ -459,8 +531,13 @@ function Markdown({
   start?: number;
   layoutOptions?: PaperLayoutOptions;
   layout?: PaperMarkdownLayout;
+  freeHeader?: boolean;
+  /** JSON 围栏内的独立 Markdown 使用外层围栏的位置。 */
+  trackSource?: boolean;
 }) {
   const design = useContext(PaperDesignContext);
+  const freeLayout = useContext(PaperFreeSectionContext);
+  const trackSource = useContext(PaperSourceContext) && trackSourceOverride !== false;
   // ReactMarkdown 不解析项目自定义围栏；先在源码层拆分，并保留代码块中的同名文本。
   const columnBlocks = inParallel ? [] : findColumnBlocks(text);
   if (columnBlocks.length) {
@@ -469,7 +546,8 @@ function Markdown({
     /** 保留双栏外 Markdown 的绝对位置，纸面单项拖动仍写回正确的源码。 */
     function renderText(end: number) {
       return <Markdown key={last} text={text.slice(last, end)} interactive={interactive}
-        start={start + last} layoutOptions={layoutOptions} layout={layout && { ...layout, start: layout.start + last }} />;
+        start={start + last} layoutOptions={layoutOptions} freeHeader={freeHeader}
+        layout={layout && { ...layout, start: layout.start + last }} />;
     }
     for (const block of columnBlocks) {
       if (block.start > last) parts.push(renderText(block.start));
@@ -500,12 +578,13 @@ function Markdown({
     if (last < text.length) parts.push(renderText(text.length));
     return <>{parts}</>;
   }
-  const items = layout && getLayoutItems(text);
+  const items = (layout || (freeHeader && freeLayout)) && getLayoutItems(text);
   return (
-    <PaperMarkdownContext.Provider value={{ text, start, interactive, layout, items: items || undefined }}>
+    <PaperMarkdownContext.Provider value={{ text, start, interactive, trackSource, layout, freeHeader, items: items || undefined }}>
       <ReactMarkdown
         urlTransform={resumeUrlTransform}
         remarkPlugins={[remarkGfm, alignMarkdownBlocks, inlineExtras, [resumeContentBlocks, { inParallel }] as const, ...(items ? [wrapLayoutItems(items)] : [])]}
+        rehypePlugins={trackSource ? [[markPaperSource, start]] : undefined}
         components={{
           div: PaperMarkdownDiv,
           span: ({ node, children, style }) => {
@@ -542,43 +621,56 @@ function PaperBodyImage({ src, alt, title }: ComponentProps<"img">) {
     ? <ResumeBodyImage key={src} src={src} alt={alt} title={title} />
     : null;
 }
-/** 渲染正文和局部双栏，并在设计态提供页眉的顶部与左右落点。 */
-function PaperContent({ markdown, interactive, start = 0, header = false, embedded = false, fallbackDoubleLeft = 50, columnWidths, onColumnWidthChange, columnDrag }: {
+/** 渲染正文和局部双栏，页眉通栏按单项移动，成对的左右布局整组移动。 */
+function PaperContent({ markdown, interactive, start = 0, header = false, preface = false, embedded = false, fallbackDoubleLeft = 50, columnWidths, onColumnWidthChange, columnDrag, withinChapter = false }: {
   markdown: string;
   interactive: boolean;
   start?: number;
   header?: boolean;
+  preface?: boolean;
   embedded?: boolean;
   columnDrag?: PaperColumnDrag;
+  withinChapter?: boolean;
 } & PaperLayoutOptions) {
   const design = useContext(PaperDesignContext);
+  const freeLayout = useContext(PaperFreeSectionContext);
   const layoutOptions = { fallbackDoubleLeft, columnWidths, onColumnWidthChange };
-  const chapters = design && columnDrag && !columnDrag.insideChapter
+  // 双栏里的章节沿用原来的栏位样式，也可以按整章自由移动。
+  const chapters = embedded && !withinChapter && (freeLayout || (design && columnDrag))
     ? getResumeSections(markdown).filter((section) => section.level === 2) : [];
-  if (columnDrag && chapters.length) {
-    const insideChapter = { ...columnDrag, insideChapter: true };
+  if (chapters.length) {
+    const insideChapter = columnDrag && { ...columnDrag, insideChapter: true };
+    const chapterNodes = chapters.map((chapter) => {
+      const content = markdown.slice(chapter.start, chapter.end);
+      const entries = design && columnDrag ? getResumeSubsections(content) : [];
+      const chapterStart = start + chapter.start;
+      const body = <>
+        <PaperContent markdown={content.slice(0, entries[0]?.start ?? content.length)} start={chapterStart}
+          interactive={interactive} embedded withinChapter columnDrag={insideChapter} {...layoutOptions} />
+        {columnDrag && entries.map((entry) => (
+          <PaperDragBlock key={entry.start} item={{ ...columnDrag, kind: "subsection", start: chapterStart + entry.start }} label={entry.title}>
+            <PaperContent markdown={content.slice(entry.start, entry.end)} start={chapterStart + entry.start}
+              interactive={interactive} embedded withinChapter columnDrag={insideChapter} {...layoutOptions} />
+          </PaperDragBlock>
+        ))}
+      </>;
+      return (
+        <PaperFreeSection key={chapter.start} start={chapterStart} title={chapter.title}>
+          {columnDrag ? <PaperDragBlock item={{ ...columnDrag, kind: "column-section", start: chapterStart }} label={chapter.title}>
+            {body}
+          </PaperDragBlock> : body}
+        </PaperFreeSection>
+      );
+    });
     return <>
       <PaperContent markdown={markdown.slice(0, chapters[0].start)} start={start} interactive={interactive}
         embedded columnDrag={insideChapter} {...layoutOptions} />
-      {chapters.map((chapter) => {
-        const content = markdown.slice(chapter.start, chapter.end);
-        const entries = getResumeSubsections(content);
-        const chapterStart = start + chapter.start;
-        return <PaperDragBlock key={chapter.start} item={{ ...columnDrag, kind: "column-section", start: chapterStart }} label={chapter.title}>
-          <PaperContent markdown={content.slice(0, entries[0]?.start ?? content.length)} start={chapterStart}
-            interactive={interactive} embedded columnDrag={insideChapter} {...layoutOptions} />
-          {entries.map((entry) => (
-            <PaperDragBlock key={entry.start} item={{ ...columnDrag, kind: "subsection", start: chapterStart + entry.start }} label={entry.title}>
-              <PaperContent markdown={content.slice(entry.start, entry.end)} start={chapterStart + entry.start}
-                interactive={interactive} embedded columnDrag={insideChapter} {...layoutOptions} />
-            </PaperDragBlock>
-          ))}
-        </PaperDragBlock>;
-      })}
+      {chapterNodes}
     </>;
   }
   const parts = splitLayout(markdown);
   const headerLayout = header && design ? getResumeHeaderLayout(markdown, parts) : undefined;
+  const freeHeader = header || preface;
   const rendered = parts.map((part, i) => {
     if (headerLayout && part.kind === "markdown" && part.start < headerLayout.topEnd) return null;
     if (i > 0 && part.kind === "right" && parts[i - 1].kind === "left")
@@ -592,10 +684,11 @@ function PaperContent({ markdown, interactive, start = 0, header = false, embedd
       // 旧稿继续显示原比例；双栏首次调宽后，左右布局改读单独保存的回退值。
       const layoutLeft = readColumnLeft(columnWidths, layoutRowFallbackKey, fallbackDoubleLeft);
       const left = readColumnLeft(columnWidths, widthKey, layoutLeft);
-      // 整组把手覆盖左右两侧；内侧原有把手继续负责单栏和段落操作。
-      return (
-        <PaperDragBlock key={i}
-          item={{ kind: "layout-group", group, side: columnDrag?.side ?? "left", start: start + part.start }}
+      const rowStart = start + part.start;
+      // 左右两侧共用一个自由布局框，拖动时沿用跟手的内容宽度。
+      const row = (
+        <PaperDragBlock
+          item={{ kind: "layout-group", group, side: columnDrag?.side ?? "left", start: rowStart }}
           label="整组左右布局"
           className={embedded ? "resume-row resume-resizable-columns resume-embedded-row" : "resume-row resume-resizable-columns"}
           style={{ "--resume-left-ratio": left / 100 } as CSSProperties}
@@ -615,6 +708,9 @@ function PaperContent({ markdown, interactive, start = 0, header = false, embedd
           )}
         </PaperDragBlock>
       );
+      return freeHeader ? (
+        <PaperFreeSection key={i} start={rowStart} title="整组左右布局">{row}</PaperFreeSection>
+      ) : <Fragment key={i}>{row}</Fragment>;
     }
     if (part.kind !== "markdown")
       return (
@@ -629,7 +725,7 @@ function PaperContent({ markdown, interactive, start = 0, header = false, embedd
       <Fragment key={i}>
         {splitPaperSections(part.content).map(({ text, start: offset }, n) => (
           <section className="resume-section" key={n}>
-            <Markdown text={text} start={start + part.start + offset} interactive={interactive} layoutOptions={layoutOptions} />
+            <Markdown text={text} start={start + part.start + offset} interactive={interactive} layoutOptions={layoutOptions} freeHeader={freeHeader} />
           </section>
         ))}
       </Fragment>
@@ -642,7 +738,7 @@ function PaperContent({ markdown, interactive, start = 0, header = false, embedd
       <PaperHeaderLane header={start} top virtual={!hasTop}>
         {hasTop && (
           <section className="resume-section">
-            <Markdown text={headerLayout.top} start={start} interactive={interactive} layoutOptions={layoutOptions} layout={{ group: start, header: start, start, side: "left", top: true }} />
+            <Markdown text={headerLayout.top} start={start} interactive={interactive} layoutOptions={layoutOptions} freeHeader layout={{ group: start, header: start, start, side: "left", top: true }} />
           </section>
         )}
       </PaperHeaderLane>
@@ -678,6 +774,7 @@ function PaperColumns({ markdown, sections, interactive, left, design, styled, c
     <>
       <PaperContent
         markdown={markdown.slice(0, sections[0].start)}
+        preface
         interactive={interactive}
         fallbackDoubleLeft={left}
         columnWidths={columnWidths}
@@ -753,9 +850,11 @@ function PaperColumns({ markdown, sections, interactive, left, design, styled, c
         /** 纸面把手移动标题及其正文，局部双栏把手独立处理行内布局。 */
         function renderColumn(side: "left" | "right") {
           return body.filter((section) => !!section.sidebar === (side === "right")).map((section) => (
-            <PaperDragBlock key={section.start} className={styled ? "resume-page-chapter" : undefined} item={{ kind: "section", group: groupId, side, start: section.start }} label={section.title}>
-              {renderSection(section, side)}
-            </PaperDragBlock>
+            <PaperFreeSection key={section.start} start={section.start} title={section.title}>
+              <PaperDragBlock className={styled ? "resume-page-chapter" : undefined} item={{ kind: "section", group: groupId, side, start: section.start }} label={section.title}>
+                {renderSection(section, side)}
+              </PaperDragBlock>
+            </PaperFreeSection>
           ));
         }
         return (
@@ -793,11 +892,15 @@ export function ResumePaper({
   fitScale = 1,
   onPhotoPositionChange,
   onPhotoScaleChange,
+  onPhotoLockChange,
+  decorationActions,
   onPhotoTransformChange,
   onPhotoEdit,
   onColumnWidthChange,
   onParallelResize,
   onDesignDrop,
+  onSectionPositionChange,
+  trackSource = false,
 }: {
   markdown: string;
   appearance?: Appearance;
@@ -810,6 +913,10 @@ export function ResumePaper({
     position: PhotoPosition,
     scaleY: number,
   ) => void;
+  /** 编辑预览可移动装饰图，分享和导出只绘制图片。 */
+  decorationActions?: PaperDecorationActions;
+  /** 编辑态写回证件照的位置固定状态。 */
+  onPhotoLockChange?: (locked: boolean) => void;
   /** 编辑态才提供写入证件照方向的入口。 */
   onPhotoTransformChange?: (transform: ImageTransform) => void;
   onPhotoEdit?: () => void;
@@ -819,23 +926,72 @@ export function ResumePaper({
   onParallelResize?: (change: PaperParallelResize) => void;
   /** 正文可编辑时接收纸面落点，偏移以当前 Markdown 为准。 */
   onDesignDrop?: (source: PaperDrop, target: PaperDrop) => void;
+  /** 启用纸面的自由布局手柄，将坐标写入外观或恢复内容块的流式布局。 */
+  onSectionPositionChange?: (key: string, value: SectionPosition | null) => void;
+  /** 为编辑器预览提供每个内容块的 Markdown 范围。 */
+  trackSource?: boolean;
 }) {
   const instance = useId().replace(/[^a-z0-9_-]/gi, "-");
+  const paperElement = useRef<HTMLElement>(null);
+  const placedSections = appearance.sectionPositions;
+  const hasPlacedSections = Boolean(placedSections && Object.keys(placedSections).length);
+  const freeEditing = Boolean(onSectionPositionChange);
+  const freeLayout = hasPlacedSections || freeEditing;
+  const placementKeys = useMemo(() => freeLayout ? getSectionPlacementKeys(markdown) : new Map<number, string>(), [freeLayout, markdown]);
+  useLayoutEffect(() => {
+    const element = paperElement.current;
+    if (!element || (!hasPlacedSections && !freeEditing)) return;
+    /** 先对齐保存的坐标，再让底层章节的把手避开上层玻璃框。 */
+    const place = () => {
+      if (hasPlacedSections) positionFreeSections(element);
+      if (freeEditing) maskCoveredFreeSectionHandles(element);
+    };
+    place();
+    const stopSelection = freeEditing ? bindFreeSectionSelection(element, element) : undefined;
+    const observer = new ResizeObserver(place);
+    observer.observe(element);
+    for (const lane of element.querySelectorAll(".resume-two-column, .resume-section-columns")) observer.observe(lane);
+    if (freeEditing) {
+      for (const section of element.querySelectorAll("[data-section-position]")) observer.observe(section);
+    }
+    element.addEventListener("load", place, true);
+    document.fonts.addEventListener("loadingdone", place);
+    return () => {
+      stopSelection?.();
+      if (!element.hasAttribute("data-free-section-editing")) {
+        element.querySelector("[data-free-section-front]")?.removeAttribute("data-free-section-front");
+      }
+      observer.disconnect();
+      element.removeEventListener("load", place, true);
+      document.fonts.removeEventListener("loadingdone", place);
+    };
+  }, [appearance, markdown, hasPlacedSections, fitScale, freeEditing]);
   const sections = getResumeSections(markdown);
   const hasSidebar = sections.some((section) => section.sidebar);
   // 内置纸样在所有渲染模式下都需要稳定的章节和页眉边界。
   const variant = appearance.paperVariant;
   // 有实际双栏时直接使用原稿栏位，旧版纸张自动分栏不再套在外层。
-  const hasExplicitColumns = findColumnBlocks(markdown).length > 0;
+  const columnBlocks = findColumnBlocks(markdown);
+  const hasExplicitColumns = columnBlocks.length > 0;
   const design = !compact && onDesignDrop ? { markdown, onDrop: onDesignDrop } : undefined;
   const left = appearance.sidebarWidth === undefined ? 50 : 100 - appearance.sidebarWidth;
+  // 整页分色以首组独立双栏的实际位置为准，局部布局仍各自读取自己的比例。
+  const firstColumns = columnBlocks.find((block) => block.kind === "two");
+  const paperLeft = firstColumns
+    ? readColumnLeft(appearance.columnWidths, getColumnWidthKey("columns", firstColumns.start), left)
+    : left;
   const theme = themes.find((t) => t.id === appearance.theme) || themes[0];
   const paper = getPaperSize(appearance.paperSize);
+  const background = appearance.paperBackground;
+  const hasBackground = Boolean(background && isPaperImage(background));
   return (
     <article
       id={id}
+      ref={paperElement}
+      data-free-section-editing={onSectionPositionChange ? "" : undefined}
       data-testid={compact ? undefined : "resume-paper"}
       data-paper-size={paper.id}
+      data-paper-has-images={hasBackground || appearance.paperDecorations?.length ? "" : undefined}
       data-paper-variant={variant || undefined}
       data-section-columns={hasSidebar || hasExplicitColumns || undefined}
       data-resume-style={instance}
@@ -852,7 +1008,7 @@ export function ResumePaper({
           "--resume-font": readResumeFont(appearance.font)?.family ?? readResumeFont("sans")?.family,
           "--resume-size": `${appearance.fontSize * fitScale}px`,
           "--resume-line": appearance.lineHeight,
-          "--resume-left-ratio": left / 100,
+          "--resume-left-ratio": paperLeft / 100,
           "--resume-padding": `${appearance.pagePadding}px`,
         } as CSSProperties
       }
@@ -865,6 +1021,8 @@ export function ResumePaper({
           photoScale={appearance.photoScale}
           photoScaleY={appearance.photoScaleY}
           orientation={appearance.photoTransform}
+          locked={appearance.photoLocked}
+          onLockChange={compact ? undefined : onPhotoLockChange}
           onPositionChange={compact ? undefined : onPhotoPositionChange}
           onScaleChange={compact ? undefined : onPhotoScaleChange}
           onTransformChange={compact ? undefined : onPhotoTransformChange}
@@ -872,29 +1030,40 @@ export function ResumePaper({
         />
       )}
       <PaperDesignContext.Provider value={design}>
-        <PaperParallelResizeContext.Provider value={!compact ? onParallelResize : undefined}>
-          {hasSidebar || ((design || variant) && sections.length > 0) ? (
-            <PaperColumns
-              markdown={markdown}
-              sections={sections}
-              interactive={!compact}
-              left={left}
-              design={!!design}
-              styled={!!variant}
-              columnWidths={appearance.columnWidths}
-              onColumnWidthChange={!compact ? onColumnWidthChange : undefined}
-            />
-          ) : (
-            <PaperContent
-              markdown={markdown}
-              interactive={!compact}
-              fallbackDoubleLeft={left}
-              columnWidths={appearance.columnWidths}
-              onColumnWidthChange={!compact ? onColumnWidthChange : undefined}
-            />
-          )}
-        </PaperParallelResizeContext.Provider>
+        <PaperFreeSectionContext.Provider value={freeLayout ? { keys: placementKeys, positions: placedSections, onChange: onSectionPositionChange } : null}>
+        <PaperSourceContext.Provider value={trackSource}>
+          <PaperParallelResizeContext.Provider value={!compact ? onParallelResize : undefined}>
+            {hasSidebar || ((design || variant || freeLayout) && sections.length > 0) ? (
+              <PaperColumns
+                markdown={markdown}
+                sections={sections}
+                interactive={!compact}
+                left={left}
+                design={!!design}
+                styled={!!variant}
+                columnWidths={appearance.columnWidths}
+                onColumnWidthChange={!compact ? onColumnWidthChange : undefined}
+              />
+            ) : (
+              <PaperContent
+                markdown={markdown}
+                preface={freeLayout}
+                interactive={!compact}
+                fallbackDoubleLeft={left}
+                columnWidths={appearance.columnWidths}
+                onColumnWidthChange={!compact ? onColumnWidthChange : undefined}
+              />
+            )}
+          </PaperParallelResizeContext.Provider>
+        </PaperSourceContext.Provider>
+        </PaperFreeSectionContext.Provider>
       </PaperDesignContext.Provider>
+      {/* 背景图与装饰图独立于正文，避免影响换行和分页测量。 */}
+      {hasBackground && background && <div className="resume-paper-images" data-paper-images="" aria-hidden="true">
+        <div style={getPaperBackgroundStyle(background, appearance.paperBackgroundStyle)} />
+      </div>}
+      <PaperDecorations images={appearance.paperDecorations ?? []} paperWidth={paper.width}
+        actions={compact ? undefined : decorationActions} />
       {/* 同一渲染器用于纸面、导出和模板预览，先加载基础改动，再加载自定义 CSS。 */}
       {(appearance.baseCss || appearance.css) && (
         <style>{[

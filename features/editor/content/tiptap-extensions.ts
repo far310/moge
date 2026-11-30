@@ -3,6 +3,9 @@ import Paragraph from "@tiptap/extension-paragraph";
 import Heading from "@tiptap/extension-heading";
 import HardBreak from "@tiptap/extension-hard-break";
 import Underline from "@tiptap/extension-underline";
+import { resumeHtmlOutput } from "./markdown-inline-html";
+import { markdownHeadingAfterHtml, readResumeHtml } from "@/features/resume/markdown/safe-html";
+import { findInlineFormatEnd } from "./markdown-text-colors";
 import { forEachEditorContent } from "./column-content";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { formatColumnBlock, readLeadingColumnBlock } from "@/features/resume/markdown/columns";
@@ -185,6 +188,20 @@ export const MarkdownParagraph = Paragraph.extend({
   },
 });
 
+/** 折叠旧工具栏生成的整标题重复标记，仅匹配首尾完全配对的包装。 */
+function normalizeHeadingWrappers(text: string) {
+  const prefix = /^(?:\*{1,3}|<u>)+/.exec(text)?.[0];
+  if (!prefix) return;
+  const marks = prefix.match(/\*{1,3}|<u>/g) ?? [];
+  if (marks.filter((mark) => mark === "<u>").length < 2) return;
+  const closing = [...marks].reverse().map((mark) => mark === "<u>" ? "</u>" : mark).join("");
+  if (!text.endsWith(closing) || prefix.length + closing.length >= text.length) return;
+  const bold = marks.some((mark) => mark === "**" || mark === "***");
+  const italic = marks.some((mark) => mark === "*" || mark === "***");
+  const delimiter = "*".repeat((bold ? 2 : 0) + (italic ? 1 : 0));
+  return `${delimiter}<u>${text.slice(prefix.length, -closing.length)}</u>${delimiter}`;
+}
+
 /** 让排版属性随标题节点进入正文历史、协作与 Markdown。 */
 export const MarkdownHeading = Heading.extend({
   addAttributes() {
@@ -198,6 +215,10 @@ export const MarkdownHeading = Heading.extend({
     };
   },
   parseMarkdown(token, helpers) {
+    const normalized = normalizeHeadingWrappers(token.text ?? "");
+    if (normalized && helpers.tokenizeInline) {
+      token = { ...token, tokens: helpers.tokenizeInline(normalized) };
+    }
     const last = token.tokens?.at(-1);
     if (token.depth === 2 && last?.type === "html" && last.raw === sidebarHeadingMarker) {
       return helpers.createNode("heading", { level: 2, sidebar: true },
@@ -246,12 +267,18 @@ export const MarkdownTextAlign = Extension.create({
   },
 });
 
+/** 读取旧下划线写法以及支持嵌套 Markdown 的 u 标签。 */
 export const MarkdownUnderline = Underline.extend({
   markdownTokenizer: {
     name: "underline",
     level: "inline",
-    start: (src) => src.indexOf("++"),
+    start: (src) => src.search(/\+\+|<u>/),
     tokenize(src, _tokens, lexer) {
+      if (src.startsWith("<u>")) {
+        const content = src.slice(3).split("\n", 1)[0];
+        const end = findInlineFormatEnd(content, "u");
+        if (end > 0) return { type: "underline", raw: src.slice(0, end + 7), tokens: lexer.inlineTokens(content.slice(0, end)) };
+      }
       const m = /^\+\+([^+\n]+)\+\+/.exec(src);
       if (!m) return undefined;
       return { type: "underline", raw: m[0], tokens: lexer.inlineTokens(m[1]) };
@@ -264,7 +291,7 @@ export const MarkdownUnderline = Underline.extend({
     );
   },
   renderMarkdown(node, helpers) {
-    return `++${helpers.renderChildren(node)}++`;
+    return `<u>${helpers.renderChildren(node)}</u>`;
   },
 });
 /** 保留 Tiptap 的节点和快捷键，直接往返无属性的 HTML 换行，不依赖浏览器 DOM。 */
@@ -281,7 +308,7 @@ export const MarkdownHardBreak = HardBreak.extend({
   renderMarkdown: () => markdownHardBreak,
 });
 
-/** 独立的换行标签块还原为硬换行段落，其他 HTML 块仍作为不可执行的源码保留。 */
+/** 换行标签块还原为硬换行，手写 HTML 块保留原稿并显示过滤后的内容。 */
 export const RawHtml = Node.create({
   name: "rawHtml",
   group: "block",
@@ -290,20 +317,28 @@ export const RawHtml = Node.create({
     return { raw: { default: "" } };
   },
   parseHTML() {
-    return [{ tag: "pre[data-raw-html]" }];
-  },
-  renderHTML({ node }) {
-    // 页眉标记是目录锚点，在设计工作区的可视化正文里隐藏。
-    if (String(node.attrs.raw).trim() === resumeHeaderMarker) {
-      return ["pre", { "data-raw-html": "", hidden: "hidden" }, resumeHeaderMarker];
-    }
     return [
-      "pre",
-      { "data-raw-html": "", class: "raw-html-block" },
-      String(node.attrs.raw),
+      { tag: "div[data-raw-html]", getAttrs: (element) => ({ raw: element.getAttribute("data-raw-html") ?? "" }) },
+      { tag: "pre[data-raw-html]", getAttrs: (element) => ({ raw: element.textContent ?? "" }) },
     ];
   },
+  renderHTML({ node }) {
+    const raw = String(node.attrs.raw);
+    // 页眉标记是目录锚点，注释也只保留在源码中。
+    const content = readResumeHtml(raw);
+    return ["div", { "data-raw-html": raw, hidden: content.length ? null : "hidden" }, ...content.map(resumeHtmlOutput)];
+  },
   markdownTokenName: "html",
+  markdownTokenizer: {
+    name: "html",
+    level: "block",
+    // 原生 HTML 已能打断段落，禁止探测以免探测 Lexer 改写当前分词状态。
+    start: () => -1,
+    tokenize(source) {
+      const boundary = markdownHeadingAfterHtml(source);
+      if (boundary) return { type: "html", raw: source.slice(0, boundary), block: true };
+    },
+  },
   parseMarkdown(token) {
     const raw = token.raw || token.text || "";
     const breaks = countMarkdownHardBreaks(raw);

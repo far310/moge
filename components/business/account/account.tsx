@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useState } from "react";
+import { cn } from "cn";
 import { useQuery } from "@tanstack/react-query";
 import { Button, TextField, Input, Label } from "@heroui/react";
 import {
@@ -12,16 +13,17 @@ import {
   Crown,
   UserRound,
   ShieldCheck,
+  ReceiptText,
 } from "lucide-react";
-import { WalletControl } from "./wallet/wallet";
+import { WalletControl, WalletIdentity } from "./wallet/wallet";
 import { VIP } from "./vip";
 import { api } from "@/lib/http/platform-client";
 import { useSession } from "@/features/account/session/queries";
 import type { PublicConfig } from "@/types/business/platform/status";
 import { useNotice } from "@/components/common/feedback/notice-provider";
-import { WalletAvatar } from "@/components/common/identity/wallet-avatar";
 
 type AccountTab = "overview" | "membership" | "orders";
+/** 提供账号概览、会员权益和订单记录，子页通过 URL 保留当前视图。 */
 export function Account({ tab = "overview" }: { tab?: AccountTab }) {
   const session = useSession(),
     u = session.data?.user,
@@ -35,7 +37,7 @@ export function Account({ tab = "overview" }: { tab?: AccountTab }) {
         usage: { count: number; bytes: number };
         quotas: PublicConfig["quotas"];
       }>("account"),
-    enabled: !!u,
+    enabled: !!u && tab === "overview",
     retry: false,
     staleTime: 0,
   });
@@ -45,15 +47,15 @@ export function Account({ tab = "overview" }: { tab?: AccountTab }) {
     ? unlimited
       ? undefined
       : u?.vip
-      ? quotas.vipCount
-      : quotas.freeCount
+        ? quotas.vipCount
+        : quotas.freeCount
     : undefined;
   const spaceLimit = quotas
     ? unlimited
       ? undefined
       : u?.vip
-      ? quotas.vipMB
-      : quotas.freeMB
+        ? quotas.vipMB
+        : quotas.freeMB
     : undefined;
   const usedMB = account.data
     ? account.data.usage.bytes / 1024 / 1024
@@ -62,48 +64,47 @@ export function Account({ tab = "overview" }: { tab?: AccountTab }) {
     <div className="account-center page-content">
       <div className="page-heading">
         <div>
-          <span className="workspace-eyebrow">你的身份，你的创作空间</span>
           <h1>账号与会员</h1>
-          <p>管理个人资料、空间用量与会员权益，一处就好。</p>
+          <p>管理作者资料、云端空间和永久会员。</p>
         </div>
-        <span className="workspace-heading-mark" aria-hidden="true">
-          <UserRound size={23} />
-        </span>
       </div>
-      <section className="account-identity-card" aria-label="账号信息">
+      <section
+        className="account-identity-card workspace-cover"
+        aria-label="账号信息"
+      >
         <div className="account-identity-main">
-          <WalletAvatar seed={u?.wallet || "moge"} size={56} />
+          <WalletIdentity wallet={u?.wallet} avatarOnly />
           <div>
             <div className="account-name-line">
               <h2>
                 {session.isPending
                   ? "正在读取账号…"
-                  : u?.nickname || "墨格创作者"}
+                  : u?.nickname || (u ? "墨格创作者" : "连接你的墨格账号")}
               </h2>
               {u && (
-                <span className={`account-plan-badge ${u.vip ? "is-vip" : ""}`}>
+                <span className={cn("account-plan-badge", { "is-vip": u.vip })}>
                   {u.vip && <Crown size={12} />}
                   {u.vip ? "永久 VIP" : "免费账号"}
                 </span>
               )}
             </div>
             <p className="account-wallet" title={u?.wallet}>
-              {u?.wallet || "连接钱包，开启属于你的云端创作空间。"}
+              {u?.wallet || "通过钱包登录，访问云端简历与会员权益。"}
             </p>
           </div>
         </div>
         <div className="account-wallet-control">
-          <WalletControl compact={!!u} />
+          <WalletControl compact={!!u} showIdentity={false} />
         </div>
       </section>
       <nav className="account-tabs" aria-label="账号中心导航">
         {(
           [
-            ["overview", "账号概览"],
-            ["membership", "会员权益"],
-            ["orders", "订单记录"],
+            ["overview", "账号概览", UserRound],
+            ["membership", "会员权益", Crown],
+            ["orders", "订单记录", ReceiptText],
           ] as const
-        ).map(([key, label]) => (
+        ).map(([key, label, Icon]) => (
           <Link
             key={key}
             href={key === "overview" ? "/account" : `/account?tab=${key}`}
@@ -111,25 +112,34 @@ export function Account({ tab = "overview" }: { tab?: AccountTab }) {
             className="account-tab-link"
             scroll={false}
           >
-            {label}
+            <Icon size={16} aria-hidden="true" /> {label}
           </Link>
         ))}
       </nav>
       {tab === "overview" ? (
         <>
-          {!u ? (
-            <section className="account-guest-panel">
-              <ShieldCheck size={28} />
-              <h2>用一个身份，收藏所有准备。</h2>
+          {session.isPending ? (
+            <div className="workspace-panel workspace-state" role="status">
+              正在读取账号…
+            </div>
+          ) : !u ? (
+            <section className="workspace-panel workspace-state account-guest-panel">
+              <span className="workspace-icon">
+                <ShieldCheck size={20} />
+              </span>
+              <h2>登录后查看账号概览</h2>
               <p>登录后，简历、模板积分与会员权益都会保存在你的账号中。</p>
-              <Link href="/account?tab=membership">
+              <Link
+                className="workspace-inline-link"
+                href="/account?tab=membership"
+              >
                 了解会员权益 <ArrowRight size={15} />
               </Link>
             </section>
           ) : (
             <>
               {account.error ? (
-                <div className="platform-panel" role="alert">
+                <div className="workspace-panel workspace-state" role="alert">
                   <p>{account.error.message}</p>
                   <Button
                     variant="outline"
@@ -140,14 +150,16 @@ export function Account({ tab = "overview" }: { tab?: AccountTab }) {
                 </div>
               ) : (
                 <div className="account-usage-grid" aria-label="空间与积分">
-                  <section className="account-usage-card">
-                    <div className="account-card-label">
+                  <section className="workspace-panel account-usage-card">
+                    <h2 className="account-card-label">
                       <Cloud size={17} />
                       <span>云端简历</span>
-                    </div>
+                    </h2>
                     <strong>
                       {account.data?.usage.count ?? "—"}
-                      <small>{unlimited ? "无限" : `/ ${countLimit ?? "—"} 份`}</small>
+                      <small>
+                        {unlimited ? "无限" : `/ ${countLimit ?? "—"} 份`}
+                      </small>
                     </strong>
                     {unlimited ? (
                       <p>管理员空间不限额</p>
@@ -158,18 +170,20 @@ export function Account({ tab = "overview" }: { tab?: AccountTab }) {
                         max={countLimit ?? 1}
                       />
                     )}
-                    <Link href="/resumes">
+                    <Link className="workspace-inline-link" href="/resumes">
                       管理我的简历 <ArrowUpRight size={14} />
                     </Link>
                   </section>
-                  <section className="account-usage-card">
-                    <div className="account-card-label">
+                  <section className="workspace-panel account-usage-card">
+                    <h2 className="account-card-label">
                       <HardDrive size={17} />
                       <span>云端空间</span>
-                    </div>
+                    </h2>
                     <strong>
                       {usedMB?.toFixed(2) ?? "—"}
-                      <small>{unlimited ? "无限" : `/ ${spaceLimit ?? "—"} MB`}</small>
+                      <small>
+                        {unlimited ? "无限" : `/ ${spaceLimit ?? "—"} MB`}
+                      </small>
                     </strong>
                     {unlimited ? (
                       <p>管理员空间不限额</p>
@@ -184,24 +198,27 @@ export function Account({ tab = "overview" }: { tab?: AccountTab }) {
                       </>
                     )}
                   </section>
-                  <section className="account-usage-card">
-                    <div className="account-card-label">
+                  <section className="workspace-panel account-usage-card">
+                    <h2 className="account-card-label">
                       <Coins size={17} />
                       <span>模板积分</span>
-                    </div>
+                    </h2>
                     <strong>
                       {(u.credits ?? 0).toLocaleString()}
                       <small>积分</small>
                     </strong>
-                    <span className="account-credit-note">让原创获得回响</span>
-                    <Link href="/account/credits">
+                    <p>用于获取社区模板</p>
+                    <Link
+                      className="workspace-inline-link"
+                      href="/account/credits"
+                    >
                       查看收支明细 <ArrowUpRight size={14} />
                     </Link>
                   </section>
                 </div>
               )}
               <div className="account-detail-grid">
-                <section className="account-profile-panel">
+                <section className="workspace-panel account-profile-panel">
                   <div className="account-section-heading">
                     <span className="account-section-icon">
                       <UserRound size={18} />
@@ -250,21 +267,20 @@ export function Account({ tab = "overview" }: { tab?: AccountTab }) {
                     </div>
                   </form>
                 </section>
-                <section
-                  className={`account-membership-summary ${u.vip ? "is-vip" : ""}`}
-                >
+                <section className="workspace-panel account-membership-summary">
                   <span className="account-membership-kicker">
-                    <Crown size={15} /> MOGE MEMBERSHIP
+                    <Crown size={18} /> 会员权益
                   </span>
-                  <h2>
-                    {u.vip ? "永久相伴，自由创作。" : "为下一步，留更多空间。"}
-                  </h2>
+                  <h2>{u.vip ? "永久 VIP 已开通" : "永久 VIP"}</h2>
                   <p>
                     {u.vip
-                      ? "你已解锁高级与社区模板。安心表达，其余交给墨格。"
-                      : "更多云端空间、更多 AI 额度，以及全部高级模板。"}
+                      ? "可使用高级与社区模板，并享有更多云端空间与 AI 额度。"
+                      : "解锁高级与社区模板，获得更多云端空间和 AI 额度。"}
                   </p>
-                  <Link href="/account?tab=membership">
+                  <Link
+                    className="workspace-inline-link"
+                    href="/account?tab=membership"
+                  >
                     {u.vip ? "查看我的会员权益" : "探索永久 VIP"}
                     <ArrowRight size={16} />
                   </Link>

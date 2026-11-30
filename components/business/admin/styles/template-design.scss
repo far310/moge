@@ -1,6 +1,5 @@
 /* 模板页直接加载 V2 工作区，后台顶部导航保留在工作区外。 */
-@use "../../editor/styles/editor";
-@use "../../editor/v2/template/simple-toc";
+@use "../../editor/styles/template-workbench";
 
 .adm-main:has(> .editor-page-embedded) {
   max-width: none;
@@ -9,12 +8,8 @@
 }
 
 /* 工作区独立滚动，贴合容器，不增加一层全屏滚动。 */
-.editor-page.editor-page-embedded {
+.adm-main > .editor-page.editor-page-embedded {
   height: calc(100dvh - var(--adm-top-height) - 14px);
   min-height: 360px;
   border-radius: 19px;
-}
-
-.editor-page-embedded .preview-tools > :first-child {
-  margin-inline-end: 4px;
 }

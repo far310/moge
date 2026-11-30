@@ -1,7 +1,7 @@
 import { paperCssProperty } from "../markdown/markdown";
 
 /** 将纸面的实时参数对应到工作台中可直接调整的设置。 */
-const variableNotes: Readonly<Record<string, string>> = {
+export const paperVariableNotes: Readonly<Record<string, string>> = {
   "--resume-color": "强调色，常用于章节标题、标题装饰和链接。",
   "--resume-paper-color": "纸张底色，影响整页背景。",
   "--resume-font": "整页的默认字体。部分版式会单独指定标题字体。",
@@ -59,8 +59,8 @@ const themeHeadingNotes: Readonly<Record<string, string>> = {
   ".theme-bold h2": "深色版式的章节标题。background 调色条底色，color 调标题文字颜色。",
 };
 
-/** 基础编辑只允许纸张排版属性和明确公开的纸张变量。纸型尺寸仍由纸型设置决定。 */
-const baseProperty = /^(?:--resume-(?:color|paper-color|font|size|line|left-ratio|padding|column-gap)|background(?:-image)?|border-(?:top|right|bottom|left)-(?:color|style|width)|border-(?:block|inline)(?:-start|-end)?(?:-(?:color|style|width))?|(?:padding|margin)-(?:block|inline)(?:-start|-end)?)$/;
+/** 基础编辑只允许纸张排版属性和明确公开的纸张变量。纸型尺寸仍由纸型设置决定，display 可用于关闭照片绕排占位。 */
+const baseProperty = /^(?:display|--resume-(?:color|paper-color|font|size|line|left-ratio|padding|column-gap)|background(?:-image|-position|-repeat|-size)?|border-(?:block|inline)(?:-start|-end)?(?:-(?:color|style|width))?)$/;
 
 /** 检查选择器边界，防止未闭合的括号跳出生成的纸面作用域。 */
 function isPaperSelector(selector: string) {
@@ -98,13 +98,25 @@ function readRules(css: string) {
 
 type PaperRules = NonNullable<ReturnType<typeof readRules>>;
 
-/** 限制持久化的改动只使用静态排版值和纸张变量，禁止外部资源及自带优先级。 */
-function isEditableDeclaration(property: string, value: string) {
-  return (paperCssProperty.test(property) || baseProperty.test(property)) &&
-    /^[-\w\s.,%#()+*/'"]+$/.test(value) &&
-    [...value.matchAll(/([\w-]+)\s*\(/g)].every(([, name]) =>
+/** 判断基础样式是否允许该属性，供规则校验和源码补全共用。 */
+export function isEditablePaperBaseProperty(property: string) {
+  return paperCssProperty.test(property) || baseProperty.test(property);
+}
+
+/** 纸面可引用随平台发布的透明 PNG 装饰，路径限定在专用静态目录。 */
+const paperDecoration = /^url\((['"]?)(\/templates\/decorations\/[a-z0-9-]+\.png)\1\)(?:,\s*(.+))?$/s;
+
+/** 限制持久化样式使用静态值、纸张变量或专用装饰图，防止加载外部资源。 */
+export function isEditablePaperBaseDeclaration(property: string, value: string) {
+  // 首层只可引用本地装饰。第二层继续按既有静态渐变规则校验。
+  const decoration = property === "background-image" && paperDecoration.exec(value);
+  if (decoration && !decoration[3]) return true;
+  const staticValue = decoration ? decoration[3] : value;
+  return isEditablePaperBaseProperty(property) &&
+    /^[-\w\s.,%#()+*/'"]+$/.test(staticValue) &&
+    [...staticValue.matchAll(/([\w-]+)\s*\(/g)].every(([, name]) =>
       /^(?:rgb|rgba|hsl|hsla|oklch|oklab|color|color-mix|calc|min|max|clamp|var|(?:repeating-)?(?:linear|radial|conic)-gradient)$/i.test(name)) &&
-    [...value.matchAll(/var\s*\(([^),]*)/gi)].every(([, name]) => name.trim().startsWith("--resume-"));
+    [...staticValue.matchAll(/var\s*\(([^),]*)/gi)].every(([, name]) => name.trim().startsWith("--resume-"));
 }
 
 /** 将规则逐条格式化，给常见元素和变量保留直接修改时需要的提示。 */
@@ -115,20 +127,23 @@ function formatRules(rules: PaperRules, annotate = false) {
       ? themeHeadingNotes[selector] ?? ruleNotes.find(([pattern]) => pattern.test(target))?.[1]
       : undefined;
     const lines = Array.from(declarations, ([property, value]) => {
-      const hint = annotate ? variableNotes[property] : undefined;
+      const hint = annotate ? paperVariableNotes[property] : undefined;
       return (hint ? `  /* ${hint} */\n` : "") + `  ${property}: ${value};`;
     });
     return (note ? `/* ${note} */\n` : "") + `${selector} {\n${lines.join("\n")}\n}`;
   }).join("\n\n");
 }
 
-/** 从当前纸面提取可编辑声明，将草稿里已保存的修改合并回对应规则。 */
+/** 提取当前纸面的可编辑声明。草稿规则与当前版式规则排在通用规则之前。 */
 export function readPaperStyles(paper?: HTMLElement | null, saved = "") {
   const defaults: PaperRules = new Map();
+  const variantSelectors = new Set<string>();
   if (paper) {
+    // 用纸面标记定位内置模板规则，尚未在当前原稿出现的元素也可提前修改。
+    const variant = paper.dataset.paperVariant;
     defaults.set(".resume-paper", new Map(Array.from(paper.style).flatMap((property) => {
       const value = paper.style.getPropertyValue(property).trim();
-      return isEditableDeclaration(property, value) ? [[property, value]] : [];
+      return isEditablePaperBaseDeclaration(property, value) ? [[property, value]] : [];
     })));
     for (const sheet of document.styleSheets) {
       if (sheet.ownerNode instanceof Element && sheet.ownerNode.closest(".resume-paper")) continue;
@@ -143,23 +158,44 @@ export function readPaperStyles(paper?: HTMLElement | null, saved = "") {
         if (!(rule instanceof CSSStyleRule) || !isPaperSelector(rule.selectorText) || !/\.(?:resume-|theme-)/.test(rule.selectorText)) continue;
         // 编辑把手和拖放反馈只属于工作台，不能写进模板。
         if (/resume-design|paper-drop|paper-(?:resize|column)-handle|resume-column-resizer|parallel-resizer|resume-photo-(?:resize|control)/.test(rule.selectorText)) continue;
-        if (!paper.matches(rule.selectorText) && !paper.querySelector(rule.selectorText)) continue;
+        const isVariantRule = variant && Array.from(
+          rule.selectorText.matchAll(/\[data-paper-variant\s*=\s*['"]?([\w-]+)['"]?\]/g),
+          ([, name]) => name,
+        ).includes(variant);
+        // 伪元素没有可供工作台描边的纸面节点，仍由模板 CSS 文件维护。
+        if (isVariantRule && rule.selectorText.includes("::")) continue;
+        if (!isVariantRule && !paper.matches(rule.selectorText) && !paper.querySelector(rule.selectorText)) continue;
         const declarations = defaults.get(rule.selectorText) ?? new Map<string, string>();
         for (const property of rule.style) {
           const value = rule.style.getPropertyValue(property).trim();
-          if (!rule.style.getPropertyPriority(property) && isEditableDeclaration(property, value)) {
+          if (!rule.style.getPropertyPriority(property) && isEditablePaperBaseDeclaration(property, value)) {
             declarations.set(property, value);
           }
         }
-        if (declarations.size) defaults.set(rule.selectorText, declarations);
+        if (!declarations.size) continue;
+        defaults.set(rule.selectorText, declarations);
+        if (isVariantRule) variantSelectors.add(rule.selectorText);
       }
     }
   }
-  const edited = new Map(defaults);
-  for (const [selector, declarations] of readRules(saved) ?? []) {
+  const edited: PaperRules = new Map();
+  const savedRules = readRules(saved);
+  for (const [selector, declarations] of savedRules ?? []) {
     edited.set(selector, new Map([...(defaults.get(selector) ?? []), ...declarations]));
   }
-  return { defaults: formatRules(defaults), source: formatRules(edited, true) };
+  for (const selector of variantSelectors) {
+    if (!edited.has(selector)) edited.set(selector, defaults.get(selector)!);
+  }
+  // 基础规则仍可编辑，未覆盖的规则放在已保存规则之后。
+  for (const [selector, declarations] of defaults) {
+    if (!edited.has(selector)) edited.set(selector, declarations);
+  }
+  return {
+    defaults: formatRules(defaults),
+    source: formatRules(edited, true),
+    hasTemplateBase: variantSelectors.size > 0 ||
+      Array.from(savedRules?.values() ?? []).some((declarations) => declarations.size > 0),
+  };
 }
 
 /** 仅保存与默认样式不同的声明。移除声明后，纸面恢复使用对应的默认规则。 */
@@ -171,7 +207,7 @@ export function createPaperBaseCss(defaults: string, draft: string) {
     for (const [property, value] of declarations) {
       if (baseline.get(selector)?.get(property) === value) {
         declarations.delete(property);
-      } else if (!isEditableDeclaration(property, value) ||
+      } else if (!isEditablePaperBaseDeclaration(property, value) ||
         (typeof CSS !== "undefined" && !CSS.supports(property, value))) {
         return null;
       }
@@ -186,7 +222,7 @@ export function createPaperBaseCss(defaults: string, draft: string) {
 export function scopePaperBaseCss(css: string, scope = ".resume-paper") {
   return Array.from(readRules(css) ?? [], ([selector, declarations]) => {
     const safe = [...declarations].flatMap(([property, value]) => {
-      if (!isEditableDeclaration(property, value)) return [];
+      if (!isEditablePaperBaseDeclaration(property, value)) return [];
       // 纸张参数来自行内变量，根节点上的同名变量需要覆盖其默认值。
       const priority = selector === ".resume-paper" && property.startsWith("--resume-") ? " !important" : "";
       return [`${property}:${value}${priority};`];

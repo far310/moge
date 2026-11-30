@@ -263,6 +263,29 @@
   }
 }
 
+/* 自定义面板复用现有取色组件，色值输入和应用按钮放在同一行。 */
+.simple-color-custom-picker {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+
+  .color-picker { display: contents; }
+  .studio-theme-slider { grid-column: 1 / -1; }
+  .simple-color-apply { padding-inline: 8px; }
+
+  .studio-theme-area {
+    max-width: none;
+    aspect-ratio: 2.35;
+    border-radius: 6px;
+  }
+
+  .studio-theme-field .color-input-group {
+    min-height: 32px;
+    background: var(--editor-simple-toolbar-selected-surface, var(--field-background));
+  }
+}
+
 .studio-density, .studio-paper-colors {
   padding: 0;
   border: 0;

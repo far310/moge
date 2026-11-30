@@ -1,4 +1,4 @@
-import { librarySchema } from "@/features/resume/model/model";
+import { librarySchema, migrateCollectionLibrary } from "@/features/resume/model/model";
 import type { Library, Resume } from "@/types/business/resume/model";
 
 const DATABASE = "moge-library";
@@ -134,7 +134,8 @@ function decode(record: Record, rows: Photo[]): LocalLibrary {
     if (!source) throw new Error("本地照片数据不完整，已停止覆盖保存");
     return source;
   };
-  const library = mapResumes(librarySchema.parse(record.library), (resume) => ({
+  // 读取旧库时先迁移图集简历，后续编辑统一使用平台原生 Markdown。
+  const library = mapResumes(migrateCollectionLibrary(librarySchema.parse(record.library)), (resume) => ({
     ...resume,
     markdown: resume.markdown.replace(/moge-photo:[a-f0-9]{64}/g, resolve),
     appearance: {
@@ -178,9 +179,10 @@ async function transaction(
           return;
         }
         if (!current && !fallback) throw new Error("本地简历库无法读取");
-        const library = librarySchema.parse(
+        // 写回前再次迁移，确保旧快照或旧标签页写入的数据不会回流。
+        const library = migrateCollectionLibrary(librarySchema.parse(
           mutate(current?.library ?? fallback!.library),
-        );
+        ));
         const encoded = encode(library);
         result = {
           library,

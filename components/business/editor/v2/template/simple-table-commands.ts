@@ -76,11 +76,12 @@ export function selectTableScope(
   return range;
 }
 
-/** 跳转到表格新增的边缘行或列，并选中实际插入的第一个单元格。 */
+/** 选中新增边缘行列的第一格，纸面操作保留当前面板的焦点。 */
 export function extendTableEdge(
   editor: Editor,
   target: TableTarget,
   scope: "row" | "column",
+  focus = true,
 ) {
   if (!isLiveTable(editor, target)) return;
   const { map, start } = target;
@@ -101,12 +102,22 @@ export function extendTableEdge(
       ? nextMap.map[(nextMap.height - 1) * nextMap.width]
       : nextMap.map[nextMap.width - 1];
   const transaction = editor.state.tr;
-  editor.view.dispatch(
-    transaction
-      .setSelection(CellSelection.create(transaction.doc, start + inserted))
-      .scrollIntoView(),
-  );
-  editor.view.focus();
+  transaction.setSelection(CellSelection.create(transaction.doc, start + inserted));
+  editor.view.dispatch(focus ? transaction.scrollIntoView() : transaction);
+  if (focus) editor.view.focus();
+}
+
+/** 将纸面列宽写入每个单元格占用的逻辑列，合并和跨行单元格共用同一组列宽。 */
+export function setTableColumnWidths(editor: Editor, target: TableTarget, widths: number[]) {
+  if (!isLiveTable(editor, target) || widths.length !== target.map.width) return;
+  const transaction = editor.state.tr;
+  for (const offset of new Set(target.map.map)) {
+    const { left, right } = target.map.findCell(offset);
+    const position = target.start + offset;
+    const cell = transaction.doc.nodeAt(position);
+    if (cell) transaction.setNodeMarkup(position, undefined, { ...cell.attrs, colwidth: widths.slice(left, right) });
+  }
+  if (transaction.docChanged) editor.view.dispatch(transaction);
 }
 
 /** 识别标准首行表头，保留其位置，避免排序时混入正文记录。 */

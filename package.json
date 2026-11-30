@@ -25,6 +25,7 @@
   },
   "dependencies": {
     "@base-ui/react": "1.9.0",
+    "@codemirror/autocomplete": "^6.20.4",
     "@codemirror/commands": "^6.11.1",
     "@codemirror/lang-css": "^6.3.1",
     "@codemirror/lang-markdown": "^6.5.2",
@@ -94,6 +95,7 @@
     "mppx": "^0.18.1",
     "next": "16",
     "p5": "1.11.10",
+    "parse5": "^8.1.1",
     "pg": "^8.23.1",
     "pino-pretty": "^13.2.0",
     "postcss": "^8.5.32",

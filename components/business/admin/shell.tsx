@@ -116,8 +116,11 @@ export function AdminRoot({ children }: { children: ReactNode }) {
     "平台管理";
   useEffect(() => {
     if (session.isPending || session.error) return;
-    if (!admin && !login)
-      router.replace("/admin/login?next=" + encodeURIComponent(path));
+    if (!admin && !login) {
+      // 登录后返回原查询状态，例如系统配置的支付标签。
+      const next = path + window.location.search;
+      router.replace("/admin/login?next=" + encodeURIComponent(next));
+    }
     if (admin && login) {
       const next = params.get("next") || "/admin";
       router.replace(
@@ -214,10 +217,10 @@ export function AdminRoot({ children }: { children: ReactNode }) {
   /** 桌面折叠时将文字藏在图标后，沿用同一组链接供移动抽屉使用。 */
   const navigation = (inDrawer: boolean) => (
     <>
-      {/* 以独立底座保证品牌标志在浅色和深色导航上的辨识度。 */}
+      {/* 深色底座使用品牌包的反白标志，折叠与移动抽屉共用同一资源。 */}
       <div className="adm-logo flex min-h-11 items-center gap-2.5 px-1">
         <span className="adm-brand-mark">
-          <img src="/brand/mark.svg" alt="" width={25} height={20} />
+          <img src="/brand/mark-reversed.png" alt="" width={28} height={21} />
         </span>
         <div className="min-w-0 whitespace-nowrap">
           <strong className="block text-sm font-bold">
@@ -279,26 +282,26 @@ export function AdminRoot({ children }: { children: ReactNode }) {
       </nav>
       <div className="mt-auto grid gap-2.5">
         <AdminServiceStatus />
-        <Card className="adm-workspace-card">
+        {/* 纹理与操作共用一个链接，整块区域都能点击并反馈悬停。 */}
+        <Link
+          href="/resumes"
+          className={buttonVariants({
+            variant: "ghost",
+            fullWidth: true,
+            className: "adm-back-workspace",
+          })}
+          aria-label="返回创作工作台"
+          title={!inDrawer && sidebarCollapsed ? "返回创作工作台" : undefined}
+        >
           <WorkspaceArt />
-          <Card.Content className="relative gap-0 p-0!">
-            <Link
-              href="/resumes"
-              className={buttonVariants({
-                variant: "ghost",
-                className: "adm-back-workspace",
-              })}
-              aria-label="返回创作工作台"
-              title={
-                !inDrawer && sidebarCollapsed ? "返回创作工作台" : undefined
-              }
-            >
-              <PanelTop size={16} />
-              <span>返回创作工作台</span>
-              <ArrowUpRight size={14} className="ml-auto" />
-            </Link>
-          </Card.Content>
-        </Card>
+          <PanelTop size={16} aria-hidden="true" />
+          <span className="adm-workspace-label">返回创作工作台</span>
+          <ArrowUpRight
+            size={14}
+            className="adm-workspace-arrow"
+            aria-hidden="true"
+          />
+        </Link>
       </div>
     </>
   );

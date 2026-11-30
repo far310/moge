@@ -34,6 +34,20 @@
   opacity: 1;
 }
 
+/* 分页手柄与正文切片分层，沿用原六点反馈并让出拖动中的命中测试。 */
+.resume-design-handle[data-paged-design-handle] {
+  transform: none;
+
+  &:hover,
+  &[data-block-hovered] {
+    opacity: 1;
+  }
+}
+
+.editor-paper-pages:has([data-paper-dragging]) [data-paged-design-handle] {
+  pointer-events: none;
+}
+
 [data-paper-drop="row"] > .resume-design-handle {
   inset: 0 0 auto auto;
   transform: translateY(-70%);
@@ -226,4 +240,198 @@
 
 @media (hover: hover) {
   [data-paper-drop="row-item"][data-drop-header] { cursor: grab; }
+}
+/* 自由布局模式用独立手柄，避免把移动误当成章节换栏。 */
+[data-free-section-editing] .resume-design-handle {
+  display: none;
+}
+
+/* 玻璃框是独立编辑图层，不占纸面空间；由导出过滤并在打印时隐藏。 */
+.resume-free-section-glass {
+  display: none;
+}
+
+@media screen {
+  // 只给自由放置的编辑盒留内边距，尺寸把手仍以盒子的外沿为准。
+  [data-free-section-editing] .resume-free-section:is([data-section-position], [data-section-dragging]) {
+    box-sizing: border-box;
+    padding: 6px;
+  }
+
+  .resume-free-section:is([data-section-position], [data-section-dragging], [data-section-resizing], [data-free-section-front]) > .resume-free-section-glass {
+    display: block;
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    --free-glass-fill: color-mix(in srgb, var(--resume-paper-color) 86%, transparent);
+    border-radius: 8px;
+    background: var(--free-glass-fill);
+    backdrop-filter: blur(3px);
+    // 描边贴住编辑盒外沿，正文与描边的间距由内边距提供。
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--resume-color) 35%, transparent),
+      0 3px 8px color-mix(in srgb, var(--resume-color) 12%, transparent);
+    transform-origin: top left;
+  }
+
+  // 只在内容块自身设置选中顺序，同栏其他块留在各自的层级。
+  [data-free-section-editing] .resume-free-section {
+    z-index: var(--resume-free-section-order, auto);
+
+    &[data-section-position] {
+      z-index: var(--resume-free-section-order, 1);
+    }
+  }
+
+  // 原位块保持流式尺寸，选中时用纸色隔开重叠正文，与遮挡手柄采用同一框边界。
+  .resume-free-section[data-free-section-front]:not([data-section-position], [data-section-dragging]) > .resume-free-section-glass {
+    --free-glass-fill: var(--resume-paper-color);
+    backdrop-filter: none;
+  }
+
+  // 正文切片的层级独立于页外镜像控件，置顶内容下方也能正常抓住手柄。
+  .editor-paper-slice:has(> [data-free-section-editing]) {
+    z-index: 0;
+  }
+
+  // 活动章节沿祖先和切片一起提层，跨栏和分页都不会被其他章节或手柄盖住。
+  .editor-paper-slice:has(.resume-free-section[data-section-dragging]) {
+    z-index: 20;
+  }
+  // 拖动中的框可以穿过模板的栏位层叠上下文，使用高于静态选中顺序的层级。
+  [data-free-section-editing] :has(.resume-free-section[data-section-dragging]),
+  [data-free-section-editing] .resume-free-section[data-section-dragging] {
+    z-index: 2147483647;
+  }
+  // 手势期间免去随指针反复重采样后景。
+  .resume-free-section:is([data-section-dragging], [data-section-resizing]) > .resume-free-section-glass {
+    backdrop-filter: none;
+  }
+
+  // 分页手柄和连续纸面的把手统一屏蔽，避免从玻璃框下面透出来。
+  [data-covered-free-control] {
+    visibility: hidden;
+  }
+  // 拖起来后改用当前层级，不继承静止时的遮挡状态。
+  .resume-free-section[data-section-dragging] > .resume-free-section-tools {
+    visibility: visible;
+  }
+  :is(.resume-paper, .editor-paper-pages):has([data-section-dragging], [data-section-resizing])
+    .resume-free-section-resize-handle:not([data-active-free-resize]),
+  :is(.resume-paper, .editor-paper-pages):has([data-section-dragging])
+    .resume-free-section-tools:not(.resume-free-section[data-section-dragging] > .resume-free-section-tools),
+  .resume-free-section-tools[data-free-drag-origin] {
+    opacity: 0;
+    pointer-events: none;
+  }
+  // 移动时只留当前的移动图标，固定和恢复不会浮在正文上。
+  .resume-free-section[data-section-dragging] > .resume-free-section-tools > button:not([data-free-action="move"]) {
+    display: none;
+  }
+}
+
+.resume-free-section-tools {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
+  display: flex;
+  // 固定和恢复按钮向左展开，移动图标始终贴着同一个右侧抓取点。
+  flex-direction: row-reverse;
+  z-index: 2;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface, white);
+  color: var(--accent);
+
+  > button {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    cursor: pointer;
+
+    &:first-child {
+      cursor: grab;
+      touch-action: none;
+    }
+
+    &:hover {
+      background: color-mix(in srgb, currentColor 10%, transparent);
+    }
+
+    &:disabled {
+      cursor: default;
+      opacity: 0.35;
+    }
+    &[aria-pressed="true"] {
+      background: color-mix(in srgb, currentColor 15%, transparent);
+    }
+  }
+}
+
+/* 调尺寸把手沿用纸面的短标记，右下角用直角区分双向调整。 */
+.resume-free-section-resize-handle {
+  position: absolute;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+
+  &:disabled {
+    visibility: hidden;
+  }
+
+  &[data-edge="right"] {
+    top: 50%;
+    right: 0;
+    translate: 0 -50%;
+    width: 18px;
+    height: 28px;
+    cursor: ew-resize;
+
+    &::after { justify-self: end; }
+  }
+
+  &[data-edge="bottom"] {
+    --resize-marker-angle: 90deg;
+    --resize-marker-length: 22px;
+    bottom: 0;
+    left: 50%;
+    translate: -50% 0;
+    width: 32px;
+    height: 20px;
+    cursor: ns-resize;
+
+    &::after { translate: 0 8px; }
+  }
+
+  &[data-edge="corner"] {
+    right: 0;
+    bottom: 0;
+    width: 20px;
+    height: 20px;
+    cursor: nwse-resize;
+
+    &::after {
+      place-self: end;
+      width: 9px;
+      height: 9px;
+      border-right: 2px solid currentColor;
+      border-bottom: 2px solid currentColor;
+      background: transparent;
+    }
+  }
+}
+
+@media print {
+  /* 单页直接打印连续原稿，跳过仅用于挂载编辑手柄的包裹。 */
+  .resume-paper [data-free-section-editor-wrapper] {
+    display: contents;
+  }
+
+  [data-paged-design-handle],
+  .resume-free-section-tools,
+  .resume-free-section-resize-handle {
+    display: none !important;
+  }
 }

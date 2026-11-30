@@ -4,8 +4,6 @@ import dynamic from "next/dynamic";
 import { usePathname } from "next/navigation";
 import {
   ArrowUpRight,
-  ArrowRight,
-  FileText,
   CircleHelp,
   ChevronRight,
   PanelLeftClose,
@@ -17,11 +15,15 @@ import {
 } from "lucide-react";
 import { useState, useEffect, type ReactNode } from "react";
 import { Button, Modal } from "@heroui/react";
+import { cn } from "cn";
 import walletAccountStyles from "@/components/business/account/wallet/loading.module.scss";
 import { Brand } from "@/components/common/layout/public-shell";
 import { workspaceLinks } from "@/features/workspace/config/navigation";
 const WalletControl = dynamic(
-  () => import("@/components/business/account/wallet/wallet").then((module) => module.WalletControl),
+  () =>
+    import("@/components/business/account/wallet/wallet").then(
+      (module) => module.WalletControl,
+    ),
   {
     ssr: false,
     loading: () => (
@@ -68,6 +70,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
     workspaceLinks.find(
       ([, , href]) => path === href || path.startsWith(href + "/"),
     )?.[1] || "工作空间";
+  /** 桌面和移动端使用同一份导航配置与当前页状态。 */
   const nav = () => (
     <nav aria-label="工作台导航">
       {workspaceLinks.map(([Icon, label, href], index) => (
@@ -85,9 +88,9 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
             aria-current={
               path === href || path.startsWith(href + "/") ? "page" : undefined
             }
-            className={
-              path === href || path.startsWith(href + "/") ? "active" : ""
-            }
+            className={cn({
+              active: path === href || path.startsWith(href + "/"),
+            })}
             onNavigate={() => setOpen(false)}
           >
             <WorkspaceNavContent
@@ -101,9 +104,7 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
     </nav>
   );
   return (
-    <div
-      className={`workspace-redesign workspace mg-workspace ${collapsed ? "collapsed" : ""}`}
-    >
+    <div className={cn("mg-workspace", { collapsed })}>
       <aside className="workspace-side">
         <div className="side-brand">
           <Brand />
@@ -113,7 +114,9 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
             size="sm"
             className="collapse-button"
             aria-label={collapsed ? "展开导航" : "收起导航"}
-            onPress={() => setCollapsed(!collapsed)}
+            aria-expanded={!collapsed}
+            aria-controls="workspace-sidebar"
+            onPress={() => setCollapsed((value) => !value)}
           >
             {collapsed ? (
               <PanelLeftOpen size={17} />
@@ -122,37 +125,16 @@ export function WorkspaceShell({ children }: { children: ReactNode }) {
             )}
           </Button>
         </div>
-        <div className="workspace-space-label">
-          <span className="workspace-space-icon">
-            <FileText size={17} />
-          </span>
-          <div>
-            个人工作台
-            <small className="mt-1 block text-[10px] font-normal text-slate-400">
-              让表达，更进一步
-            </small>
-          </div>
-        </div>
-        {nav()}
-        <div className="workspace-side-note">
-          <span className="text-[9px] tracking-widest text-indigo-400">
-            MOGE · 创作手记
-          </span>
-          <p className="mt-3 mb-4 text-base leading-relaxed font-medium text-slate-700">
-            好经历，
-            <br />
-            值得好好表达。
-          </p>
-          <Link
-            className="inline-flex items-center gap-2 text-[11px] text-indigo-600 hover:text-indigo-800"
-            href="/templates"
-          >
-            寻找一点灵感 <ArrowRight size={14} />
-          </Link>
-        </div>
-        <Link href="/help" className="workspace-help-link" title="使用指南">
+        <div id="workspace-sidebar">{nav()}</div>
+        {/* 招呼语的位置留给指南与官网等低频入口。 */}
+        <Link
+          href="/help"
+          className="workspace-help-link"
+          title="使用指南"
+          aria-label="使用指南"
+        >
           <CircleHelp size={16} />
-          <span className={collapsed ? "hidden" : ""}>使用指南</span>
+          <span>使用指南</span>
           {!collapsed && <ArrowUpRight className="ml-auto" size={13} />}
         </Link>
         <Link

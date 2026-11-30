@@ -1,0 +1,78 @@
+/* 原图 1-010。曲线路径、圆节点与页脚山丘属于独立纸面装饰。 */
+.resume-paper {
+  color: #2e4d56;
+  background-image: url("/templates/decorations/1-010.png");
+  background-position: top center;
+  background-repeat: no-repeat;
+  background-size: 100% auto;
+}
+.resume-paper .resume-photo-space {
+  display: none;
+}
+.resume-paper .resume-photo {
+  border: 2px solid #d7e7eb;
+  border-radius: 50%;
+}
+
+/* 使用语义标题和两组可拖动的原生双栏承载履历。 */
+.resume-paper h1 {
+  margin: 0;
+  color: #08738f;
+  font-family: "Songti SC", "Noto Serif CJK SC", serif;
+  font-size: 64px;
+  letter-spacing: 7px;
+  line-height: 1.2;
+  font-weight: 500;
+}
+.resume-paper h1 + p {
+  padding-left: 82px;
+  color: #08738f;
+  font-size: 13px;
+  letter-spacing: 2px;
+  font-weight: 750;
+}
+.resume-paper .resume-two-column {
+  --resume-column-gap: 30px;
+  margin-top: 86px;
+}
+.resume-paper .resume-two-column [data-column="left"] {
+  padding-left: 78px;
+  padding-right: 0;
+}
+.resume-paper .resume-two-column [data-column="right"] {
+  padding: 24px 18px 0 17px;
+}
+.resume-paper .resume-two-column + .resume-two-column {
+  margin-top: 33px;
+}
+.resume-paper .resume-two-column + .resume-two-column [data-column="left"] {
+  padding-left: 0;
+  padding-right: 18px;
+}
+.resume-paper .resume-two-column + .resume-two-column [data-column="right"] {
+  padding: 52px 65px 0 0;
+}
+
+/* 章节色块随真实标题和增删内容一起排版。 */
+.resume-paper h2 {
+  background-color: #08738f;
+  border-bottom: 0;
+  border-radius: 17px 17px 17px 5px;
+  color: #ffffff;
+  font-size: 14px;
+  line-height: 1.4;
+  letter-spacing: 0.3px;
+  margin: 8px 0 10px;
+  padding: 7px 12px;
+}
+.resume-paper h3 {
+  color: #08738f;
+  font-size: 13px;
+  margin: 13px 0 5px;
+}
+.resume-paper p {
+  margin: 0 0 8px;
+}
+.resume-paper li {
+  margin-bottom: 4px;
+}

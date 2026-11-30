@@ -4,6 +4,7 @@ import { cn } from "cn";
 import type { ReactNode } from "react";
 import { Label, ListBox, Select } from "@heroui/react";
 
+/** 为选择器提供统一的文本选项，可选图标会同时显示在选项和选中值中。 */
 export function SelectField({
   label,
   value,
@@ -13,6 +14,7 @@ export function SelectField({
   disabled = false,
   showLabel = false,
   prefix,
+  renderOptionIcon,
 }: {
   label: string;
   value: string;
@@ -22,6 +24,7 @@ export function SelectField({
   disabled?: boolean;
   showLabel?: boolean;
   prefix?: ReactNode;
+  renderOptionIcon?: (id: string) => ReactNode;
 }) {
   return (
     <Select
@@ -41,7 +44,16 @@ export function SelectField({
         <ListBox aria-label={label}>
           {options.map(([id, text]) => (
             <ListBox.Item id={id} key={id} textValue={text}>
-              {text}
+              {renderOptionIcon ? (
+                <span className="inline-flex items-center gap-2 align-middle">
+                  <span aria-hidden="true" className="shrink-0">
+                    {renderOptionIcon(id)}
+                  </span>
+                  {text}
+                </span>
+              ) : (
+                text
+              )}
               <ListBox.ItemIndicator />
             </ListBox.Item>
           ))}

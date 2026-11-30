@@ -1,4 +1,5 @@
 import type { CSSProperties, ReactNode } from "react";
+import type { PaperSourceAttributes } from "./paper-source-range";
 import {
   skillProgressLevel,
   skillProgressStyle,
@@ -6,17 +7,18 @@ import {
   type SkillProgress,
 } from "@/features/resume/markdown/skill-progress";
 
-/** 在纸面、分享和导出排版中呈现技能名称、轨道和可选的等级说明。 */
-export function ResumeSkillProgress({ skill, label, level }: {
+/** 在纸面呈现技能名称、轨道和等级说明，编辑态可定位到完整的技能围栏。 */
+export function ResumeSkillProgress({ skill, label, level, sourceRange }: {
   skill: SkillProgress;
   label?: ReactNode;
   level?: ReactNode;
+  sourceRange?: PaperSourceAttributes;
 }) {
   const description = skillProgressLevel(skill);
   const name = <div className="resume-skill-progress-label">{label ?? skill.label}</div>;
   return (
     <div className="resume-skill-progress" data-label-position={skill.labelPosition ?? "below"}
-      style={skillProgressStyle(skill) as CSSProperties}>
+      style={skillProgressStyle(skill) as CSSProperties} {...sourceRange}>
       {name}
       <div className="resume-skill-progress-summary" data-has-level={!!description || undefined}>
           <span className="resume-skill-progress-track" role="meter" aria-label={skill.label}

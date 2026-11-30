@@ -1,67 +1,116 @@
 "use client";
-import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState, type ReactNode } from "react";
+import { useSearchParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  useController,
   useForm,
   type Resolver,
   type Path,
   type UseFormReturn,
 } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Accordion, Button, Tabs, buttonVariants } from "@heroui/react";
-import { AdminCheckbox, AdminField, AdminTextArea } from "./controls";
-import { DataGrid } from "@/components/ui/table/data-grid";
+import {
+  Accordion,
+  Button,
+  Card,
+  FieldError,
+  Label,
+  NumberField,
+  Switch,
+  Tabs,
+} from "@heroui/react";
+import { AdminField, AdminSelect, AdminTextArea } from "./controls";
 import {
   Save,
-  ArrowRight,
-  GitPullRequest,
-  CheckCircle2,
-  FlaskConical,
-  RotateCcw,
-  Circle,
+  ArrowUpRight,
+  Bot,
+  Coins,
+  CreditCard,
+  FileDown,
+  HardDrive,
+  SlidersHorizontal,
+  Gauge,
+  Languages,
+  Network,
+  RefreshCw,
+  ScanText,
+  Sparkles,
+  Users,
+  type LucideIcon,
   Info,
 } from "lucide-react";
 import { api } from "@/lib/http/platform-client";
 import { configSchema } from "@/features/admin/settings/schema";
-import type { PlatformConfig } from "@/types/business/admin/settings";
+import { recommendedAiPrompts } from "@/features/admin/settings/ai-prompts";
+import {
+  getPaymentTokenPreset,
+  paymentSymbols,
+} from "@/features/admin/settings/payment-presets";
+import { paymentChains } from "@/config/payment-chains";
+import type { Payment, PlatformConfig } from "@/types/business/admin/settings";
 import {
   AdminAlert,
-  AdminDialog,
-  Heading,
-  Panel,
-  SectionLinks,
+  DirtyContext,
   QueryState,
   useAdminAction,
   useUnsaved,
-  Badge,
-  date,
-  Confirmation,
 } from "./shared";
-export type ConfigVersion = {
-  id: string;
-  value: PlatformConfig;
-  tested: boolean;
-  published: boolean;
-  createdAt: string;
-};
-export type Workspace = {
-  headId: string | null;
-  publishedId: string | null;
-  current: PlatformConfig;
-  draft: ConfigVersion | null;
-  versions: ConfigVersion[];
-  secretChanges: Record<string, boolean>;
-};
-function useWorkspace() {
+/** 管理表单读取当前生效值与并发保存标识。 */
+type SystemConfig = { revision: string | null; current: PlatformConfig };
+
+/** 跨设置页缓存生效配置，重新载入由管理员主动触发。 */
+function useSystemConfig() {
   return useQuery({
-    queryKey: ["private-admin-workspace"],
-    queryFn: () => api<Workspace>("admin/workspace"),
+    queryKey: ["private-admin-config"],
+    queryFn: () => api<SystemConfig>("admin/config"),
     retry: false,
     staleTime: 0,
     refetchOnWindowFocus: false,
   });
 }
+
+/** 用 NumberField 的提交值更新表单，整数和小数仍由配置 schema 校验。 */
+function ConfigNumberField({
+  form,
+  name,
+  label,
+  integer,
+}: {
+  form: UseFormReturn<PlatformConfig>;
+  name: Path<PlatformConfig>;
+  label: string;
+  integer: boolean;
+}) {
+  const { field, fieldState } = useController({ control: form.control, name });
+
+  return (
+    <NumberField
+      fullWidth
+      className="adm-config-number-field"
+      value={typeof field.value === "number" ? field.value : NaN}
+      onChange={field.onChange}
+      onBlur={field.onBlur}
+      isInvalid={fieldState.invalid}
+      isWheelDisabled
+      validationBehavior="aria"
+      step={integer ? 1 : undefined}
+      commitBehavior={integer ? "validate" : "snap"}
+      /* 保留小额费率的有效位数，避免格式化时按默认三位小数取整。 */
+      formatOptions={{ useGrouping: false, maximumSignificantDigits: 17 }}
+    >
+      <Label>{label}</Label>
+      <NumberField.Group>
+        <NumberField.DecrementButton />
+        <NumberField.Input ref={field.ref} />
+        <NumberField.IncrementButton />
+      </NumberField.Group>
+      {fieldState.error && <FieldError>{fieldState.error.message}</FieldError>}
+    </NumberField>
+  );
+}
+
+/** 按字段类型渲染配置控件，并同步草稿值、修改状态和校验结果。 */
 function Field({
   form,
   name,
@@ -75,23 +124,43 @@ function Field({
   type?: string;
   note?: string;
 }) {
+  if (type === "integer-field" || type === "decimal-field")
+    return (
+      <ConfigNumberField
+        form={form}
+        name={name}
+        label={label}
+        integer={type === "integer-field"}
+      />
+    );
+
   const keys = name.split(".");
   let error: unknown = form.formState.errors;
   for (const k of keys)
     error = (error as Record<string, unknown> | undefined)?.[k];
   const err = (error as { message?: string } | undefined)?.message;
-  if (type === "checkbox")
+  if (type === "switch")
     return (
-      <AdminCheckbox
-        label={label}
-        note={note}
+      <Switch
+        aria-label={label}
         isSelected={!!form.watch(name)}
-        onChange={(v) =>
-          form.setValue(name, v, { shouldDirty: true, shouldValidate: true })
+        onChange={(value) =>
+          form.setValue(name, value, {
+            shouldDirty: true,
+            shouldValidate: true,
+          })
         }
-      />
+      >
+        <Switch.Content className="min-h-10 w-full justify-between">
+          <Label>{label}</Label>
+          <Switch.Control>
+            <Switch.Thumb />
+          </Switch.Control>
+        </Switch.Content>
+      </Switch>
     );
-  const props = form.register(name, { valueAsNumber: type === "number" });
+
+  const props = form.register(name);
   return type === "textarea" ? (
     <AdminTextArea
       label={label}
@@ -104,8 +173,9 @@ function Field({
   ) : (
     <AdminField
       label={label}
-      type={type}
-      step={type === "number" ? "any" : undefined}
+      type={type === "amount" ? "text" : type}
+      /* 收款金额以十进制字符串存储，保留链上精度和浏览器数字键盘。 */
+      inputMode={type === "amount" ? "decimal" : undefined}
       {...props}
       value={String(form.watch(name) ?? "")}
       error={err}
@@ -114,27 +184,746 @@ function Field({
     />
   );
 }
-/** 管理 AI 或支付配置，保存草稿与线上发布分开。 */
-export function ConfigEditor({ section }: { section: "ai" | "billing" }) {
-  const workspace = useWorkspace(),
-    action = useAdminAction(),
-    client = useQueryClient(),
+/** AI 任务的标识与显示顺序与平台配置结构对应。 */
+const aiTasks = [
+  { id: "diagnose", label: "简历诊断", Icon: ScanText },
+  { id: "polish", label: "内容润色", Icon: Sparkles },
+  { id: "translate", label: "语言翻译", Icon: Languages },
+] as const;
+
+/** 用平台概览的双色卡片展示一组设置，色块标识分组用途。 */
+function ConfigCard({
+  id,
+  title,
+  description,
+  Icon,
+  tone,
+  children,
+}: {
+  id: string;
+  title: string;
+  description: string;
+  Icon: LucideIcon;
+  tone: "violet" | "blue" | "amber";
+  children: ReactNode;
+}) {
+  return (
+    <Card
+      id={id}
+      aria-labelledby={`${id}-heading`}
+      className="adm-overview-card scroll-mt-20"
+      render={(props) => <section {...props} />}
+    >
+      <Card.Header className="adm-overview-header">
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="adm-metric-icon" data-tone={tone}>
+            <Icon size={16} aria-hidden="true" />
+          </span>
+          <div>
+            <Card.Title
+              id={`${id}-heading`}
+              render={(props) => <h2 {...props} />}
+            >
+              {title}
+            </Card.Title>
+            <Card.Description>{description}</Card.Description>
+          </div>
+        </div>
+      </Card.Header>
+      <Card.Content className="min-w-0 gap-4! p-3! sm:p-4!">
+        {children}
+      </Card.Content>
+    </Card>
+  );
+}
+
+/** 渲染配置字段，供任务和收款卡片共用同一表单。 */
+type RenderConfigField = (
+  name: Path<PlatformConfig>,
+  label: string,
+  type?: string,
+  note?: string,
+) => ReactNode;
+
+/** 编辑任务和共享额度；切换任务或套用推荐提示词时，草稿由父表单保留。 */
+function AiSettingsPanels({ field, applyRecommendedPrompt }: {
+  field: RenderConfigField;
+  applyRecommendedPrompt: (task: keyof typeof recommendedAiPrompts) => void;
+}) {
+  const [task, setTask] = useState<(typeof aiTasks)[number]["id"]>("diagnose");
+
+  return (
+    <div className="adm-config-grid grid min-w-0 items-start gap-3">
+      <ConfigCard
+        id="ai-tasks"
+        title="任务配置"
+        description="分别设置各任务的服务商、模型与提示词"
+        Icon={Bot}
+        tone="violet"
+      >
+        <Tabs
+          selectedKey={task}
+          onSelectionChange={(key) => {
+            const selected = aiTasks.find(({ id }) => id === key);
+            if (selected) setTask(selected.id);
+          }}
+          className="adm-ai-tabs"
+        >
+          <Tabs.ListContainer>
+            <Tabs.List aria-label="AI 任务">
+              {aiTasks.map(({ id, label, Icon }) => (
+                <Tabs.Tab id={id} key={id}>
+                  <Icon
+                    size={15}
+                    className="hidden shrink-0 sm:block"
+                    aria-hidden="true"
+                  />
+                  {label}
+                  <Tabs.Indicator />
+                </Tabs.Tab>
+              ))}
+            </Tabs.List>
+          </Tabs.ListContainer>
+          <Tabs.Panel id={task}>
+            <div className="adm-form" key={task}>
+              <div className="border-b border-(--adm-line) pb-3">
+                {field(`ai.${task}.enabled`, "启用此任务", "switch")}
+              </div>
+              <div className="adm-config-fields">
+                {field(`ai.${task}.name`, "服务商显示名称")}
+                {field(`ai.${task}.model`, "模型名称")}
+                {field(
+                  `ai.${task}.endpoint`,
+                  "OpenAI 兼容基础地址",
+                  "url",
+                  "例如 https://provider.example/v1",
+                )}
+                {field(
+                  `ai.${task}.apiKey`,
+                  "API 密钥",
+                  "password",
+                  "遮罩表示保留；输入新值替换，清空表示删除。",
+                )}
+              </div>
+              <div className="min-w-0">
+                {field(`ai.${task}.prompt`, "任务提示词", "textarea", "用于定义任务的专业标准。选区范围、翻译语言和写回格式由编辑器传入。")}
+                <Button variant="ghost" size="sm" type="button" onPress={() => applyRecommendedPrompt(task)}>
+                  使用推荐提示词
+                </Button>
+              </div>
+              <Accordion className="adm-config-advanced">
+                <Accordion.Item>
+                  <Accordion.Heading>
+                    <Accordion.Trigger>
+                      <span className="inline-flex items-center gap-2">
+                        <Gauge size={15} aria-hidden="true" />
+                        输入输出限制与估算费率
+                      </span>
+                      <Accordion.Indicator />
+                    </Accordion.Trigger>
+                  </Accordion.Heading>
+                  <Accordion.Panel>
+                    <Accordion.Body>
+                      <div className="adm-config-fields">
+                        {field(
+                          `ai.${task}.inputLimit`,
+                          "输入字符上限",
+                          "integer-field",
+                        )}
+                        {field(
+                          `ai.${task}.outputLimit`,
+                          "输出 Token 上限",
+                          "integer-field",
+                        )}
+                        {field(
+                          `ai.${task}.inputRate`,
+                          "输入每百万 Token 费率",
+                          "decimal-field",
+                        )}
+                        {field(
+                          `ai.${task}.outputRate`,
+                          "输出每百万 Token 费率",
+                          "decimal-field",
+                        )}
+                      </div>
+                    </Accordion.Body>
+                  </Accordion.Panel>
+                </Accordion.Item>
+              </Accordion>
+            </div>
+          </Tabs.Panel>
+        </Tabs>
+      </ConfigCard>
+
+      {/* 两类上限共用卡片样式，窄屏按表单操作顺序排列。 */}
+      <div className="grid min-w-0 gap-3">
+        <ConfigCard
+          id="ai-quota"
+          title="每日用户次数"
+          description="三个任务共享 · 上海时间每日零点重置"
+          Icon={Users}
+          tone="blue"
+        >
+          <div className="adm-config-quota-fields">
+            {field("quotas.freeAI", "免费用户每日次数", "integer-field")}
+            {field("quotas.vipAI", "永久 VIP 每日次数", "integer-field")}
+          </div>
+          <p className="text-xs leading-relaxed text-muted">
+            管理员免个人次数限制，调用仍计入平台预算。调用失败不扣个人次数。
+          </p>
+        </ConfigCard>
+        <ConfigCard
+          id="ai-budget"
+          title="平台每日预算"
+          description="达到任一上限时暂停新任务"
+          Icon={Gauge}
+          tone="amber"
+        >
+          <div className="grid min-w-0 gap-3">
+            {field("budget.calls", "调用次数上限（含失败）", "integer-field")}
+            {field("budget.tokens", "Token 总量上限", "integer-field")}
+            {field("budget.cost", "估算费用上限", "decimal-field")}
+          </div>
+          <p className="text-xs leading-relaxed text-muted">
+            费用按配置费率估算，服务商已产生的成本仍计入预算。
+          </p>
+        </ConfigCard>
+      </div>
+    </div>
+  );
+}
+
+/** 主网图标由 Trust Wallet 和 Web3 Icons 提供，以链 ID 对应到本地文件。 */
+const paymentChainIcons: Readonly<Partial<Record<string, string>>> = {
+  1: "ethereum.png",
+  10: "optimism.png",
+  56: "bsc.png",
+  137: "polygon.png",
+  196: "xlayer.svg",
+  8453: "base.png",
+  42161: "arbitrum.png",
+};
+
+/** 收款选择器的图标与文本同排，名称由选项文字提供。 */
+function PaymentOptionIcon({ src }: { src: string }) {
+  return (
+    <img
+      src={src}
+      alt=""
+      width={18}
+      height={18}
+      className="size-[18px] rounded-full object-contain"
+    />
+  );
+}
+
+/** 历史网络没有专属图标时使用通用标记。 */
+function renderPaymentChainIcon(id: string) {
+  const icon = paymentChainIcons[id];
+  return icon ? (
+    <PaymentOptionIcon src={`/chains/${icon}`} />
+  ) : (
+    <Network size={18} className="text-muted" />
+  );
+}
+
+/** 快捷预设与手动填写合约的同名代币共用图标。 */
+function renderPaymentTokenIcon(id: string) {
+  const symbol = id.replace(/^preset-/, "");
+  return paymentSymbols.some((value) => symbol === value) ? (
+    <PaymentOptionIcon src={`/chains/tokens/${symbol.toLowerCase()}.png`} />
+  ) : (
+    <Coins size={18} className="text-muted" />
+  );
+}
+
+/** 用网络和代币选项填充主网参数，支持手动调整已载入配置。 */
+function BillingSettingsPanels({
+  form,
+  field,
+  onReadingDecimals,
+}: {
+  form: UseFormReturn<PlatformConfig>;
+  field: RenderConfigField;
+  onReadingDecimals: (reading: boolean) => void;
+}) {
+  const payment = form.watch("payment");
+  const [manualContract, setManualContract] = useState(false);
+  const chain = paymentChains.find(({ id }) => id === payment.chainId);
+  const preset = chain && getPaymentTokenPreset(chain.id);
+  const presetId = preset && `preset-${preset.symbol}`;
+  const symbol = payment.symbol.toUpperCase();
+  // 未填写合约的默认配置优先展示快捷入口，手动选择的币种继续显示自定义字段。
+  const needsTokenChoice =
+    !!preset &&
+    !manualContract &&
+    !payment.token &&
+    (symbol === "USDC" || symbol === preset.symbol);
+  const appliedPreset =
+    !!chain &&
+    !!preset &&
+    symbol === preset.symbol &&
+    payment.token.toLowerCase() === preset.token.toLowerCase() &&
+    payment.decimals === preset.decimals;
+  const lookupToken = payment.token.toLowerCase();
+  const canReadDecimals =
+    !!chain &&
+    !appliedPreset &&
+    !!form.formState.dirtyFields.payment?.token &&
+    /^0x[\da-f]{40}$/.test(lookupToken);
+  const decimalsLookup = useQuery({
+    queryKey: ["admin-payment-token-decimals", payment.chainId, lookupToken],
+    enabled: canReadDecimals,
+    retry: false,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    queryFn: async ({ signal }) => {
+      const previous = form.getValues("payment.decimals");
+      const result = await api<{ decimals: number }>(
+        `admin/payment/token-decimals?chainId=${payment.chainId}&token=${lookupToken}`,
+        "GET",
+        undefined,
+        signal,
+      );
+      return { ...result, previous };
+    },
+  });
+  const readingDecimals = canReadDecimals && decimalsLookup.isFetching;
+  useEffect(() => {
+    onReadingDecimals(readingDecimals);
+    return () => onReadingDecimals(false);
+  }, [onReadingDecimals, readingDecimals]);
+  useEffect(() => {
+    const result = decimalsLookup.data;
+    if (!canReadDecimals || readingDecimals || !result) return;
+    // 合约、网络或精度已被修改时，丢弃旧请求的结果。
+    const current = form.getValues("payment");
+    if (
+      current.chainId === payment.chainId &&
+      current.token.toLowerCase() === lookupToken &&
+      current.decimals === result.previous &&
+      current.decimals !== result.decimals
+    )
+      form.setValue("payment.decimals", result.decimals, {
+        shouldDirty: true,
+        shouldValidate: true,
+      });
+  }, [
+    canReadDecimals,
+    readingDecimals,
+    decimalsLookup.data,
+    form,
+    lookupToken,
+    payment.chainId,
+  ]);
+  const chainOptions: [string, string][] = paymentChains.map(({ id, name }) => [
+    String(id),
+    `${name} · ${id}`,
+  ]);
+  const tokenOptions: [string, string][] = paymentSymbols.map((value) => [
+    value,
+    `${value} · 自定义合约`,
+  ]);
+  // 历史草稿中的旧值仍能查看，只有主动选择受支持的选项才改写它们。
+  if (!chain)
+    chainOptions.push([
+      String(payment.chainId),
+      `历史网络 · ${payment.chainId}`,
+    ]);
+  if (preset && presetId) tokenOptions.unshift([presetId, preset.label]);
+  if (needsTokenChoice) tokenOptions.unshift(["unset", "选择收款代币"]);
+  if (!paymentSymbols.some((value) => value === symbol))
+    tokenOptions.push([symbol || "unset", symbol || "选择收款代币"]);
+
+  /** 将关联字段一次写入表单，避免链 ID、RPC 和合约在切换时各自更新。 */
+  function updatePayment(values: Partial<Payment>) {
+    form.setValue(
+      "payment",
+      { ...form.getValues("payment"), ...values },
+      { shouldDirty: true, shouldValidate: true },
+    );
+  }
+
+  /** 切换网络使用新网络的 RPC，并重新配置代币合约；保留金额和收款地址。 */
+  function selectChain(value: string) {
+    const next = paymentChains.find(({ id }) => String(id) === value);
+    if (!next || next.id === payment.chainId) return;
+    // 只沿用同币种的预设，避免切链时直接改变收款币种。
+    const nextPreset = getPaymentTokenPreset(next.id);
+    const nextToken =
+      (appliedPreset || needsTokenChoice) && nextPreset?.symbol === symbol
+        ? nextPreset
+        : undefined;
+    setManualContract(
+      !nextToken && !appliedPreset && (manualContract || !!payment.token),
+    );
+    updatePayment({
+      chainId: next.id,
+      name: next.name,
+      rpc: next.rpcUrls.default.http[0],
+      token: nextToken?.token ?? "",
+      symbol: nextToken?.symbol ?? payment.symbol,
+      decimals: nextToken?.decimals ?? payment.decimals,
+    });
+  }
+
+  /** 快捷选项填入当前链的代币信息，自定义选项清空原合约。 */
+  function selectToken(value: string) {
+    const rpc = payment.rpc || chain?.rpcUrls.default.http[0] || "";
+    if (preset && value === presetId) {
+      setManualContract(false);
+      updatePayment({
+        symbol: preset.symbol,
+        token: preset.token,
+        decimals: preset.decimals,
+        rpc,
+      });
+    } else if (paymentSymbols.some((symbol) => symbol === value)) {
+      setManualContract(true);
+      updatePayment({ symbol: value, token: "", rpc });
+    }
+  }
+
+  return (
+    <div className="adm-config-grid grid min-w-0 items-start gap-3">
+      <ConfigCard
+        id="billing-payment"
+        title="稳定币收款"
+        description="设置永久 VIP 的付款网络、代币和收款地址"
+        Icon={CreditCard}
+        tone="violet"
+      >
+        <div className="border-b border-(--adm-line) pb-3">
+          {field("payment.enabled", "启用收款", "switch")}
+        </div>
+        <div className="adm-config-fields">
+          <AdminSelect
+            label="收款网络"
+            value={String(payment.chainId)}
+            options={chainOptions}
+            onChange={selectChain}
+            showLabel
+            renderOptionIcon={renderPaymentChainIcon}
+          />
+          <AdminSelect
+            label="收款代币"
+            value={
+              appliedPreset && presetId
+                ? presetId
+                : needsTokenChoice || !symbol
+                  ? "unset"
+                  : symbol
+            }
+            options={tokenOptions}
+            onChange={selectToken}
+            showLabel
+            renderOptionIcon={renderPaymentTokenIcon}
+          />
+        </div>
+        {appliedPreset ? (
+          <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-lg bg-(--adm-tint) px-3 py-2.5 text-xs">
+            <span className="font-medium">
+              {preset.name} · {preset.decimals} 位精度
+            </span>
+            <a
+              className="adm-text-link"
+              href={`${chain.blockExplorers.default.url}/address/${payment.token}`}
+              target="_blank"
+              rel="noreferrer"
+            >
+              查看链上合约 <ArrowUpRight size={13} aria-hidden="true" />
+            </a>
+          </div>
+        ) : needsTokenChoice && presetId ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-(--adm-tint) px-3 py-2.5">
+            <span className="text-xs text-muted">
+              一键填入当前网络的合约、精度和默认 RPC。
+            </span>
+            <Button
+              size="sm"
+              variant="outline"
+              onPress={() => selectToken(presetId)}
+            >
+              使用{preset.name}
+            </Button>
+          </div>
+        ) : (
+          <div className="adm-config-fields">
+            {field(
+              "payment.token",
+              "稳定币合约地址",
+              "text",
+              "填写所选网络的 ERC-20 合约，系统会自动读取精度。",
+            )}
+            {field("payment.decimals", "代币精度", "integer-field")}
+            {canReadDecimals && (
+              <div className="col-span-full flex flex-wrap items-center gap-2 text-xs text-muted">
+                <span role="status">
+                  {readingDecimals
+                    ? "正在读取链上精度…"
+                    : decimalsLookup.isError
+                      ? "读取链上精度失败，可以手动填写。"
+                      : decimalsLookup.data &&
+                        `链上精度为 ${decimalsLookup.data.decimals} 位。`}
+                </span>
+                {decimalsLookup.isError && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onPress={() => void decimalsLookup.refetch()}
+                  >
+                    重新读取
+                  </Button>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+        <div className="adm-config-fields">
+          {field("payment.recipient", "收款钱包地址")}
+          {field(
+            "payment.amount",
+            "永久 VIP 支付金额",
+            "amount",
+            "按所选代币计价，Gas 另付。",
+          )}
+        </div>
+        <Accordion className="adm-config-advanced">
+          <Accordion.Item>
+            <Accordion.Heading>
+              <Accordion.Trigger>
+                <span className="inline-flex items-center gap-2">
+                  <SlidersHorizontal size={15} aria-hidden="true" />
+                  高级网络设置
+                </span>
+                <Accordion.Indicator />
+              </Accordion.Trigger>
+            </Accordion.Heading>
+            <Accordion.Panel>
+              <Accordion.Body>
+                <div className="adm-form">
+                  {field(
+                    "payment.rpc",
+                    "RPC 地址",
+                    "url",
+                    "选链会填入公共 RPC，可替换为自己的 HTTPS 节点。",
+                  )}
+                  {chain && !payment.rpc && (
+                    <Button
+                      className="justify-self-start"
+                      size="sm"
+                      variant="outline"
+                      onPress={() =>
+                        updatePayment({ rpc: chain.rpcUrls.default.http[0] })
+                      }
+                    >
+                      填入默认 RPC
+                    </Button>
+                  )}
+                  <div className="adm-config-fields">
+                    {field("payment.name", "网络显示名称")}
+                    {field(
+                      "payment.confirmations",
+                      "到账确认数",
+                      "integer-field",
+                    )}
+                  </div>
+                </div>
+              </Accordion.Body>
+            </Accordion.Panel>
+          </Accordion.Item>
+        </Accordion>
+        <p className="flex items-start gap-2 text-xs leading-relaxed text-muted">
+          <Info size={15} className="mt-px shrink-0" aria-hidden="true" />
+          切换网络会重新设置 RPC 和代币合约。已创建的订单继续使用原收款配置。
+        </p>
+      </ConfigCard>
+
+      {/* 会员、社区和分享各自成卡，窄屏顺序跟随收款表单。 */}
+      <div className="grid min-w-0 gap-3">
+        <ConfigCard
+          id="billing-quota"
+          title="云端空间与简历额度"
+          description="永久 VIP 解锁全部高级模板"
+          Icon={HardDrive}
+          tone="blue"
+        >
+          <div className="adm-config-quota-fields">
+            {field("quotas.freeCount", "免费用户简历份数", "integer-field")}
+            {field("quotas.vipCount", "VIP 简历份数", "integer-field")}
+            {field("quotas.freeMB", "免费用户空间（MB）", "decimal-field")}
+            {field("quotas.vipMB", "VIP 空间（MB）", "decimal-field")}
+          </div>
+          <p className="text-xs leading-relaxed text-muted">
+            调整额度后，用户现有内容仍会保留。
+          </p>
+        </ConfigCard>
+        <ConfigCard
+          id="billing-credits"
+          title="社区模板积分"
+          description="首次登录赠送积分，模板按次解锁"
+          Icon={Coins}
+          tone="amber"
+        >
+          <div className="adm-config-quota-fields">
+            {field("credits.initialGrant", "首次登录赠送积分", "integer-field")}
+            {field(
+              "credits.maxTemplatePrice",
+              "模板最高标价（积分）",
+              "integer-field",
+            )}
+          </div>
+          <p className="text-xs leading-relaxed text-muted">
+            永久 VIP 解锁模板时，平台按标价补贴作者。
+          </p>
+        </ConfigCard>
+        <ConfigCard
+          id="billing-sharing"
+          title="分享默认设置"
+          description="应用于新建预览链接"
+          Icon={FileDown}
+          tone="blue"
+        >
+          {field("sharing.pdf", "默认允许 PDF 下载", "switch")}
+        </ConfigCard>
+      </div>
+    </div>
+  );
+}
+
+/** 系统配置的两个独立保存分区。 */
+type ConfigSection = "ai" | "billing";
+
+/** 页内切换配置分区，使用查询参数保留当前标签及直达链接。 */
+export function SystemConfigPage() {
+  const search = useSearchParams();
+  const section: ConfigSection =
+    search.get("tab") === "billing" ? "billing" : "ai";
+  const { dirty } = useContext(DirtyContext);
+  const action = useAdminAction();
+  const settings = useSystemConfig();
+  const [reloadCount, setReloadCount] = useState(0);
+
+  /** 重新载入成功后才重建表单，失败时保留当前输入。 */
+  async function reload() {
+    if (
+      dirty &&
+      !window.confirm("重新载入会放弃本页未保存的输入，确定继续吗？")
+    )
+      return;
+    const { isSuccess } = await settings.refetch();
+    if (!isSuccess) return;
+    action.clearError();
+    setReloadCount((count) => count + 1);
+  }
+
+  /** 切换前保护当前表单，保存进行时保持操作对象稳定。 */
+  function selectSection(key: React.Key) {
+    if (action.busy || key === section || (key !== "ai" && key !== "billing"))
+      return;
+    if (dirty && !window.confirm("当前标签有未保存的更改，确定放弃并切换吗？"))
+      return;
+    action.clearError();
+    const url = new URL(window.location.href);
+    if (key === "billing") url.searchParams.set("tab", key);
+    else url.searchParams.delete("tab");
+    // 切换分区时刷新生效配置，新表单用最新读取结果初始化。
+    void settings.refetch();
+    window.history.replaceState(null, "", url);
+  }
+
+  return (
+    <div className="adm-overview">
+      <header className="adm-overview-heading grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 sm:items-end">
+        <div>
+          <h1 className="text-[25px] leading-tight font-semibold tracking-tight sm:text-[29px]">
+            系统配置
+          </h1>
+          <p className="mt-1 text-[13px] text-muted">
+            管理平台 AI 服务、支付与用户权益。
+          </p>
+        </div>
+        <Button
+          variant="outline"
+          size="sm"
+          onPress={reload}
+          isPending={settings.isFetching}
+          isDisabled={action.busy || !settings.data}
+        >
+          <RefreshCw size={14} aria-hidden="true" /> 重新载入
+        </Button>
+      </header>
+      <Tabs
+        selectedKey={section}
+        onSelectionChange={selectSection}
+        keyboardActivation="manual"
+        className="min-w-0 gap-3"
+      >
+        <Tabs.ListContainer className="self-start max-w-full">
+          <Tabs.List aria-label="系统配置">
+            <Tabs.Tab
+              id="ai"
+              className="gap-2 whitespace-nowrap"
+              isDisabled={action.busy && section !== "ai"}
+            >
+              <Bot size={16} aria-hidden="true" />
+              AI 设置
+              <Tabs.Indicator />
+            </Tabs.Tab>
+            <Tabs.Tab
+              id="billing"
+              className="gap-2 whitespace-nowrap"
+              isDisabled={action.busy && section !== "billing"}
+            >
+              <CreditCard size={16} aria-hidden="true" />
+              支付与权益
+              <Tabs.Indicator />
+            </Tabs.Tab>
+          </Tabs.List>
+        </Tabs.ListContainer>
+        <Tabs.Panel id={section} className="min-w-0 p-0!">
+          {/* 切换后以生效配置装载新分区，避免将已放弃的输入带到其他表单。 */}
+          <ConfigSectionForm
+            key={`${section}-${reloadCount}`}
+            section={section}
+            settings={settings}
+            action={action}
+          />
+        </Tabs.Panel>
+      </Tabs>
+    </div>
+  );
+}
+
+/** 管理单个分区的表单，校验通过后保存并立即生效。 */
+function ConfigSectionForm({
+  section,
+  settings,
+  action,
+}: {
+  section: ConfigSection;
+  settings: ReturnType<typeof useSystemConfig>;
+  action: ReturnType<typeof useAdminAction>;
+}) {
+  const client = useQueryClient(),
     [baseline, setBaseline] = useState<{
-      head: string | null;
-      value: PlatformConfig;
-    } | null>(null),
-    [task, setTask] = useState<"diagnose" | "polish" | "translate">("diagnose");
+      revision: string | null;
+    } | null>(null);
+  const [pendingNumberEdit, setPendingNumberEdit] = useState(false);
+  const [readingTokenDecimals, setReadingTokenDecimals] = useState(false);
+  const isAi = section === "ai";
   const form = useForm<PlatformConfig>({
     resolver: zodResolver(configSchema) as Resolver<PlatformConfig>,
   });
   useEffect(() => {
-    if (workspace.data && !baseline) {
-      const value = workspace.data.draft?.value || workspace.data.current;
-      setBaseline({ head: workspace.data.headId, value });
-      form.reset(value);
+    if (settings.data && !settings.isFetching && !baseline) {
+      setBaseline({ revision: settings.data.revision });
+      form.reset(settings.data.current);
     }
-  }, [workspace.data, baseline, form]);
-  useUnsaved(form.formState.isDirty);
+  }, [settings.data, settings.isFetching, baseline, form]);
+  // 数值在失焦或按 Enter 时提交，编辑期间先开放保存以响应首次点击。
+  const isDirty = form.formState.isDirty || pendingNumberEdit;
+  useUnsaved(isDirty);
   const f = (
     name: Path<PlatformConfig>,
     label: string,
@@ -150,697 +939,90 @@ export function ConfigEditor({ section }: { section: "ai" | "billing" }) {
       note={note}
     />
   );
+  /** 套用推荐只改当前任务的草稿，随后沿用表单保存与版本校验。 */
+  function applyRecommendedPrompt(task: keyof typeof recommendedAiPrompts) {
+    form.setValue(`ai.${task}.prompt`, recommendedAiPrompts[task], {
+      shouldDirty: true,
+      shouldValidate: true,
+    });
+  }
+
+  /** 使用服务端返回的生效值重置本页，避免保存后再读取其他标签页的版本。 */
   async function save(value: PlatformConfig) {
+    if (!baseline || readingTokenDecimals || action.busy) return;
     await action.run(async () => {
-      await api("admin/workspace", "PATCH", {
+      const next = await api<SystemConfig>("admin/config", "PATCH", {
         section,
         config: value,
-        expectedHead: baseline!.head,
+        expectedRevision: baseline.revision,
       });
-      const next = await api<Workspace>("admin/workspace");
-      const nextValue = next.draft?.value || next.current;
-      setBaseline({ head: next.headId, value: nextValue });
-      form.reset(nextValue);
-      client.setQueryData(["private-admin-workspace"], next);
-    }, "已保存到平台草稿，线上配置尚未改变");
-  }
-  function reload() {
-    if (
-      form.formState.isDirty &&
-      !window.confirm("重新载入会放弃本页未保存的输入，确定继续吗？")
-    )
-      return;
-    // 网络失败时保留当前输入，只有成功取得配置后才替换表单。
-    void workspace.refetch().then(({ data, isSuccess }) => {
-      if (!isSuccess || !data) return;
-      const value = data.draft?.value || data.current;
-      setBaseline({ head: data.headId, value });
-      form.reset(value);
-    });
+      setBaseline({ revision: next.revision });
+      form.reset(next.current);
+      client.setQueryData(["private-admin-config"], next);
+    }, "系统配置已保存并生效");
   }
   return (
     <>
-      <Heading
-        title={section === "ai" ? "AI 设置" : "支付与权益"}
-        description={
-          section === "ai"
-            ? "配置服务商、模型与任务提示词，以及用户额度和平台预算。"
-            : "配置稳定币收款与用户权益，保存草稿后到配置发布页统一生效。"
-        }
-        action={
-          <Link
-            href="/admin/releases"
-            className={buttonVariants({ variant: "outline" })}
-          >
-            配置发布 <ArrowRight size={15} />
-          </Link>
-        }
-      />
       <QueryState
-        pending={workspace.isPending}
-        error={workspace.error}
-        retry={workspace.refetch}
+        pending={settings.isPending || (!baseline && settings.isFetching)}
+        error={settings.error}
+        retry={settings.refetch}
       />
       {baseline && (
-        <form className="adm-settings" onSubmit={form.handleSubmit(save)}>
-          <SectionLinks
-            items={
-              section === "ai"
-                ? [
-                    ["ai-tasks", "任务配置"],
-                    ["ai-quota", "用户次数"],
-                    ["ai-budget", "平台预算"],
-                  ]
-                : [
-                    ["billing-payment", "稳定币收款"],
-                    ["billing-quota", "空间与额度"],
-                    ["billing-credits", "社区积分"],
-                    ["billing-sharing", "分享设置"],
-                  ]
-            }
-          />
-          <div className="adm-draft-strip">
-            <span>
-              <Circle size={8} fill="currentColor" />
-              {form.formState.isDirty
-                ? "有未保存更改"
-                : workspace.data?.draft
-                  ? "正在编辑平台草稿"
-                  : "以上线配置为基线"}
-            </span>
-            <code>
-              {baseline.head ? baseline.head.slice(0, 8) : "初始配置"}
-            </code>
-            <Button
-              variant="ghost"
-              size="sm"
-              onPress={reload}
-              isPending={workspace.isFetching}
-              isDisabled={action.busy}
-            >
-              重新载入
-            </Button>
-          </div>
-          {workspace.data?.headId !== baseline.head && (
+        <form
+          className="adm-settings adm-overview adm-config-page"
+          onInput={(event) => {
+            if (
+              event.target instanceof HTMLInputElement &&
+              event.target.dataset.slot === "number-field-input"
+            )
+              setPendingNumberEdit(true);
+          }}
+          onBlur={() => setPendingNumberEdit(false)}
+          onSubmit={form.handleSubmit(save)}
+        >
+          {settings.data?.revision !== baseline.revision && (
             <AdminAlert>
-              平台草稿已在其他页面更新。当前输入已保留，请重新载入并对比后保存。
+              系统配置已在其他页面更新。当前输入已保留，请重新载入后核对并保存。
             </AdminAlert>
           )}
           {action.error && <AdminAlert>{action.error}</AdminAlert>}
-          {section === "ai" ? (
-            <>
-              <Panel
-                id="ai-tasks"
-                title="任务配置"
-                description="三个任务分别设置服务商和提示词，共享每日用户次数。"
-              >
-                <Tabs
-                  selectedKey={task}
-                  onSelectionChange={(key) => setTask(key as typeof task)}
-                  variant="secondary"
-                  className="adm-ai-tabs"
-                >
-                  <Tabs.ListContainer>
-                    <Tabs.List aria-label="AI 任务">
-                      {(["diagnose", "polish", "translate"] as const).map(
-                        (t, i) => (
-                          <Tabs.Tab id={t} key={t}>
-                            {["简历诊断", "内容润色", "语言翻译"][i]}
-                            <Tabs.Indicator />
-                          </Tabs.Tab>
-                        ),
-                      )}
-                    </Tabs.List>
-                  </Tabs.ListContainer>
-                  <Tabs.Panel id={task}>
-                    <div className="adm-form" key={task}>
-                      {f(`ai.${task}.enabled`, "启用此任务", "checkbox")}
-                      <div className="adm-form-grid">
-                        {f(`ai.${task}.name`, "服务商显示名称")}
-                        {f(`ai.${task}.model`, "模型名称")}
-                        {f(
-                          `ai.${task}.endpoint`,
-                          "OpenAI 兼容基础地址",
-                          "url",
-                          "例如 https://provider.example/v1",
-                        )}
-                        {f(
-                          `ai.${task}.apiKey`,
-                          "API 密钥",
-                          "password",
-                          "遮罩表示保留；输入新值替换，清空表示删除。",
-                        )}
-                      </div>
-                      {f(
-                        `ai.${task}.prompt`,
-                        "任务提示词",
-                        "textarea",
-                        "保存为草稿不会影响当前用户调用。",
-                      )}
-                      <Accordion className="adm-advanced">
-                        <Accordion.Item>
-                          <Accordion.Heading>
-                            <Accordion.Trigger>
-                              输入输出限制与估算费率
-                              <Accordion.Indicator />
-                            </Accordion.Trigger>
-                          </Accordion.Heading>
-                          <Accordion.Panel>
-                            <Accordion.Body>
-                              <div className="adm-form-grid">
-                                {f(
-                                  `ai.${task}.inputLimit`,
-                                  "输入字符上限",
-                                  "number",
-                                )}
-                                {f(
-                                  `ai.${task}.outputLimit`,
-                                  "输出 Token 上限",
-                                  "number",
-                                )}
-                                {f(
-                                  `ai.${task}.inputRate`,
-                                  "输入每百万 Token 费率",
-                                  "number",
-                                )}
-                                {f(
-                                  `ai.${task}.outputRate`,
-                                  "输出每百万 Token 费率",
-                                  "number",
-                                )}
-                              </div>
-                            </Accordion.Body>
-                          </Accordion.Panel>
-                        </Accordion.Item>
-                      </Accordion>
-                    </div>
-                  </Tabs.Panel>
-                </Tabs>
-              </Panel>
-              <Panel
-                id="ai-quota"
-                title="每日用户次数"
-                description="上海时间每日零点重置，诊断、润色和翻译共用；调用失败释放用户次数。"
-              >
-                <div className="adm-form adm-form-grid">
-                  {f("quotas.freeAI", "免费用户每日次数", "number")}
-                  {f("quotas.vipAI", "永久 VIP 每日次数", "number")}
-                </div>
-              </Panel>
-              <Panel
-                id="ai-budget"
-                title="平台每日预算"
-                description="达到任一上限暂停新任务。供应商已产生的成本仍计入预算；金额为按配置费率估算。"
-              >
-                <div className="adm-form adm-form-grid">
-                  {f("budget.calls", "调用次数上限（含失败）", "number")}
-                  {f("budget.tokens", "Token 总量上限", "number")}
-                  {f("budget.cost", "估算费用上限", "number")}
-                </div>
-              </Panel>
-            </>
+          {isAi ? (
+            <AiSettingsPanels field={f} applyRecommendedPrompt={applyRecommendedPrompt} />
           ) : (
-            <>
-              <Panel
-                id="billing-payment"
-                title="稳定币收款"
-                description="支持 Ethereum、Base、Arbitrum、Optimism 和 Polygon 的已配置稳定币。"
-              >
-                <div className="adm-form">
-                  {f("payment.enabled", "启用收款", "checkbox")}
-                  <div className="adm-form-grid">
-                    {f("payment.chainId", "网络 Chain ID", "number")}
-                    {f("payment.name", "网络显示名称")}
-                    {f("payment.rpc", "RPC 地址", "url")}
-                    {f("payment.token", "稳定币合约地址")}
-                    {f(
-                      "payment.symbol",
-                      "币种符号",
-                      "text",
-                      "支持 USDC / USDT / DAI / USDS",
-                    )}
-                    {f("payment.decimals", "代币精度", "number")}
-                    {f(
-                      "payment.amount",
-                      "永久 VIP 支付金额",
-                      "text",
-                      "按所配置代币数量支付，Gas 另付。",
-                    )}
-                    {f("payment.recipient", "收款钱包地址")}
-                    {f("payment.confirmations", "到账确认数", "number")}
-                  </div>
-                  <div className="adm-callout">
-                    <Info size={16} />
-                    <span>
-                      旧订单长期有效并锁定旧配置。修改收款地址不会改写旧订单；停止旧收款须明确取消相关待支付订单。
-                    </span>
-                  </div>
-                </div>
-              </Panel>
-              <Panel
-                id="billing-quota"
-                title="云端空间与简历额度"
-                description="永久 VIP 解锁全部高级模板；调整额度不自动删除用户现有内容。"
-              >
-                <div className="adm-form adm-form-grid">
-                  {f("quotas.freeCount", "免费用户简历份数", "number")}
-                  {f("quotas.vipCount", "VIP 简历份数", "number")}
-                  {f("quotas.freeMB", "免费用户空间（MB）", "number")}
-                  {f("quotas.vipMB", "VIP 空间（MB）", "number")}
-                </div>
-              </Panel>
-              <Panel
-                id="billing-credits"
-                title="社区模板积分"
-                description="初次签名登录赠送一次；模板一次解锁，VIP 由平台按标价补贴作者，首版不设补贴日额度。"
-              >
-                <div className="adm-form adm-form-grid">
-                  {f("credits.initialGrant", "首次登录赠送积分", "number")}
-                  {f(
-                    "credits.maxTemplatePrice",
-                    "模板最高标价（积分）",
-                    "number",
-                  )}
-                </div>
-              </Panel>
-              <Panel
-                id="billing-sharing"
-                title="分享默认设置"
-                description="仅影响新建分享链接；每份简历仍由所有者独立控制下载权限。"
-              >
-                <div className="adm-form">
-                  {f(
-                    "sharing.pdf",
-                    "新建预览链接默认允许 PDF 下载",
-                    "checkbox",
-                  )}
-                </div>
-              </Panel>
-            </>
+            <BillingSettingsPanels
+              form={form}
+              field={f}
+              onReadingDecimals={setReadingTokenDecimals}
+            />
           )}
           {Object.keys(form.formState.errors).length > 0 && (
             <AdminAlert>
               部分字段填写不完整或格式无效，请检查标红字段。
             </AdminAlert>
           )}
-          <div className="adm-save-bar" data-sticky={form.formState.isDirty}>
+          <div className="adm-save-bar" data-sticky={isDirty}>
             <div>
-              <strong>
-                {form.formState.isDirty
-                  ? "更改尚未保存"
-                  : "保存草稿不会立即生效"}
+              <strong role="status">
+                {isDirty ? "更改尚未保存" : "配置已生效"}
               </strong>
-              <span>统一平台草稿 · 测试后集中发布</span>
+              <span>保存后立即生效</span>
             </div>
             <Button
               type="submit"
               isPending={action.busy}
               isDisabled={
-                !form.formState.isDirty ||
-                workspace.data?.headId !== baseline.head
+                !isDirty ||
+                readingTokenDecimals ||
+                settings.data?.revision !== baseline.revision
               }
             >
               <Save size={16} />
-              保存到平台草稿
+              保存配置
             </Button>
           </div>
         </form>
       )}
-    </>
-  );
-}
-const names: Record<string, string> = {
-  payment: "支付",
-  quotas: "用户额度",
-  ai: "AI",
-  budget: "平台预算",
-  sharing: "分享",
-  credits: "模板积分",
-  initialGrant: "首次登录赠分",
-  maxTemplatePrice: "模板价格上限",
-  enabled: "启用",
-  chainId: "网络 ID",
-  name: "显示名称",
-  rpc: "RPC 地址",
-  token: "稳定币合约",
-  symbol: "币种",
-  decimals: "代币精度",
-  amount: "支付金额",
-  recipient: "收款钱包",
-  confirmations: "确认数",
-  freeCount: "免费简历份数",
-  vipCount: "VIP 简历份数",
-  freeMB: "免费空间 MB",
-  vipMB: "VIP 空间 MB",
-  freeAI: "免费 AI 次数",
-  vipAI: "VIP AI 次数",
-  diagnose: "诊断",
-  polish: "润色",
-  translate: "翻译",
-  endpoint: "服务地址",
-  model: "模型",
-  apiKey: "密钥",
-  prompt: "提示词",
-  inputLimit: "输入上限",
-  outputLimit: "输出上限",
-  inputRate: "输入费率",
-  outputRate: "输出费率",
-  calls: "调用上限",
-  tokens: "Token 上限",
-  cost: "估算费用上限",
-  pdf: "PDF 默认下载",
-};
-function flatten(value: unknown, prefix = ""): Record<string, unknown> {
-  return Object.fromEntries(
-    Object.entries(value as Record<string, unknown>).flatMap(([k, v]) => {
-      const key = prefix ? prefix + "." + k : k;
-      return v && typeof v === "object"
-        ? Object.entries(flatten(v, key))
-        : [[key, v]];
-    }),
-  );
-}
-const show = (v: unknown) =>
-  typeof v === "boolean"
-    ? v
-      ? "开启"
-      : "关闭"
-    : v === ""
-      ? "未配置"
-      : String(v);
-/** 按线上版本、待发布草稿和历史版本组织发布工作。 */
-export function Releases() {
-  const workspace = useWorkspace(),
-    action = useAdminAction(),
-    [confirm, setConfirm] = useState<{
-      title: string;
-      message: string;
-      fn: () => Promise<unknown>;
-    } | null>(null),
-    [testResult, setTestResult] = useState<{
-      id: string;
-      ok: boolean;
-      message: string;
-    } | null>(null),
-    [selectedVersion, setSelectedVersion] = useState<ConfigVersion | null>(
-      null,
-    );
-  const d = workspace.data,
-    draft = d?.draft;
-  const current = flatten(d?.current || {}),
-    changed = Object.entries(flatten(draft?.value || {})).filter(
-      ([key, value]) =>
-        key.endsWith(".apiKey")
-          ? !!d?.secretChanges[key.split(".")[1]]
-          : current[key] !== value,
-    );
-  async function test() {
-    if (!draft) return;
-    setTestResult(null);
-    const ok = await action.run(
-      () => api(`admin/config/${draft.id}/test`, "POST"),
-      "配置测试已通过",
-    );
-    setTestResult({
-      id: draft.id,
-      ok,
-      message: ok
-        ? "支付及已启用 AI 服务测试通过，可以发布此版本。"
-        : "测试未通过，请检查错误说明并修正草稿。",
-    });
-  }
-  return (
-    <>
-      <Heading
-        title="配置发布"
-        description="集中检查平台草稿的全部改动，完成测试后统一发布。"
-      />
-      <QueryState
-        pending={workspace.isPending}
-        error={workspace.error}
-        retry={workspace.refetch}
-      />
-      {d && (
-        <>
-          <section className="adm-release-summary" aria-label="配置版本状态">
-            <div>
-              <span>当前线上版本</span>
-              <strong>
-                {d.publishedId ? d.publishedId.slice(0, 8) : "默认配置"}
-              </strong>
-              <small>对所有用户生效</small>
-            </div>
-            <ArrowRight size={20} />
-            <div>
-              <span>平台工作草稿</span>
-              <strong>{draft ? draft.id.slice(0, 8) : "暂无待发布草稿"}</strong>
-              <small>
-                {draft ? date(draft.createdAt) : "从 AI 或支付设置开始修改"}
-              </small>
-            </div>
-            <Badge
-              value={draft?.tested ? "success" : "draft"}
-              label={
-                draft ? (draft.tested ? "测试已通过" : "待测试") : "与线上一致"
-              }
-            />
-          </section>
-          {action.error && <AdminAlert>{action.error}</AdminAlert>}
-          <Panel
-            title="本次发布变更"
-            description="对比当前线上配置与平台工作草稿，发布将使全部改动一起生效。"
-          >
-            {draft ? (
-              <>
-                <DataGrid
-                  label="本次发布变更"
-                  rows={changed.map(([key, value]) => ({
-                    id: key,
-                    key,
-                    value,
-                  }))}
-                  columns={[
-                    {
-                      id: "key",
-                      title: "配置项",
-                      rowHeader: true,
-                      minWidth: 109,
-                      render: ({ key, value }) => (
-                        <>
-                          {key
-                            .split(".")
-                            .map((k) => names[k] || k)
-                            .join(" / ")}
-                        </>
-                      ),
-                    },
-                    {
-                      id: "current",
-                      title: "当前线上",
-                      minWidth: 86,
-                      render: ({ key, value }) => (
-                        <>
-                          {key.endsWith(".apiKey")
-                            ? current[key]
-                              ? "已配置"
-                              : "未配置"
-                            : show(current[key])}
-                        </>
-                      ),
-                    },
-                    {
-                      id: "draft",
-                      title: "待发布草稿",
-                      minWidth: 86,
-                      render: ({ key, value }) => (
-                        <>
-                          {key.endsWith(".apiKey")
-                            ? value
-                              ? "密钥已变更"
-                              : "移除密钥"
-                            : show(value)}
-                        </>
-                      ),
-                    },
-                  ]}
-                  emptyTitle="配置内容与线上一致"
-                  emptyDescription="草稿版本已建立，可以继续编辑或核对历史。"
-                />
-                <div className="adm-release-actions">
-                  <div>
-                    <FlaskConical size={18} />
-                    <p>
-                      测试会连接配置的 RPC 和已启用的 AI
-                      服务，并发送最小测试请求，可能产生服务商费用。
-                      <br />
-                      不会发送用户简历，也不会发起付款。
-                    </p>
-                  </div>
-                  <Button
-                    variant="outline"
-                    isPending={action.busy}
-                    onPress={test}
-                  >
-                    <FlaskConical size={15} />
-                    测试当前草稿
-                  </Button>
-                  <Button
-                    isDisabled={!draft.tested || action.busy}
-                    onPress={() =>
-                      setConfirm({
-                        title: "发布平台配置",
-                        message: `确认将版本 ${draft.id.slice(0, 8)} 的全部改动设为线上配置吗？旧支付订单不受改写。`,
-                        fn: () =>
-                          api(`admin/config/${draft.id}/publish`, "POST", {
-                            expectedHead: d.headId,
-                          }),
-                      })
-                    }
-                  >
-                    <GitPullRequest size={16} />
-                    确认发布
-                  </Button>
-                </div>
-                {testResult?.id === draft.id && (
-                  <AdminAlert status={testResult.ok ? "success" : "danger"}>
-                    {testResult.message}
-                  </AdminAlert>
-                )}
-              </>
-            ) : (
-              <div className="adm-empty">
-                <CheckCircle2 size={30} />
-                <strong>当前没有待发布变更</strong>
-                <p>在 AI 或支付与权益页面保存草稿后，再到这里测试发布。</p>
-                <div>
-                  <Link className="adm-text-link" href="/admin/ai">
-                    配置 AI <ArrowRight size={14} />
-                  </Link>
-                  <Link className="adm-text-link" href="/admin/billing">
-                    支付与权益 <ArrowRight size={14} />
-                  </Link>
-                </div>
-              </div>
-            )}
-          </Panel>
-          <Panel
-            title="版本历史"
-            description="保留最近 30 个配置版本供查看和回滚；回滚会生成新草稿，需重新测试发布。"
-          >
-            <DataGrid
-              label="配置版本历史"
-              responsiveRecords
-              rows={d.versions}
-              columns={[
-                {
-                  id: "id",
-                  title: "版本",
-                  rowHeader: true,
-                  render: (v) => (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      aria-label={`查看配置 ${v.id.slice(0, 8)}`}
-                      onPress={() => setSelectedVersion(v)}
-                    >
-                      <code>{v.id.slice(0, 8)}</code>
-                    </Button>
-                  ),
-                },
-                {
-                  id: "createdAt",
-                  title: "保存时间",
-                  render: (v) => <>{date(v.createdAt)}</>,
-                },
-                {
-                  id: "status",
-                  title: "状态",
-                  render: (v) => (
-                    <>
-                      <Badge
-                        value={
-                          v.id === d.publishedId
-                            ? "active"
-                            : v.tested
-                              ? "success"
-                              : "draft"
-                        }
-                        label={
-                          v.id === d.publishedId
-                            ? "当前线上"
-                            : v.id === d.headId
-                              ? v.tested
-                                ? "待发布 · 已测试"
-                                : "待测试草稿"
-                              : "历史版本"
-                        }
-                      />
-                    </>
-                  ),
-                },
-                {
-                  id: "actions",
-                  title: "操作",
-                  render: (v) => (
-                    <>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        isDisabled={action.busy || v.id === draft?.id}
-                        onPress={() => {
-                          action.clearError();
-                          setConfirm({
-                            title: "回滚为新草稿",
-                            message:
-                              "此操作会用选定历史版本创建新的完整工作草稿，替代当前工作草稿；线上配置保持不变。",
-                            fn: () =>
-                              api(`admin/config/${v.id}/rollback`, "POST", {
-                                expectedHead: d.headId,
-                              }),
-                          });
-                        }}
-                      >
-                        <RotateCcw size={14} />
-                        回滚为草稿
-                      </Button>
-                    </>
-                  ),
-                },
-              ]}
-            />
-          </Panel>
-        </>
-      )}
-      {/* 密钥继续使用服务端遮罩；长配置不在版本表格内展开。 */}
-      <AdminDialog
-        open={!!selectedVersion}
-        onClose={() => setSelectedVersion(null)}
-        title="配置版本详情"
-        description={
-          selectedVersion
-            ? `${selectedVersion.id} · ${date(selectedVersion.createdAt)} · 密钥已遮罩`
-            : undefined
-        }
-        wide
-      >
-        {selectedVersion && (
-          <pre>{JSON.stringify(selectedVersion.value, null, 2)}</pre>
-        )}
-      </AdminDialog>
-      <Confirmation
-        value={confirm}
-        busy={action.busy}
-        error={action.error}
-        onClose={() => setConfirm(null)}
-        onConfirm={() => {
-          if (confirm)
-            void action
-              .run(confirm.fn, "配置操作已完成并记录审计")
-              .then((ok) => {
-                if (ok) setConfirm(null);
-              });
-        }}
-      />
     </>
   );
 }

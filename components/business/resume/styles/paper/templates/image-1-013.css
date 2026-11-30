@@ -1,0 +1,30 @@
+/* 原图 1-013。居中灰色页标题、灰条章节和右上角肖像。 */
+.resume-paper {
+  color: #303438;
+}
+.resume-paper h1 {
+  color: #303438;
+  background-color: #dedede;
+  text-align: center;
+  letter-spacing: 5px;
+  padding: 13px;
+  font-size: 28px;
+}
+.resume-paper h2 {
+  color: #333;
+  background-color: #ebebeb;
+  border-bottom: 0;
+  padding: 4px 12px;
+  margin: 20px 0 7px;
+}
+.resume-paper .resume-two-column {
+  margin-right: 116px;
+}
+.resume-paper .resume-photo {
+  border-radius: 0;
+}
+
+/* 本版已为可拖动照片预留位置，关闭额外的浮动绕排。 */
+.resume-paper .resume-photo-space {
+  display: none;
+}

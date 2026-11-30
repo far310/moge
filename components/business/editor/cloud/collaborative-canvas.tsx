@@ -46,6 +46,8 @@ import { ResumePaper } from "@/components/business/resume/resume-paper";
 import { useNotice } from "@/components/common/feedback/notice-provider";
 import { DocumentTools } from "./document-tools";
 import { AIDialog } from "../assistant/ai-dialog";
+import type { DocumentTranslation } from "@/features/resume/translation/translate-document";
+import { applyCollaborativeTranslation, remapTranslationAppearance } from "@/features/resume/translation/translation-layout";
 import { Dialog } from "@/components/ui/overlay/dialog";
 import { SettingSlider } from "@/components/ui/forms/setting-slider";
 import { CssSource } from "../shared/css-source";
@@ -292,6 +294,21 @@ function Session({
         doc.getMap("appearance").set(key, value);
     });
   }
+  /** 对协作原稿先备份再提交译文事务，协作期间的版本变化由候选稿再次检查。 */
+  async function applyTranslation(translation: DocumentTranslation) {
+    if (provider.hasUnsyncedChanges || !translation.matches(editor)) {
+      notice("原稿未同步或已变化，请重新翻译后再应用");
+      return false;
+    }
+    await api("resumes/" + id + "/history" + suffix, "POST", { label: "翻译前原稿" });
+    const current = project(doc, initial);
+    const patch = remapTranslationAppearance(current.markdown, translation.markdown, current.appearance);
+    if (provider.hasUnsyncedChanges || !applyCollaborativeTranslation(editor, doc, translation, patch)) {
+      notice("原稿未同步或已变化，请重新翻译后再应用");
+      return false;
+    }
+    return true;
+  }
   async function beginSource() {
     if (pending) {
       notice("请等待当前改动同步后再进入源码");
@@ -480,6 +497,7 @@ function Session({
             selection={selection}
             disabled={readonly || pending}
             onRefresh={onRefresh}
+            onApplyTranslation={applyTranslation}
           />
           <Button
             size="sm"

@@ -1,7 +1,7 @@
 import { CommunityAdmin } from "@/components/business/admin/community";
 import { notFound, redirect } from "next/navigation";
 import { AdminList } from "@/components/business/admin/lists";
-import { ConfigEditor, Releases } from "@/components/business/admin/configuration";
+import { SystemConfigPage } from "@/components/business/admin/configuration";
 import { ContentEditor } from "@/components/business/admin/content-editor";
 import { TemplateDictionaryAdmin } from "@/components/business/admin/template-dictionary";
 
@@ -41,8 +41,9 @@ export default async function Page({
     module === "templates"
   )
     return <AdminList kind={module} />;
-  if (module === "ai" || module === "billing")
-    return <ConfigEditor section={module} />;
-  if (module === "releases") return <Releases />;
+  // 旧入口转到对应标签，兼容已保存的链接。
+  if (module === "ai") redirect("/admin/settings");
+  if (module === "billing") redirect("/admin/settings?tab=billing");
+  if (module === "settings") return <SystemConfigPage />;
   notFound();
 }

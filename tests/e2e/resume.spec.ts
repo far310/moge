@@ -37,11 +37,14 @@ test("工作台首访引导、最近编辑、搜索与卡片菜单", async ({ pa
   expect(errors).toEqual([]);
 });
 
+/** 在减少动态效果的移动端，从官网经过模板中心进入简历库。 */
 test("手机导航可关闭并跳转，减少动画时页面可直接阅读", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { level: 1, name: /把经历.*能投的纸/ }),
+  ).toBeVisible();
   await page.getByRole("button", { name: "打开主导航" }).click();
   const siteNavigation = page.getByRole("dialog", { name: "探索墨格" });
   await expect(siteNavigation).toBeVisible();
@@ -178,23 +181,53 @@ test("MD、PNG、PDF 与完整备份可以下载并重新合并", async ({ page 
   await expect(page.getByRole("grid", { name: "我的简历列表" })).toBeVisible();
   await expect(page.getByRole("row")).toHaveCount(3);
 });
+/** 用模拟账号验证平台筛选、源码切换及创建请求。 */
 test("模板筛选、源码详情与创建", async ({ page }) => {
+  const template = {
+    id: "design-template",
+    name: "作品集 · 双栏",
+    role: "UI / UX 设计师",
+    category: "设计创意",
+    style: "双栏",
+    theme: "moge",
+    color: "#4f6ee5",
+    description: "设计师简历",
+    markdown: "# UI / UX 设计师",
+  };
+  await page.route("**/api/templates", (route) => route.fulfill({ json: [template] }));
+  await page.route("**/api/platform/auth/session", (route) =>
+    route.fulfill({ json: { user: { id: "template-test", wallet: "0x1234567890123456789012345678901234567890", credits: 0, vip: false } } }),
+  );
+  await page.route("**/api/platform/resumes", (route) => {
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().postDataJSON()).toMatchObject({ templateId: template.id });
+    return route.fulfill({ json: { id: "template-created" } });
+  });
+
   await page.goto("/templates");
-  await expect(page.locator(".template-card")).toHaveCount(12);
-  await page.getByRole("button", { name: "设计创意", exact: true }).click();
-  await expect(page.locator(".template-card")).toHaveCount(2);
-  await page.getByRole("button", { name: "双栏", exact: true }).click();
-  await expect(page.locator(".template-card")).toHaveCount(1);
-  await page.locator(".template-card").click();
+  await page.getByRole("tab", { name: "平台精选", exact: true }).click();
+  await page.getByRole("searchbox", { name: "搜索模板", exact: true }).fill("UI / UX");
+  const filters = page.getByRole("region", { name: "筛选模板" });
+  const direction = filters.getByRole("radiogroup", { name: "求职方向" });
+  const layout = filters.getByRole("radiogroup", { name: "版式风格" });
+  // 两组筛选同时生效；清除筛选同时还原搜索和两组选项。
+  await direction.getByRole("radio", { name: "设计创意", exact: true }).click();
+  await layout.getByRole("radio", { name: "极简", exact: true }).click();
+  await expect(page.getByRole("tabpanel", { name: "平台精选" }).getByRole("status")).toHaveText("0 款模板");
+  await page.getByRole("button", { name: "清除筛选" }).click();
+  await expect(layout.getByRole("radio", { name: "全部风格", exact: true })).toBeChecked();
+  await expect(direction.getByRole("radio", { name: "全部", exact: true })).toBeChecked();
+  await direction.getByRole("radio", { name: "设计创意", exact: true }).click();
+  await layout.getByRole("radio", { name: "双栏", exact: true }).click();
+  await expect(direction.getByRole("radio", { name: "设计创意", exact: true })).toBeChecked();
+  await expect(layout.getByRole("radio", { name: "双栏", exact: true })).toBeChecked();
+  await expect(page.getByRole("tabpanel", { name: "平台精选" }).getByRole("status")).toHaveText("1 款模板");
+  await expect(page.getByRole("searchbox", { name: "搜索模板", exact: true })).toHaveValue("");
+  await page.getByRole("button", { name: "预览 作品集 · 双栏" }).click();
   await page.getByRole("radio", { name: "Markdown 源码", exact: true }).click();
-  await expect(page.locator(".template-detail-preview pre")).toContainText(
-    "UI / UX 设计师",
-  );
+  await expect(page.locator(".template-detail-preview pre")).toContainText(template.markdown);
   await page.getByRole("button", { name: "使用此模板" }).click();
-  await expect(page.getByTestId("markdown-source")).toHaveMarkdown(
-    /UI \/ UX 设计师/,
-  );
-  await expect(page.getByTestId("resume-paper")).toHaveClass(/theme-columns/);
+  await expect(page).toHaveURL(/\/editor-v2\/template-created$/);
 });
 test("手机可编辑与预览，无页面水平溢出", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });

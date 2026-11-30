@@ -217,6 +217,20 @@
   gap: 4px;
 }
 
+/* 简历和模板纸面共用紧凑切换按钮，仍在页脚保留当前模式的短标签。 */
+.paper-view-toggle.button {
+  flex: none;
+  height: 26px;
+  min-height: 26px;
+  min-width: 0;
+  gap: 4px;
+  padding-inline: 6px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: #627086;
+  font-size: 10px;
+}
+
 .preview-panel {
   background: #eef0f6;
 }
@@ -267,6 +281,76 @@
 .paper-viewport {
   margin: 0 auto;
   position: relative;
+}
+
+/* 多页简历在独立纸页间保留纸间距。 */
+.editor-paper-pages {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.editor-paper-sheet {
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  height: var(--editor-paper-page-height);
+  overflow: hidden;
+  box-shadow: 0 2px 10px #2533640b;
+}
+
+/* 纸张背景独立绘制，覆盖正文切片之外的留白和打印页。 */
+.editor-paper-background {
+  position: absolute;
+  inset: 0;
+  z-index: -2;
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+
+.editor-paper-slice {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  overflow: hidden;
+}
+
+.editor-paper-slice > .resume-paper {
+  position: absolute;
+  left: 0;
+  margin: 0;
+  box-shadow: none;
+}
+
+/* 分页证件照使用原稿坐标和模板样式，透明容器只让图像和手柄接收事件。 */
+.editor-paper-sheet > .editor-paged-photo-layer {
+  position: absolute !important;
+  left: 0;
+  min-height: 0;
+  margin: 0;
+  background: none !important;
+  box-shadow: none;
+  isolation: auto;
+  pointer-events: none;
+
+  > .resume-photo[data-movable] {
+    pointer-events: auto;
+  }
+}
+
+@media screen {
+  .paper-scroll[data-paged="true"] .paper-flow-viewport {
+    position: absolute;
+    width: 1px !important;
+    height: 1px !important;
+    overflow: hidden;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .paper-scroll:not([data-paged]) .paper-paged-viewport {
+    display: none;
+  }
 }
 
 .paper-scaler {

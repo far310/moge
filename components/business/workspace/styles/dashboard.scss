@@ -1,0 +1,478 @@
+/* 简历库用品牌蓝与纸面预览区分创作入口、参考资源和作品列表。 */
+.mg-workspace .dashboard {
+  .mg-dashboard-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .workspace-launch-grid,
+  .workspace-dashboard-loading {
+    display: grid;
+    grid-template-columns: minmax(0, 2.15fr) minmax(230px, 1fr);
+    gap: 16px;
+  }
+
+  .workspace-dashboard-loading > div {
+    min-height: 256px;
+    border-radius: 18px;
+    background: var(--surface);
+    border: 1px solid var(--separator);
+  }
+
+  .workspace-focus {
+    position: relative;
+    display: flex;
+    align-items: center;
+    isolation: isolate;
+    overflow: hidden;
+    min-height: 256px;
+    border-radius: 18px;
+    background: var(--workspace-cover);
+    color: white;
+  }
+
+  /* 新手状态使用品牌插画，已有简历时继续展示该份简历的真实纸面。 */
+  .workspace-focus-start {
+    background:
+      url("/workspace/resume-preview.webp") right 3% center / min(40%, 310px)
+        auto no-repeat,
+      var(--workspace-cover);
+
+    /* 标语随可用宽度均衡断行，避免最后一字独占一行。 */
+    h2 {
+      text-wrap: balance;
+    }
+  }
+
+  .workspace-focus-copy {
+    position: relative;
+    z-index: 1;
+    width: 66%;
+    padding: clamp(24px, 3.2vw, 42px);
+
+    h2 {
+      margin-block: 12px 8px;
+      overflow-wrap: anywhere;
+      font-size: clamp(23px, 2.65vw, 37px);
+      font-weight: 730;
+      letter-spacing: -0.035em;
+      line-height: 1.25;
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      overflow: hidden;
+    }
+
+    p {
+      color: #c9d2ed;
+    }
+
+    .wallet-controls,
+    .platform-unavailable {
+      margin-top: 20px;
+    }
+
+    .platform-unavailable {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+      color: #c9d2ed;
+      font-size: 12px;
+    }
+  }
+
+  .workspace-focus-label {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    color: #bbc9ff;
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  .workspace-focus-action {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 40px;
+    margin-top: 20px;
+    padding: 0 14px;
+    border-radius: 10px;
+    background: #f2f5ff;
+    color: #1b2c65;
+    font-weight: 650;
+
+    &:hover {
+      background: #dce5ff;
+    }
+    &:focus-visible {
+      outline: 2px solid #bbc9ff;
+      outline-offset: 3px;
+    }
+  }
+
+  /* 叠放的纸张延伸到封面外侧，保留最近简历的真实页首。 */
+  .workspace-focus-art {
+    position: absolute;
+    top: 24%;
+    right: 4%;
+    width: min(28%, 225px);
+    transform: rotate(10deg);
+    pointer-events: none;
+
+    &::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: 5px;
+      background: #a9b8f3;
+      transform: rotate(-20deg) translate(-13%, 6%);
+    }
+  }
+
+  .workspace-focus-paper {
+    position: relative;
+    overflow: hidden;
+    aspect-ratio: 210 / 297;
+    border-radius: 5px;
+    background: #fff;
+    box-shadow: 0 14px 32px #080d26aa;
+  }
+
+  .workspace-shortcuts {
+    display: grid;
+    grid-template-rows: repeat(2, 1fr);
+    gap: 12px;
+
+    a {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 12px;
+      padding: clamp(14px, 1.7vw, 22px);
+      border: 1px solid var(--separator);
+      border-radius: 16px;
+      background: var(--surface);
+
+      &:hover {
+        border-color: var(--accent);
+      }
+      &:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+      > svg {
+        color: var(--muted);
+      }
+    }
+
+    strong {
+      display: block;
+      font-size: 15px;
+    }
+    small {
+      display: block;
+      margin-top: 3px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+  }
+
+  .workspace-shortcut-icon,
+  .workspace-empty-icon {
+    display: inline-grid;
+    width: 42px;
+    height: 42px;
+    place-items: center;
+    border-radius: 11px;
+    color: var(--accent);
+    background: color-mix(in oklab, var(--accent) 10%, var(--surface));
+  }
+
+  /* 文档数量来自当前账号，搜索与切换布局只占用有内容的工具栏。 */
+  .workspace-library {
+    margin-top: 32px;
+  }
+  .library-toolbar,
+  .mg-library-label,
+  .library-tools {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .library-toolbar {
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .mg-library-label {
+    margin-bottom: 14px;
+
+    h2 {
+      font-size: 19px;
+      font-weight: 700;
+    }
+    span {
+      min-width: 24px;
+      padding-inline: 6px;
+      border-radius: 6px;
+      text-align: center;
+      font-size: 12px;
+      color: var(--muted);
+      background: var(--surface);
+      border: 1px solid var(--separator);
+    }
+  }
+  .library-tools {
+    flex-wrap: wrap;
+    margin-bottom: 14px;
+    .mg-search {
+      width: min(100%, 220px);
+    }
+  }
+
+  .empty-state,
+  .workspace-library > .platform-panel {
+    display: grid;
+    justify-items: center;
+    gap: 9px;
+    min-height: 172px;
+    align-content: center;
+    padding: 24px 18px;
+    border: 1px solid var(--separator);
+    border-radius: 16px;
+    background: var(--surface);
+    text-align: center;
+    overflow-wrap: anywhere;
+
+    h3 {
+      font-size: 15px;
+      font-weight: 650;
+    }
+    p {
+      color: var(--muted);
+    }
+  }
+
+  .resume-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
+    gap: 16px;
+  }
+
+  .resume-card {
+    min-width: 0;
+    border: 1px solid var(--separator);
+    border-radius: 16px;
+    background: var(--surface);
+
+    &:focus-within,
+    &:hover {
+      border-color: var(--accent);
+    }
+  }
+
+  .resume-card-preview {
+    position: relative;
+    display: block;
+    overflow: hidden;
+    height: clamp(150px, 17vw, 230px);
+    padding: 16px 16px 0;
+    border-radius: 15px 15px 0 0;
+    background: color-mix(in oklab, var(--accent) 6%, var(--background));
+  }
+
+  .resume-card-scale {
+    height: 100%;
+    box-shadow: 0 2px 14px #16234b1a;
+  }
+
+  /* 以纸面自身的宽度缩放，A4、A5 和 Letter 都沿用编辑器版式。 */
+  .resume-card-scale,
+  .workspace-focus-paper {
+    container-type: inline-size;
+
+    > .resume-paper {
+      position: absolute;
+      transform: scale(0.24);
+      transform: scale(tan(atan2(100cqw, var(--resume-width, 794px))));
+      transform-origin: top left;
+    }
+  }
+
+  .edit-overlay {
+    position: absolute;
+    right: 12px;
+    bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 6px 10px;
+    border-radius: 8px;
+    background: var(--surface);
+    color: var(--accent);
+    font-size: 12px;
+    opacity: 0;
+  }
+
+  .resume-card-preview-link {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    &:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: -2px;
+    }
+  }
+
+  .resume-card-preview-link:is(:hover, :focus-visible) .edit-overlay {
+    opacity: 1;
+  }
+
+  .resume-card-info {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 68px;
+    padding: 10px 12px;
+
+    > a {
+      min-width: 0;
+    }
+    h3 {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-weight: 700;
+    }
+    p {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      margin-top: 4px;
+      color: var(--muted);
+      font-size: 12px;
+    }
+  }
+
+  .table-title {
+    display: inline-block;
+    overflow-wrap: anywhere;
+    font-weight: 650;
+  }
+
+  @media (max-width: 1040px) {
+    .workspace-launch-grid,
+    .workspace-dashboard-loading {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .workspace-shortcuts {
+      grid-template: auto / repeat(2, minmax(0, 1fr));
+    }
+    .workspace-dashboard-loading > div:last-child {
+      min-height: 82px;
+    }
+  }
+
+  @media (max-width: 520px) {
+    .workspace-focus {
+      min-height: 224px;
+    }
+    .workspace-focus-start {
+      background-position:
+        right -14px center,
+        center;
+      background-size:
+        34% auto,
+        cover;
+    }
+    .workspace-focus-copy {
+      width: 76%;
+      padding-inline: 20px;
+    }
+    .workspace-focus-art {
+      top: 32%;
+      right: -5%;
+      width: 28%;
+    }
+    .workspace-shortcuts {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 8px;
+    }
+    .workspace-shortcuts a {
+      padding-block: 10px;
+    }
+    .library-tools {
+      width: 100%;
+    }
+    .library-tools .mg-search {
+      width: 100%;
+    }
+  }
+}
+
+/* 工作台弹窗独立挂载，表单间距与导入冲突内容在窄屏也可阅读。 */
+.workspace-resume-dialog {
+  .mg-create-form,
+  .form-stack {
+    display: grid;
+    gap: 16px;
+  }
+  .create-login-panel,
+  .community-import-row {
+    display: grid;
+    gap: 8px;
+    padding: 12px;
+    border: 1px solid var(--separator);
+    border-radius: 10px;
+  }
+  .mg-create-option-copy {
+    display: grid;
+    flex: 1;
+    small {
+      color: var(--muted);
+    }
+  }
+  .mg-create-options [data-slot="radio-content"] {
+    align-items: center;
+    gap: 10px;
+    > svg {
+      width: 18px;
+      flex: none;
+      color: var(--accent);
+    }
+  }
+  .privacy-note {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    color: var(--muted);
+    font-size: 12px;
+    svg {
+      flex: none;
+      margin-top: 3px;
+    }
+  }
+  .dialog-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+  .compare-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
+    gap: 8px;
+    pre {
+      max-height: 160px;
+      overflow: auto;
+      padding: 8px;
+      background: var(--background);
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+  }
+}

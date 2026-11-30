@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, useRef, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { cn } from "cn";
 import { GripVertical } from "lucide-react";
 import { clampLeftColumn, formatColumnRatio } from "@/features/resume/markdown/section-column";
@@ -57,6 +57,16 @@ type PaperDrag = {
   onPointerEnd?: (event: globalThis.PointerEvent) => void;
 };
 
+/** 分页手柄通过对应的原纸面按钮复用现有拖放规则。 */
+const pagedDragStarts = new WeakMap<HTMLButtonElement, (event: globalThis.PointerEvent, handle: HTMLElement, origin: HTMLElement) => void>();
+
+/** 从可见纸页捕获指针，使用原纸面按钮对应的原稿来源。 */
+export function startPagedPaperDesignDrag(
+  source: HTMLButtonElement, event: globalThis.PointerEvent, handle: HTMLElement, origin: HTMLElement,
+) {
+  pagedDragStarts.get(source)?.(event, handle, origin);
+}
+
 /** 用鼠标或触控拖放纸面块，键盘可通过把手换栏或移动子项。 */
 export function PaperDragBlock({ item, label, children, className, style }: {
   item: PaperDrop;
@@ -67,7 +77,9 @@ export function PaperDragBlock({ item, label, children, className, style }: {
 }) {
   const design = useContext(PaperDesignContext);
   const { markdown, onDrop } = design ?? {};
+  const draggable = onDrop !== undefined;
   const dragRef = useRef<PaperDrag | null>(null);
+  const handleRef = useRef<HTMLButtonElement>(null);
 
   /** 结束手势时清除临时视觉状态，取消时不会提交原稿。 */
   function finish() {
@@ -88,14 +100,17 @@ export function PaperDragBlock({ item, label, children, className, style }: {
   }
   useEffect(() => finish, [markdown]);
 
-  /** 按屏幕坐标寻找同一组的有效落点，允许从内层块向上查找。 */
+  /** 按屏幕坐标寻找有效落点，分页时允许命中同一预览内的另一张纸。 */
   function updateDrag(drag: PaperDrag) {
     if (!drag.ghost) return;
     drag.ghost.style.transform = `translate3d(${drag.x + 12}px, ${drag.y + 12}px, 0)`;
     const paper = drag.origin.closest(".resume-paper");
+    const stack = paper?.closest(".editor-paper-pages");
+    const surface = stack ?? paper;
     const layoutGroup = item.kind === "layout-group";
     const fromDoubleColumn = item.kind === "column-item" || item.kind === "column-section";
-    let target: HTMLElement | null | undefined = document.elementFromPoint(drag.x, drag.y)?.closest<HTMLElement>("[data-paper-drop]");
+    const hit = document.elementFromPoint(drag.x, drag.y);
+    let target: HTMLElement | null | undefined = hit?.closest<HTMLElement>("[data-paper-drop]");
     while (target) {
       const kind = target.dataset.paperDrop;
       if (layoutGroup && kind && ["layout-group", "column-lane", "column-item", "column-section", "column-frame", "section"].includes(kind)
@@ -116,11 +131,11 @@ export function PaperDragBlock({ item, label, children, className, style }: {
     // 页眉留白按纸张中线接收。通栏项横向拖过文字时，优先按左右半边换栏。
     const header = item.kind === "row-item" && item.header !== undefined ? drag.origin.closest("[data-paper-header]") : null;
     const bounds = paper?.getBoundingClientRect();
-    const isOnPaper = bounds && drag.x >= bounds.left && drag.x <= bounds.right &&
-      drag.y >= bounds.top && drag.y <= bounds.bottom;
+    const isOnPaper = stack ? !!hit?.closest(".editor-paper-sheet") && stack.contains(hit)
+      : bounds && drag.x >= bounds.left && drag.x <= bounds.right && drag.y >= bounds.top && drag.y <= bounds.bottom;
     const deltaX = Math.abs(drag.x - drag.startX);
     const aimingAtSide = item.top && target?.dataset.dropTop === "true" && deltaX >= 12;
-    if (header && isOnPaper && (!target || aimingAtSide)) {
+    if (header && bounds && isOnPaper && (!target || aimingAtSide)) {
       const side = drag.x < (bounds.left + bounds.right) / 2 ? "left" : "right";
       target = header.querySelector<HTMLElement>(
         `[data-drop-header="${item.header}"][data-drop-side="${side}"]:not([data-drop-top]):is([data-paper-drop="row"], [data-paper-drop="header-lane"])`,
@@ -146,7 +161,7 @@ export function PaperDragBlock({ item, label, children, className, style }: {
     // 同栏空白也可追加，已在末尾的项目则不显示落点。
     const canAppend = (rowColumn || target?.dataset.paperDrop === "column-lane") &&
       !!drag.origin.nextElementSibling?.matches(`[data-paper-drop="${item.kind}"]`);
-    if (!target || !paper?.contains(target) || start === item.start
+    if (!target || !surface?.contains(target) || start === item.start
         || (!layoutGroup && !intoDoubleColumn && !outOfDoubleColumn && sameColumn && !canAppend)) {
       target = undefined;
     }
@@ -256,7 +271,7 @@ export function PaperDragBlock({ item, label, children, className, style }: {
   }
 
   /** 从六点把手或鼠标按住页眉正文时，捕获当前指针进入同一套拖放。 */
-  function startDrag(event: PointerEvent<HTMLElement>, origin: HTMLElement | null) {
+  function startDrag(event: globalThis.PointerEvent, handle: HTMLElement, origin: HTMLElement | null) {
     if (event.button !== 0 || !origin || markdown === undefined || dragRef.current) return;
     const drag: PaperDrag = {
       pointer: event.pointerId, origin, markdown,
@@ -271,11 +286,20 @@ export function PaperDragBlock({ item, label, children, className, style }: {
     document.addEventListener("pointerup", drag.onPointerEnd, true);
     document.addEventListener("pointercancel", drag.onPointerEnd, true);
     try {
-      event.currentTarget.setPointerCapture(event.pointerId);
+      handle.setPointerCapture(event.pointerId);
     } catch {
       // 文档级监听是捕获失败时的兼容路径。
     }
   }
+
+  /** 将分页手柄转接到正常的指针会话，原稿更新后使用最新的落点规则。 */
+  const startPagedDrag = useEffectEvent(startDrag);
+  useLayoutEffect(() => {
+    const handle = handleRef.current;
+    if (!handle) return;
+    pagedDragStarts.set(handle, startPagedDrag);
+    return () => { pagedDragStarts.delete(handle); };
+  }, [draggable]);
 
   if (!onDrop) return item.kind === "row" || className ? <div className={className} style={style}>{children}</div> : children;
   const layoutGroup = item.kind === "layout-group";
@@ -288,10 +312,12 @@ export function PaperDragBlock({ item, label, children, className, style }: {
       {...dropAttributes(item)}
       {...(headerItem ? {
         onPointerDownCapture: (event: PointerEvent<HTMLDivElement>) => {
+          // 自由布局使用独立的移动手柄，正文按下只交给自由布局提层。
+          if (event.currentTarget.closest("[data-free-section-editing]")) return;
           if (event.pointerType !== "mouse" || event.button !== 0 || event.ctrlKey || !(event.target instanceof Element) ||
               event.target.closest("button, a, input, textarea, select")) return;
           event.preventDefault();
-          startDrag(event, event.currentTarget);
+          startDrag(event.nativeEvent, event.currentTarget, event.currentTarget);
         },
         onPointerMove: move,
         onPointerUp: end,
@@ -300,13 +326,14 @@ export function PaperDragBlock({ item, label, children, className, style }: {
     >
       {children}
       <button
+        ref={handleRef}
         type="button"
         className="resume-design-handle"
         data-export-ignore
         aria-label={`拖动${label}`}
         title={layoutGroup ? "拖动整组左右布局" : subsection ? `${label} · 拖到条目旁或其他章节，按 ↑/↓ 排序` : headerItem ? `${label} · ←/→ 放进左/右栏，↑ 返回顶部` : `${label} · 拖动或按 Enter 换栏`}
         aria-keyshortcuts={layoutGroup ? undefined : subsection ? "ArrowUp ArrowDown" : headerItem ? "ArrowLeft ArrowRight ArrowUp Enter" : "Enter"}
-        onPointerDown={(event) => startDrag(event, event.currentTarget.parentElement)}
+        onPointerDown={(event) => startDrag(event.nativeEvent, event.currentTarget, event.currentTarget.parentElement)}
         onPointerMove={move}
         onPointerUp={end}
         onPointerCancel={end}

@@ -1,0 +1,37 @@
+/* 原图 1-178。独立纸面样式按参考图的布局、色块与网格边界制作。 */
+.resume-paper {
+  color: #36393d;
+}
+.resume-paper h1 {
+  color: #76848f;
+  font-size: 34px;
+  text-align: left;
+  font-weight: 700;
+  letter-spacing: 1px;
+  padding-left: 120px;
+}
+.resume-paper h3 {
+  color: #36393d;
+  margin: 7px 0 3px;
+}
+.resume-paper p, .resume-paper li {
+  margin-block: 3px;
+}
+.resume-paper h2 {
+  color: #76848f;
+  font-size: 14px;
+  font-weight: 700;
+  padding-bottom: 4px;
+  margin: 19px 0 7px;
+  border-bottom: 1px solid #76848f;
+}
+.resume-paper h2 .resume-icon-inline {
+  color: #76848f;
+  padding-right: 4px;
+}
+.resume-paper .resume-photo-space {
+  display: none;
+}
+.resume-paper .resume-photo {
+  border-radius: 0;
+}

@@ -21,6 +21,7 @@ import {
   MarkdownUnderline,
   RawHtml,
 } from "../content/tiptap-extensions";
+import { MarkdownInlineHtml } from "../content/markdown-inline-html";
 import { ParallelLayoutNode } from "../content/parallel-layout-node";
 import { SkillProgressLevel, SkillProgressLabel, SkillProgressNode } from "../content/skill-progress-node";
 import { ResumeIconNode } from "../content/resume-icon-node";
@@ -48,6 +49,7 @@ export function contentExtensions() {
     // 并排布局和单格正文共用协作及 Markdown 投影。
     ParallelLayoutNode,
     RawHtml,
+    MarkdownInlineHtml,
     ResumeIconNode,
     SkillProgressNode,
     SkillProgressLabel,

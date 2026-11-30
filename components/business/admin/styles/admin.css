@@ -55,7 +55,8 @@
   width: 40px;
   aspect-ratio: 1;
   border-radius: 13px;
-  background: #14151a;
+  /* 底座与品牌包反白图的深蓝底衔接。 */
+  background: #0e172f;
 }
 .adm-brand-mark img {
   display: block;
@@ -77,30 +78,34 @@
 .adm-nav-link[aria-current="page"] svg {
   color: var(--foreground);
 }
-/* 纹理画布在链接下方绘制，入口布局与交互由 HeroUI 负责。 */
-.adm-workspace-card.card {
-  position: relative;
+/* 原生链接也使用 HeroUI 的悬停和按下色，保证深底上的文字对比度。 */
+.adm-back-workspace.button {
+  --button-bg: #1b1e2a;
+  --button-bg-hover: #30364b;
+  --button-bg-pressed: #282e42;
+  --button-fg: #f8f8fb;
+  width: 100%;
+  min-width: 0;
+  height: 46px;
+  justify-content: start;
   overflow: hidden;
-  padding: 5px;
+  padding-inline: 14px;
   border-radius: 16px;
-  background: #1b1e2a;
-  color: #f8f8fb;
+}
+.adm-back-workspace.button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 .adm-workspace-art {
   position: absolute;
+  z-index: -1;
   inset: auto 0 0 auto;
   width: 164px;
   height: 92px;
   pointer-events: none;
 }
-.adm-back-workspace.button {
-  justify-content: start;
-  padding-inline: 10px;
-  border-radius: 12px;
-  color: inherit;
-}
-.adm-back-workspace.button[data-hovered="true"] {
-  background: rgb(255 255 255 / 12%);
+.adm-workspace-arrow {
+  margin-inline-start: auto;
 }
 @media (min-width: 921px) {
   .adm-layout {
@@ -121,6 +126,7 @@
 }
 [data-sidebar-collapsed="true"] .adm-sidebar {
   padding-inline: 9px;
+  scrollbar-width: thin;
 }
 [data-sidebar-collapsed="true"] .adm-sidebar .adm-logo {
   flex-direction: column;
@@ -138,8 +144,8 @@
     .adm-nav-link > span,
     .adm-sidebar-status,
     .adm-workspace-art,
-    .adm-back-workspace > span,
-    .adm-back-workspace > svg:last-child
+    .adm-workspace-label,
+    .adm-workspace-arrow
   ) {
   display: none;
 }
@@ -148,6 +154,11 @@
   :is(.adm-nav-link, .adm-back-workspace) {
   justify-content: center;
   padding-inline: 0;
+}
+[data-sidebar-collapsed="true"] .adm-sidebar .adm-back-workspace {
+  height: auto;
+  aspect-ratio: 1;
+  border-radius: 14px;
 }
 .adm-quick-trigger.button {
   width: clamp(180px, 21vw, 280px);
@@ -209,9 +220,82 @@
   min-height: 34px;
   border-radius: 999px;
 }
-.adm-publish-action.button {
+.adm-settings-action.button {
   background: var(--foreground);
   color: var(--adm-canvas);
+}
+/* 模板状态卡沿用概览配色，紧凑三列便于在小屏直接切换筛选。 */
+.adm-template-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.adm-template-metric.button {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  height: auto;
+  padding: 10px 12px;
+  border: 1px solid var(--adm-line);
+  border-radius: 14px;
+  background: var(--adm-tint);
+  text-align: start;
+}
+.adm-template-metric.button[aria-pressed="true"] {
+  border-color: color-mix(in oklab, var(--accent) 38%, var(--adm-line));
+  background: color-mix(in oklab, var(--accent) 6%, var(--adm-canvas));
+}
+.adm-template-metric.button[data-hovered="true"] {
+  border-color: var(--accent);
+}
+.adm-template-metric-label {
+  font-size: 12px;
+}
+.adm-template-metric strong {
+  font-size: 22px;
+  font-weight: 650;
+}
+/* 封面不可用时图标继续占据同一位置，保持表格与手机记录等高。 */
+.adm-template-cover {
+  position: relative;
+  display: grid;
+  width: 38px;
+  height: 46px;
+  flex: none;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid var(--adm-line);
+  border-radius: 8px;
+  color: var(--adm-blue);
+  background: var(--adm-blue-soft);
+}
+.adm-template-cover img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  background: var(--adm-canvas);
+  object-fit: cover;
+  object-position: top;
+}
+@media (max-width: 680px) {
+  .adm-template-metrics {
+    gap: 6px;
+  }
+  .adm-template-metric.button {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: start;
+    gap: 2px;
+    padding: 8px;
+  }
+  .adm-template-metric.button .adm-metric-icon {
+    display: none;
+  }
+  .adm-template-metric strong {
+    font-size: 19px;
+  }
 }
 .adm-metrics-grid,
 .adm-insights-grid {
@@ -681,13 +765,123 @@
   align-items: start;
   gap: 12px;
 }
-.adm-settings .adm-ai-tabs {
+/* 配置页复用概览卡片；输入框收缩到网格列宽，避免双列额度撑开窄屏。 */
+.adm-config-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+.adm-config-page .adm-field {
   min-width: 0;
 }
+.adm-config-page .adm-field > :is(input, textarea) {
+  width: 100%;
+  min-width: 0;
+}
+.adm-config-page .adm-field > textarea {
+  resize: vertical;
+}
+/* 收款网络和代币的选择器与配置页的文本输入保持相同高度和边框。 */
+.adm-config-page .adm-select {
+  min-width: 0;
+  gap: 8px;
+}
+.adm-config-page .adm-select .select__trigger {
+  min-width: 0;
+  min-height: 40px;
+  border: 1px solid var(--adm-line);
+  border-radius: 6px;
+  background: var(--adm-canvas);
+  box-shadow: none;
+}
+.adm-config-page .adm-select .select__value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.adm-config-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 16px 12px;
+}
+.adm-config-quota-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 132px), 1fr));
+  gap: 12px;
+}
+/* 步进按钮与文本框共用边框，给窄列中的数值留出输入宽度。 */
+.adm-config-number-field.number-field {
+  min-width: 0;
+  gap: 8px;
+}
+.adm-config-number-field .number-field__group {
+  height: 40px;
+  grid-template-columns: 32px minmax(0, 1fr) 32px;
+  border: 1px solid var(--adm-line);
+  border-radius: 6px;
+  background: var(--adm-canvas);
+  box-shadow: none;
+}
+.adm-config-number-field .number-field__group:focus-within {
+  border-color: var(--accent);
+}
+.adm-config-number-field .number-field__group[data-invalid="true"] {
+  border-color: var(--color-field-border-invalid);
+}
+.adm-config-number-field
+  :is(.number-field__increment-button, .number-field__decrement-button) {
+  width: 100%;
+}
+.adm-config-number-field .number-field__input {
+  padding-inline: 6px;
+  text-align: center;
+}
+.adm-ai-tabs {
+  min-width: 0;
+  gap: 0;
+}
+.adm-ai-tabs > .tabs__list-container {
+  background: var(--adm-tint);
+}
+.adm-ai-tabs .tabs__list[data-orientation="horizontal"] {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  width: 100%;
+}
+.adm-ai-tabs .tabs__tab {
+  min-width: 0;
+  min-height: 36px;
+  gap: 6px;
+  padding-inline: 4px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.adm-ai-tabs .tabs__panel {
+  min-width: 0;
+  margin-top: 14px;
+  padding: 0;
+}
+.adm-config-advanced.accordion {
+  min-width: 0;
+  padding-inline: 12px;
+  border: 1px solid var(--adm-line);
+  border-radius: 12px;
+  background: var(--adm-tint);
+}
+.adm-config-advanced .accordion__trigger {
+  font-size: 13px;
+}
+@media (min-width: 960px) {
+  .adm-config-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(248px, 32%);
+  }
+}
+@media (max-width: 575px) {
+  .adm-config-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 .adm-save-bar,
-.adm-draft-strip,
-.adm-preview header,
-.adm-release-summary {
+.adm-preview header {
   display: flex;
   flex-flow: row wrap;
   align-items: center;
@@ -709,13 +903,11 @@
   background: var(--surface);
   box-shadow: 0 -4px 12px color-mix(in oklab, var(--foreground) 8%, transparent);
 }
-.adm-save-bar > div,
-.adm-release-summary > div {
+.adm-save-bar > div {
   display: grid;
   gap: 4px;
 }
 .adm-save-bar > div:has(button),
-.adm-draft-strip > span,
 .adm-inline-actions {
   display: inline-flex;
   align-items: center;
@@ -724,15 +916,25 @@
 }
 .adm-save-bar span,
 .adm-preview header span,
-.adm-draft-strip code,
-.adm-release-summary small,
 .adm-help {
   font-size: 12px;
   color: var(--muted);
 }
-.adm-draft-strip .button,
 .adm-preview header span {
   margin-left: auto;
+}
+/* 设置保存栏沿用概览内卡的圆角与共享吸底行为。 */
+.adm-config-page .adm-save-bar {
+  border-radius: 17px;
+  margin-top: 0;
+}
+.adm-config-page .adm-save-bar .button {
+  border-radius: 999px;
+}
+@media (max-width: 490px) {
+  .adm-config-page .adm-save-bar .button {
+    width: 100%;
+  }
 }
 .adm-content-editor.with-preview {
   grid-template-columns: minmax(0, 1fr) minmax(0, 0.9fr);
@@ -778,8 +980,7 @@
 }
 .adm-wallet,
 .adm-row-actions,
-.adm-dialog .dialog-actions,
-.adm-release-actions {
+.adm-dialog .dialog-actions {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -844,36 +1045,6 @@
 .adm-dialog .dialog-actions {
   justify-content: end;
 }
-.adm-release-summary {
-  justify-content: space-between;
-  gap: 14px 22px;
-  padding: 14px 16px;
-}
-.adm-release-summary > div {
-  flex: 1 1 220px;
-}
-.adm-release-summary > svg {
-  flex: none;
-  color: var(--muted);
-}
-.adm-release-summary > div > span {
-  font-size: 12px;
-  color: var(--muted);
-}
-.adm-release-actions {
-  padding-block: 12px 4px;
-}
-.adm-release-actions > div {
-  flex: 1 1 240px;
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  font-size: 12px;
-  color: var(--muted);
-}
-.adm-release-actions svg {
-  flex-shrink: 0;
-}
 .adm-back {
   display: inline-flex;
   align-items: center;
@@ -896,266 +1067,195 @@
   }
 }
 
-/* 积分与权限弹窗保持宽松但聚焦的工作区布局，窄屏下仍在视口内完整操作。 */
+/* 积分与权限弹窗在宽屏保留账户摘要，窄屏将摘要放到页签上方。 */
 .adm-theme .modal__container:has(> .adm-user-credits-dialog) {
   width: 100%;
   padding: 16px;
 }
 .adm-user-credits-dialog.modal__dialog {
-  width: min(960px, 100%);
-  max-width: 960px;
+  width: min(1060px, 100%);
+  max-width: 1060px;
   max-height: min(840px, calc(100dvh - 32px));
   gap: 0;
   padding: 24px;
   border: 1px solid var(--adm-line);
   border-radius: 22px;
   background: var(--adm-canvas);
-  box-shadow: 0 24px 72px
-    color-mix(in oklab, var(--foreground) 18%, transparent);
+  box-shadow: 0 24px 72px color-mix(in oklab, var(--foreground) 18%, transparent);
 }
 .adm-user-credits-dialog .modal__header {
-  padding: 0 40px 18px 0;
+  gap: 4px;
+  padding: 0 40px 16px 0;
   border-bottom: 1px solid var(--adm-line);
 }
 .adm-user-credits-dialog .modal__heading {
-  color: var(--foreground);
   font-size: 20px;
   font-weight: 650;
-  letter-spacing: -0.025em;
 }
 .adm-user-credits-dialog .modal__header p {
-  margin: 0;
   color: var(--muted);
   font-size: 12px;
-  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 .adm-user-credits-dialog .modal__close-trigger {
   inset-block-start: 16px;
   inset-inline-end: 16px;
-  width: 32px;
-  height: 32px;
 }
 .adm-user-credits-dialog .modal__body {
   min-width: 0;
-  margin: 18px 0 0;
-  padding: 0;
+  padding: 18px 0 0;
 }
 .adm-user-credits {
   display: grid;
   min-width: 0;
-  gap: 18px;
+  grid-template-columns: 208px minmax(0, 1fr);
+  align-items: start;
+  gap: 24px;
 }
-.adm-user-credits__summary.card {
+.adm-user-credits__summary {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+}
+.adm-user-credits__balance-card.card {
+  position: relative;
   isolation: isolate;
   overflow: hidden;
   padding: 0;
   border: 1px solid var(--adm-line);
-  border-radius: 16px;
-  background: linear-gradient(
-    110deg,
-    color-mix(in oklab, var(--adm-blue) 8%, var(--adm-canvas)),
-    var(--adm-canvas) 46%,
-    color-mix(in oklab, var(--adm-violet) 5%, var(--adm-canvas))
-  );
+  border-radius: 14px;
+  background: color-mix(in oklab, var(--adm-blue) 7%, var(--adm-canvas));
   box-shadow: none;
-}
-/* 流线只占读数与状态之间的留白，左右渐隐以保护内容对比度。 */
-.adm-user-credits__art {
-  position: absolute;
-  z-index: -1;
-  inset-block-start: 50%;
-  inset-inline-end: 9%;
-  width: min(78%, 560px);
-  height: 135%;
-  transform: translateY(-50%);
-  color: var(--adm-blue);
-  opacity: 0.27;
-  mask-image: linear-gradient(
-    90deg,
-    transparent,
-    #000 40%,
-    #000 75%,
-    transparent
-  );
-  pointer-events: none;
 }
 .adm-user-credits__summary-content.card__content {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 14px;
-  padding: 16px 18px;
+  gap: 10px;
+  padding: 16px;
 }
-.adm-user-credits__summary-icon,
-.adm-user-credits__permission-icon {
-  display: grid;
-  flex: none;
-  place-items: center;
-  color: var(--adm-blue);
-  background: var(--adm-blue-soft);
+.adm-user-credits__balance {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
 }
-.adm-user-credits__summary-icon {
-  width: 44px;
-  height: 44px;
-  border-radius: 13px;
+.adm-user-credits__balance strong {
+  font-size: 30px;
+  font-weight: 680;
+  letter-spacing: -0.035em;
+  line-height: 1.08;
 }
-.adm-user-credits__summary-copy {
-  display: grid;
-  min-width: 0;
-  gap: 3px;
-}
-.adm-user-credits__eyebrow,
 .adm-user-credits__balance span {
+  margin-inline-start: 3px;
   color: var(--muted);
   font-size: 12px;
 }
-.adm-user-credits__balance {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  line-height: 1.1;
-}
-.adm-user-credits__balance strong {
-  color: var(--foreground);
-  font-size: 26px;
-  font-weight: 680;
-  letter-spacing: -0.04em;
+/* 纹理收在读数下方，避免影响账户摘要的文字对比度。 */
+.adm-user-credits__art {
+  position: absolute;
+  z-index: -1;
+  inset: auto 0 -22% auto;
+  width: 100%;
+  height: 105%;
+  color: var(--adm-blue);
+  opacity: 0.16;
+  mask-image: linear-gradient(125deg, transparent 27%, #000);
+  pointer-events: none;
 }
 .adm-user-credits__status {
-  justify-self: end;
-}
-.adm-user-credits__status > .chip {
-  gap: 4px;
-  padding: 3px 8px;
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--adm-line);
+  border-radius: 12px;
+  font-size: 12px;
 }
 .adm-user-credits__tabs {
   min-width: 0;
   gap: 0;
 }
 .adm-user-credits__tabs > .tabs__list-container {
-  border-radius: 12px;
-  background: var(--adm-tint);
+  border-bottom: 1px solid var(--adm-line);
 }
 .adm-user-credits__tabs .tabs__list {
   display: grid;
   width: 100%;
   min-width: 0;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 3px;
 }
 .adm-user-credits__tabs .tabs__tab {
   min-width: 0;
   min-height: 40px;
-  gap: 7px;
-  padding-inline: 10px;
-  border-radius: 9px;
-  color: var(--muted);
+  gap: 6px;
+  padding-inline: 8px;
   white-space: nowrap;
-}
-.adm-user-credits__tabs .tabs__tab[data-selected="true"] {
-  color: var(--accent);
 }
 .adm-user-credits__tabs .tabs__tab > svg {
   flex: none;
-  color: currentColor;
-}
-.adm-user-credits__tabs .tabs__indicator {
-  border-radius: 9px;
-  background: var(--adm-canvas);
-  box-shadow: 0 1px 3px color-mix(in oklab, var(--foreground) 10%, transparent);
 }
 .adm-user-credits__tabs .tabs__panel {
   min-width: 0;
-  margin-top: 18px;
+  margin-top: 16px;
   padding: 0;
 }
 .adm-user-credits__form {
   display: grid;
-  max-width: 680px;
-  gap: 18px;
-  margin-inline: auto;
+  gap: 16px;
 }
-.adm-user-credits__number-field {
-  max-width: 440px;
+.adm-user-credits__direction {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.adm-user-credits__direction > .button[aria-pressed="true"] {
+  border-color: color-mix(in oklab, var(--accent) 25%, var(--adm-line));
+  color: var(--accent);
+  background: color-mix(in oklab, var(--accent) 8%, var(--adm-canvas));
 }
 .adm-user-credits__balance-preview {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 18px;
-  min-width: 0;
-  padding: 14px 16px;
+  gap: 12px 16px;
+  padding: 12px 14px;
   border: 1px solid var(--adm-line);
-  border-radius: 13px;
+  border-radius: 12px;
   background: var(--adm-tint);
 }
 .adm-user-credits__balance-preview > div {
   display: grid;
   min-width: 0;
-  gap: 4px;
+  gap: 3px;
 }
 .adm-user-credits__balance-preview > div > span {
+  font-size: 12px;
   color: var(--muted);
-  font-size: 11px;
-}
-.adm-user-credits__balance-preview > div > strong {
-  font-size: 15px;
-  font-weight: 650;
 }
 .adm-user-credits__balance-preview > svg {
   flex: none;
   color: var(--muted);
 }
-.adm-user-credits__balance-preview > .chip {
-  margin-inline-start: auto;
-}
-.adm-user-credits__permission-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-}
-.adm-user-credits__permission-card.card {
-  min-width: 0;
-  gap: 14px;
-  padding: 16px;
+.adm-user-credits__permission-list {
+  overflow: hidden;
   border: 1px solid var(--adm-line);
-  border-radius: 14px;
-  background: var(--adm-tint);
-  box-shadow: none;
+  border-radius: 12px;
 }
-.adm-user-credits__permission-card.card[data-changed="true"] {
-  border-color: color-mix(in oklab, var(--accent) 42%, var(--adm-line));
-  background: color-mix(in oklab, var(--accent) 5%, var(--adm-canvas));
-}
-.adm-user-credits__permission-card .card__header {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: 11px;
-}
-.adm-user-credits__permission-card .card__header > div:last-child {
+.adm-user-credits__permission-list > li {
   display: grid;
-  min-width: 0;
-  gap: 2px;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
 }
-.adm-user-credits__permission-card .card__description {
-  font-size: 12px;
+.adm-user-credits__permission-list > li + li {
+  border-top: 1px solid var(--adm-line);
 }
-.adm-user-credits__permission-icon {
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
-}
-.adm-user-credits__permission-card .card__content {
-  gap: 0;
-}
-.adm-user-credits__permission-card .adm-select {
-  width: 100%;
+.adm-user-credits__permission-list > li[data-changed="true"] {
+  background: color-mix(in oklab, var(--accent) 6%, var(--adm-canvas));
 }
 .adm-user-credits__note {
   display: flex;
   align-items: flex-start;
   gap: 7px;
-  margin: -4px 0 0;
+  margin: 0;
   color: var(--muted);
   font-size: 12px;
   line-height: 1.5;
@@ -1166,16 +1266,15 @@
 }
 .adm-user-credits__form-footer {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding-top: 14px;
+  gap: 8px 12px;
+  padding-top: 12px;
   border-top: 1px solid var(--adm-line);
 }
 .adm-user-credits__unsaved {
   color: var(--muted);
   font-size: 12px;
-  line-height: 1.45;
 }
 .adm-user-credits__submit.button {
   margin-inline-start: auto;
@@ -1189,116 +1288,51 @@
   gap: 6px;
 }
 
-/* 保留 HeroUI 焦点提示和指示器，只缩短反馈时间。键盘切换直接定位。 */
-@media (prefers-reduced-motion: no-preference) {
-  .adm-theme
-    .modal__container[data-entering="true"]:has(> .adm-user-credits-dialog) {
-    animation: adm-credit-dialog-in 210ms cubic-bezier(0.23, 1, 0.32, 1);
-  }
-  .adm-user-credits__tabs .tabs__indicator {
-    transition-duration: 165ms;
-  }
-  .adm-user-credits__tabs
-    .tabs__list:has([data-focus-visible="true"])
-    .tabs__indicator {
-    transition: none;
-  }
-  .adm-user-credits__submit.button {
-    transition:
-      transform 130ms var(--ease-out-quart),
-      background-color 100ms var(--ease-out),
-      box-shadow 100ms var(--ease-out);
-  }
-  .adm-user-credits__permission-card.card {
-    transition:
-      border-color 140ms ease,
-      background-color 140ms ease;
-  }
-}
-@keyframes adm-credit-dialog-in {
-  from {
-    opacity: 0;
-    transform: translateY(5px) scale(0.985);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-/* 弹窗窄屏改为紧凑单列，避免权限卡和底部操作被横向挤压。 */
-@media (max-width: 640px) {
+/* 移动端保留完整的权限状态与开关，提交按钮占满操作区。 */
+@media (max-width: 760px) {
   .adm-user-credits-dialog.modal__dialog {
-    padding: 18px 16px;
+    padding: 16px;
     border-radius: 18px;
   }
   .adm-user-credits-dialog .modal__header {
-    gap: 5px;
     padding-bottom: 12px;
   }
   .adm-user-credits-dialog .modal__heading {
     font-size: 18px;
   }
-  .adm-user-credits-dialog .modal__header p {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
   .adm-user-credits-dialog .modal__body {
-    margin-top: 12px;
+    padding-top: 12px;
   }
   .adm-user-credits {
+    grid-template-columns: minmax(0, 1fr);
     gap: 12px;
   }
-  .adm-user-credits__summary-content.card__content {
-    gap: 8px;
-    padding: 10px;
+  .adm-user-credits__summary {
+    gap: 6px;
   }
-  .adm-user-credits__summary-icon {
-    width: 38px;
-    height: 38px;
+  .adm-user-credits__summary-content.card__content {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    padding: 10px 12px;
   }
   .adm-user-credits__balance strong {
     font-size: 23px;
   }
-  .adm-user-credits__art {
-    inset-inline-end: 0;
-    width: 68%;
-    opacity: 0.2;
+  .adm-user-credits__status {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 128px), 1fr));
+    gap: 5px 14px;
+    padding: 5px 2px;
+    border: 0;
   }
   .adm-user-credits__tabs .tabs__tab {
-    gap: 5px;
-    padding-inline: 5px;
+    gap: 4px;
+    padding-inline: 4px;
     font-size: 12px;
   }
-  .adm-user-credits__tabs .tabs__tab > svg {
-    width: 14px;
-    height: 14px;
-  }
-  .adm-user-credits__permission-grid {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 8px;
-  }
-  .adm-user-credits__permission-card.card {
-    gap: 8px;
-    padding: 12px;
-  }
   .adm-user-credits__form {
-    gap: 14px;
-  }
-  .adm-user-credits__balance-preview {
-    flex-wrap: wrap;
     gap: 12px;
-    padding: 12px;
   }
-  .adm-user-credits__balance-preview > .chip {
-    margin-inline-start: 0;
-  }
-  .adm-user-credits__form-footer {
-    align-items: stretch;
-    flex-direction: column;
-  }
-  .adm-user-credits__form-footer > .button {
+  .adm-user-credits__form-footer > .adm-user-credits__submit {
     width: 100%;
   }
 }

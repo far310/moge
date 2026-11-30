@@ -170,6 +170,51 @@ test("上传窗口默认保留原文件，取消不修改，裁剪由用户主�
   expect((await saved(page)).photo).not.toBe(source);
 });
 
+/** 固定状态刷新后保留，分页中解锁可直接拖拽坐标与尺寸。 */
+test("证件照图钉固定拖动并可在分页预览解锁", async ({ page }) => {
+  await openEditor(page);
+  await upload(page);
+  const photo = page.locator("#editor-paper > .resume-photo");
+  await photo.focus();
+  const pin = page.getByRole("button", { name: "固定证件照" });
+  const pinBefore = (await pin.boundingBox())!;
+  await pin.click();
+  await expect(page.getByRole("button", { name: "解锁证件照" })).toHaveAttribute("aria-pressed", "true");
+  expect((await page.getByRole("button", { name: "解锁证件照" }).boundingBox())!.x).toBeCloseTo(pinBefore.x, 0);
+  const pinned = await photo.boundingBox();
+  await dragBy(page, photo, -90, 80);
+  expect(await photo.boundingBox()).toEqual(pinned);
+  await expect.poll(async () => (await saved(page)).photoLocked).toBe(true);
+  await page.reload();
+  await expect(page.getByRole("button", { name: "解锁证件照" })).toBeVisible();
+  await page.getByTestId("markdown-source").fill("# 林墨\n\n" +
+    Array.from({ length: 100 }, (_, index) => `第 ${index + 1} 项说明。\n\n`).join(""));
+  const paged = page.locator(".editor-paper-sheet").first().locator("[data-paged-photo]");
+  const pagedPhoto = paged.locator(".resume-photo");
+  await paged.getByRole("button", { name: "解锁证件照" }).click();
+  await expect.poll(async () => (await saved(page)).photoLocked).toBe(false);
+  const before = (await pagedPhoto.boundingBox())!;
+  await dragBy(page, pagedPhoto, -45, 34);
+  await expect.poll(async () => (await pagedPhoto.boundingBox())!.x - before.x).toBeCloseTo(-45, 0);
+  await expect.poll(async () => (await pagedPhoto.boundingBox())!.y - before.y).toBeCloseTo(34, 0);
+  await pagedPhoto.focus();
+  const side = paged.getByRole("button", { name: "从右边拉伸证件照" });
+  const movedWidth = (await pagedPhoto.boundingBox())!.width;
+  const previousScale = (await saved(page)).photoScale;
+  await dragBy(page, side, 13, 0);
+  await expect.poll(async () => (await pagedPhoto.boundingBox())!.width - movedWidth).toBeCloseTo(13, 0);
+  await expect.poll(async () => (await saved(page)).photoScale).toBeGreaterThan(previousScale);
+  const savedPosition = (await saved(page)).photoPosition;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.reload();
+  await page.getByRole("radio", { name: "预览", exact: true }).click();
+  await expect(pagedPhoto).toHaveAttribute("data-movable", "true");
+  await pagedPhoto.press("Shift+ArrowLeft");
+  await expect.poll(async () => (await saved(page)).photoPosition?.x).toBeCloseTo(savedPosition!.x - 10, 0);
+  await page.getByRole("button", { name: "连续排版", exact: true }).click();
+  await expect(photo).toHaveAttribute("data-movable", "true");
+});
+
 test("预览可移动并独立拉伸宽高，八个手柄锚定对边，刷新及导出保留尺寸", async ({
   page,
 }, testInfo) => {
@@ -272,6 +317,12 @@ test("拉宽拉高和整体放大没有倍数或纸张尺寸上限，超大照�
   page,
 }) => {
   await openEditor(page);
+  // 超高照片的下边会跨出单页，先显式选中连续预览再验证尺寸无上限。
+  const source = page.getByTestId("markdown-source");
+  await source.fill("# 林墨\n\n" +
+    Array.from({ length: 80 }, (_, index) => `第 ${index + 1} 项说明。\n\n`).join(""));
+  await page.getByRole("button", { name: "连续排版", exact: true }).click();
+  await source.fill("# 林墨\n产品设计师\n\n## 工作经历\n让复杂的信息变得清楚。");
   const original = await upload(page);
   const photo = page.locator("#editor-paper > .resume-photo");
   await dragBy(page, photo, -450, 30);

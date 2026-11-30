@@ -50,7 +50,7 @@ import {
   type TextAlign,
 } from "./tiptap-ui/text-align-button/use-text-align";
 
-/** 以标题菜单相同的图标和箭头渲染工具栏下拉入口。 */
+/** 渲染工具栏下拉入口，菜单挂载到浮层后仍使用编辑器的行内布局。 */
 function ToolbarMenu({
   label,
   icon,
@@ -84,7 +84,10 @@ function ToolbarMenu({
           <ChevronDownIcon className="tiptap-button-dropdown-small" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent data-keep-layout-selection={keepLayoutSelection || undefined}>{children}</DropdownMenuContent>
+      <DropdownMenuContent
+        className="simple-editor-context-menu"
+        data-keep-layout-selection={keepLayoutSelection || undefined}
+      >{children}</DropdownMenuContent>
     </DropdownMenu>
   );
 }

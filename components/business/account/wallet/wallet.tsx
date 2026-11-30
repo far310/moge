@@ -1,5 +1,7 @@
 "use client";
 import loadingStyles from "./loading.module.scss";
+// 钱包入口可出现在工作台封面和弹窗，随控件加载共用布局。
+import "../styles/wallet.scss";
 import dynamic from "next/dynamic";
 import { useState } from "react";
 import { Button, Dropdown, Label } from "@heroui/react";
@@ -16,7 +18,8 @@ const Runtime = dynamic(() => import("./wallet-runtime"), {
   ssr: false,
   loading: () => null,
 });
-const WalletIdentity = dynamic(() => import("./wallet-identity"), {
+/** 仅在客户端加载 Reown 钱包头像，供顶栏及账号封面使用。 */
+export const WalletIdentity = dynamic(() => import("./wallet-identity"), {
   ssr: false,
   loading: () => (
     <span className={loadingStyles.placeholder} aria-hidden="true" />
@@ -29,11 +32,15 @@ export function WalletControl({
   order,
   onPaid,
   compact = false,
+  showIdentity = true,
+  paymentPending = false,
   appearance,
 }: {
   order?: PayOrder;
   onPaid?: (hash: string) => void;
   compact?: boolean;
+  showIdentity?: boolean;
+  paymentPending?: boolean;
   appearance?: "admin-login";
 }) {
   const session = useSession(),
@@ -86,7 +93,11 @@ export function WalletControl({
             className={styles.trigger}
             aria-label="账号与作品菜单"
           >
-            <WalletIdentity wallet={user.wallet} />
+            {showIdentity ? (
+              <WalletIdentity wallet={user.wallet} />
+            ) : (
+              <span>账号操作</span>
+            )}
             <span
               className={styles.credits}
               aria-label={`我的积分：${user.credits ?? 0}`}
@@ -140,6 +151,7 @@ export function WalletControl({
             </Dropdown.Menu>
           </Dropdown.Popover>
         </Dropdown>
+        {status.data?.wallet && <Runtime compact />}
       </div>
     );
   if (compact && (status.isPending || session.isPending))
@@ -173,6 +185,12 @@ export function WalletControl({
         </Button>
       </div>
     );
+  if (!status.data?.wallet && order)
+    return (
+      <p className="platform-unavailable">
+        当前无法从站内发起钱包支付。已完成付款可补验到账。
+      </p>
+    );
   if (!status.data?.wallet)
     return (
       <div className="platform-unavailable">
@@ -189,13 +207,15 @@ export function WalletControl({
     );
   return (
     // 后台用纵向布局隔开身份、签名与退出操作。
-    <div className={adminLogin ? "grid gap-2" : "wallet-controls"}>
+    <div className={adminLogin ? "grid gap-2" : "wallet-control-flow"}>
       {runtimeRequested ? (
         <Runtime
           order={order}
           onPaid={onPaid}
           compact={compact}
           autoLogin={autoLogin}
+          showIdentity={showIdentity}
+          paymentPending={paymentPending}
           appearance={appearance}
         />
       ) : (
@@ -212,7 +232,7 @@ export function WalletControl({
           <span>连接钱包并登录</span>
         </Button>
       )}
-      {session.data?.user && !compact && (
+      {session.data?.user && !compact && !order && (
         <Button
           variant="ghost"
           className={

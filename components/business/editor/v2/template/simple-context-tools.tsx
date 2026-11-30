@@ -16,13 +16,13 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 type SurfaceToolsProps = { editor: Editor; surface: HTMLElement };
 
 /** 将工具浮在选中对象旁边；滚出正文或被粘性工具栏遮住时不截获点击。 */
-export function ContextToolPosition({ surface, reference, placement, children }: {
+export function ContextToolPosition({ surface, boundary = surface.closest<HTMLElement>(".rich-scroll") ?? undefined, reference, placement, children }: {
   surface: HTMLElement;
+  boundary?: HTMLElement;
   reference: Element | VirtualElement;
   placement: Placement;
   children: ReactNode;
 }) {
-  const boundary = surface.closest<HTMLElement>(".rich-scroll") ?? undefined;
   const { refs, floatingStyles, middlewareData, isPositioned } = useFloating({
     placement,
     strategy: "fixed",

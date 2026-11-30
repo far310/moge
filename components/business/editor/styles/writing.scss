@@ -530,6 +530,11 @@ body:has(.editor-page .editor-body[data-resize-phase="dragging"]) {
     0 1px 3px #1722380a;
   }
 
+  /* 分页时给每一张纸独立投影，页间留白与预览区背景一致。 */
+  .paper-paged-viewport {
+    box-shadow: none;
+  }
+
   .paper-bottom-note {
   font-size: 11px;
   color: #9aa1af;

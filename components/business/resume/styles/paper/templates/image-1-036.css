@@ -1,0 +1,57 @@
+/* 原图 1-036。独立纸面样式按参考图的布局、色块与网格边界制作。 */
+.resume-paper {
+  color: #2e3d50;
+  padding: 0;
+  background-image: radial-gradient(circle, transparent 5px, #828b96 5px 7px, transparent 7px), radial-gradient(circle, transparent 5px, #828b96 5px 7px, transparent 7px), radial-gradient(circle, transparent 5px, #828b96 5px 7px, transparent 7px), linear-gradient(#cbced3, #cbced3), linear-gradient(#cbced3, #cbced3), linear-gradient(#cbced3, #cbced3), linear-gradient(#cbced3, #cbced3), linear-gradient(to right, #2e3d50 calc(100% * var(--resume-left-ratio)), #ffffff calc(100% * var(--resume-left-ratio)));
+  background-position: right 42px bottom 29px, right 69px bottom 29px, right 96px bottom 29px, center top 14px, center bottom 23px, left 17px top 15px, right 17px top 15px, top center;
+  background-repeat: no-repeat;
+  background-size: 14px 14px, 14px 14px, 14px 14px, calc(100% - 36px) 2px, calc(100% - 36px) 2px, 2px calc(100% - 39px), 2px calc(100% - 39px), 100% 100%;
+}
+.resume-paper h1 {
+  color: #2e3d50;
+  font-size: 29px;
+  text-align: left;
+  font-weight: 700;
+  letter-spacing: 1px;
+}
+.resume-paper h3 {
+  color: #2e3d50;
+  margin: 7px 0 3px;
+}
+.resume-paper p, .resume-paper li {
+  margin-block: 3px;
+}
+.resume-paper h2 {
+  color: #2e3d50;
+  font-size: 14px;
+  font-weight: 700;
+  padding-bottom: 4px;
+  margin: 19px 0 7px;
+  border-bottom: 1px solid #2e3d50;
+}
+.resume-paper h2 .resume-icon-inline {
+  color: #2e3d50;
+  padding-right: 4px;
+}
+.resume-paper .resume-two-column {
+  --resume-column-gap: 0px;
+}
+.resume-paper .resume-two-column [data-column="left"] {
+  padding: 32px 24px 46px 38px;
+  border-right: 1px solid #b6bbc2;
+  color: #fbfcfd;
+  padding-top: 159px;
+}
+.resume-paper .resume-two-column [data-column="right"] {
+  padding: 32px 34px 46px 23px;
+}
+.resume-paper .resume-two-column [data-column="left"] :is(h1, h2, h3, a) {
+  color: #fbfcfd;
+  background-image: none;
+}
+.resume-paper .resume-photo-space {
+  display: none;
+}
+.resume-paper .resume-photo {
+  border-radius: 50%;
+}

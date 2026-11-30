@@ -4,6 +4,8 @@ import { z } from "zod";
 import { resumeTitle } from "./resume-title";
 import { resumeMarkdownLimit } from "../markdown/image";
 import { paperSizeIds } from "../rendering/paper";
+import { isPaperImage, paperDecorationLimit } from "../rendering/paper-images";
+import { normalizeCollectionMarkdown } from "../markdown/collection-import";
 export const pluginIds = [
   "check",
   "fit",
@@ -15,12 +17,39 @@ export const pluginIds = [
   "size",
   "css",
 ] as const;
+/** 框的手动宽高以未缩放的像素保存，高度作为正文框的下限。 */
+const sectionBoxSize = {
+  widthPx: z.number().int().positive().optional(),
+  height: z.number().int().positive().optional(),
+};
+
+/** 校验随纸张外观保存的位图，限制单图大小以兼容现有保存通道。 */
+const paperImageSchema = z.string().refine(isPaperImage);
+
+/** 证件照和装饰图使用相同的旋转与翻转格式。 */
+const paperImageTransform = z.object({
+  rotation: z.number().min(0).lt(360),
+  flipX: z.boolean(),
+  flipY: z.boolean(),
+  frameAngle: z.literal([0, 90, 270]).optional(),
+});
+
+/** 纸面图片的定位和透明度以百分比保存。 */
+const paperPercent = z.number().min(0).max(100);
+
+/** 简历外观随本地、云端、模板及分享快照保存，旧稿可缺省自由布局和纸张图片。 */
 export const appearanceSchema = z.object({
   theme: z.string().default("moge"),
+  // 模板工作台记录基础样式选项，切回自定义时从草稿取回曾使用的样式。
+  templateBaseStyle: z.enum(["custom", "preset"]).optional(),
   layout: z
     .enum(["classic", "minimal", "line", "serif", "bold", "columns"])
     .optional(),
   // 内置纸样通过固定标识应用专属排版，随简历和发布快照保存。
+  // 仅用于读取旧版图集简历，读取后会迁移到普通 Markdown 和外观字段。
+  collectionId: z.string().regex(/^[1-5]-\d{3}$/).optional(),
+  collectionPrimary: z.string().regex(/^p\d+$/).optional(),
+  collectionPhotos: z.record(z.string().regex(/^p\d+$/), z.string()).optional(),
   paperVariant: z.enum(["gold-studio", "formal-line", "navy-sidebar", "blue-card", "campus-pop", "green-story", "ribbon-sidebar", "ink-ribbon", "consultant"]).nullable().optional(),
   // 旧字段仍表示右栏占比，放宽取值后可让左右任一栏较宽。
   sidebarWidth: z.number().int().min(sidebarWidth.min).max(sidebarWidth.max).optional(),
@@ -28,6 +57,18 @@ export const appearanceSchema = z.object({
   columnWidths: z
     .record(z.string(), z.number().int().min(100 - sidebarWidth.max).max(100 - sidebarWidth.min))
     .optional(),
+  // 固定状态随已放置章节保存；只调尺寸的章节继续留在原有排版中。
+  sectionPositions: z.record(z.string(), z.union([
+    z.object({
+      x: z.number().min(0).max(1),
+      y: z.number().min(0),
+      width: z.number().gt(0).max(1).optional(),
+      locked: z.boolean().optional(),
+      ...sectionBoxSize,
+    }),
+    z.object({ ...sectionBoxSize, x: z.never().optional(), y: z.never().optional() })
+      .refine(({ widthPx, height }) => widthPx !== undefined || height !== undefined),
+  ])).optional(),
   color: z
     .string()
     .regex(/^#[0-9a-f]{6}$/i)
@@ -41,17 +82,38 @@ export const appearanceSchema = z.object({
     .string()
     .regex(/^#[0-9a-f]{6}$/i)
     .default("#ffffff"),
+  // 背景图与装饰图独立于正文，尺寸和位置按纸张百分比保存。
+  paperBackground: paperImageSchema.nullable().optional(),
+  paperBackgroundStyle: z.object({
+    fit: z.enum(["cover", "contain"]),
+    x: paperPercent,
+    y: paperPercent,
+    zoom: z.number().min(100).max(300),
+    opacity: paperPercent,
+  }).optional(),
+  paperDecorations: z.array(z.object({
+    id: z.string().uuid(),
+    name: z.string().max(120),
+    src: paperImageSchema,
+    x: paperPercent,
+    y: paperPercent,
+    width: z.number().min(5).max(100),
+    height: z.number().min(2).max(500).optional(),
+    ratio: z.number().positive().optional(),
+    orientation: paperImageTransform.optional(),
+    // 旧稿和新添加的装饰图缺省时都画在文字下方。
+    layer: z.enum(["behind", "front"]).optional(),
+    // 图钉固定单张装饰的纸面位置、尺寸和方向。
+    locked: z.boolean().optional(),
+  })).max(paperDecorationLimit).optional(),
   fit: z.boolean().default(false),
   photo: z.string().default(""),
   photoScale: z.number().min(0.25).default(1),
   photoScaleY: z.number().min(0.25).nullable().default(null),
+  // 旧简历缺省时仍可拖动证件照。
+  photoLocked: z.boolean().optional(),
   // 自由旋转保留小数角度和起始框方向，旧简历仍可缺省。
-  photoTransform: z.object({
-    rotation: z.number().min(0).lt(360),
-    flipX: z.boolean(),
-    flipY: z.boolean(),
-    frameAngle: z.literal([0, 90, 270]).optional(),
-  }).optional(),
+  photoTransform: paperImageTransform.optional(),
   photoPosition: z
     .object({
       x: z.number().min(0),
@@ -182,7 +244,28 @@ export function restoreSnapshot(
   };
 }
 export function parseLibrary(raw: string): Library {
-  return librarySchema.parse(JSON.parse(raw));
+  return migrateCollectionLibrary(librarySchema.parse(JSON.parse(raw)));
+}
+
+/** 将早期坐标覆盖式图集简历一次性转为平台原生 Markdown。 */
+export function migrateCollectionLibrary(library: Library): Library {
+  const migrateResume = (resume: Resume): Resume => {
+    if (!resume.appearance.collectionId) return resume;
+    const { collectionId: _id, collectionPrimary: _primary, collectionPhotos: _photos, ...appearance } = resume.appearance;
+    return {
+      ...resume,
+      markdown: normalizeCollectionMarkdown(resume.markdown, resume.title),
+      appearance,
+    };
+  };
+  return {
+    ...library,
+    resumes: library.resumes.map(migrateResume),
+    history: Object.fromEntries(Object.entries(library.history).map(([id, snapshots]) => [
+      id,
+      snapshots.map((snapshot) => ({ ...snapshot, resume: migrateResume(snapshot.resume) })),
+    ])),
+  };
 }
 export function fileName(title: string) {
   return title.replace(/[<>:"/\\|?*\u0000-\u001f]/g, "_").trim() || "墨格简历";

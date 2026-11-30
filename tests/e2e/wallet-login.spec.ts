@@ -116,7 +116,9 @@ async function setupWallet(page: Page, rejectFirstSignature = false) {
   return verifications;
 }
 
-test("连接钱包后自动签名登录，桌面与手机入口清晰可见", async ({ page }) => {
+test("连接钱包后自动签名登录，桌面与手机入口清晰可见", async ({
+  page,
+}, testInfo) => {
   const verifications = await setupWallet(page);
   await page.goto("/resumes", { waitUntil: "domcontentloaded" });
   const login = page.locator(".workspace-top").getByRole("button", {
@@ -130,7 +132,9 @@ test("连接钱包后自动签名登录，桌面与手机入口清晰可见", as
   });
   expect(colors.background).not.toBe("rgba(0, 0, 0, 0)");
   expect(colors.color).not.toBe(colors.background);
-  await page.screenshot({ path: "outputs/ui-review/wallet-login-desktop.png" });
+  await page.screenshot({
+    path: testInfo.outputPath("wallet-login-desktop.png"),
+  });
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(login).toBeVisible();
   expect(
@@ -138,7 +142,9 @@ test("连接钱包后自动签名登录，桌面与手机入口清晰可见", as
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   ).toBe(true);
-  await page.screenshot({ path: "outputs/ui-review/wallet-login-mobile.png" });
+  await page.screenshot({
+    path: testInfo.outputPath("wallet-login-mobile.png"),
+  });
   await login.click();
   await page
     .getByText("MetaMask", { exact: true })
@@ -149,13 +155,11 @@ test("连接钱包后自动签名登录，桌面与手机入口清晰可见", as
   ).toBeVisible({
     timeout: 45000,
   });
-  const account = page.locator(".workspace-account-trigger");
+  const account = page.getByRole("button", { name: "账号与作品菜单" });
   await expect(
     account.getByRole("img", { name: "钱包头像", exact: true }),
   ).toBeVisible();
-  await expect(account.locator(".workspace-account-network")).toHaveText(
-    "Base",
-  );
+  await expect(account.getByText("Base", { exact: true })).toHaveText("Base");
   const walletBounds = await account.boundingBox();
   expect(walletBounds!.x + walletBounds!.width).toBeLessThanOrEqual(390);
   await page.screenshot({ path: "/private/tmp/moge-account-mobile.png" });
@@ -173,6 +177,10 @@ test("连接钱包后自动签名登录，桌面与手机入口清晰可见", as
           .mockWalletState.signatures,
     ),
   ).toBe(1);
+  // 硬刷新后，顶栏在钱包重连期间仍显示该地址最近实际连接的 Base。
+  await page.reload();
+  await expect(account.getByText("Base", { exact: true })).toBeVisible();
+  await expect(account.locator('img[src="/chains/base.png"]')).toBeVisible();
 });
 
 test("后台钱包可管理，取消签名后可在手机上直接重试", async ({ page }) => {
@@ -224,7 +232,9 @@ test("后台钱包可管理，取消签名后可在手机上直接重试", async
   await page.getByRole("heading", { name: "平台管理登录" }).click();
   const screenshotDir = process.env.MOGE_ADMIN_SCREENSHOT_DIR;
   if (screenshotDir)
-    await page.screenshot({ path: `${screenshotDir}/admin-wallet-desktop.png` });
+    await page.screenshot({
+      path: `${screenshotDir}/admin-wallet-desktop.png`,
+    });
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(retry).toBeInViewport();
   await expect(manage).toBeInViewport();
@@ -246,4 +256,101 @@ test("后台钱包可管理，取消签名后可在手机上直接重试", async
           .mockWalletState.signatures,
     ),
   ).toBe(2);
+});
+
+/** 账号页等待签名时，主身份使用真实钱包头像，签名操作只出现一次。 */
+test("账号页签名状态共用钱包头像与链徽标", async ({ page }, testInfo) => {
+  const verifications = await setupWallet(page, true);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/account");
+  const identity = page.getByRole("region", { name: "账号信息" });
+  await identity
+    .getByRole("button", { name: "连接钱包并登录", exact: true })
+    .click();
+  await page
+    .getByText("MetaMask", { exact: true })
+    .first()
+    .click({ timeout: 30000 });
+  await expect(
+    identity.getByRole("status").filter({ hasText: "等待钱包签名…" }),
+  ).toBeVisible();
+  await expect(
+    identity.getByRole("img", { name: "钱包头像", exact: true }),
+  ).toHaveCount(1);
+  await expect(identity.locator('img[src="/chains/base.png"]')).toBeVisible();
+  await expect(
+    identity.getByText("请在钱包中确认登录签名。这一步无需付款。"),
+  ).toBeVisible();
+  await page.screenshot({
+    path: testInfo.outputPath("account-signing-mobile.png"),
+  });
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        Boolean(
+          (window as unknown as { mockWalletState: MockWalletState })
+            .mockWalletState.rejectSignature,
+        ),
+      ),
+    )
+    .toBe(true);
+  await page.evaluate(() =>
+    (
+      window as unknown as { mockWalletState: MockWalletState }
+    ).mockWalletState.rejectSignature?.(),
+  );
+  await expect(
+    identity.getByRole("button", { name: "签名并登录", exact: true }),
+  ).toBeVisible();
+  expect(verifications).toHaveLength(0);
+});
+
+/** 直接打开作者页时，取消签名后的钱包身份和重试按钮仍能使用共用布局。 */
+test("原创模板封面并排显示钱包身份和登录操作", async ({ page }, testInfo) => {
+  await setupWallet(page, true);
+  await page.goto("/my-templates");
+  const cover = page.getByRole("region", { name: "发布你的原创版式" });
+  await cover.getByRole("button", { name: "连接钱包并登录" }).click();
+  await page.getByText("MetaMask", { exact: true }).first().click();
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const { mockWalletState } = window as unknown as {
+          mockWalletState: MockWalletState;
+        };
+        return Boolean(mockWalletState.rejectSignature);
+      }),
+    )
+    .toBe(true);
+  await page.evaluate(() => {
+    const { mockWalletState } = window as unknown as {
+      mockWalletState: MockWalletState;
+    };
+    mockWalletState.rejectSignature?.();
+  });
+
+  const identity = cover.locator(".wallet-connected-identity");
+  const avatar = identity.getByRole("img", { name: "钱包头像" });
+  const connectedAddress = identity.locator(`[title="${address}"]`);
+  const retry = cover.getByRole("button", { name: "签名并登录" });
+  await expect(retry).toBeVisible();
+  for (const width of [1440, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    const identityBox = (await identity.boundingBox())!;
+    const avatarBox = (await avatar.boundingBox())!;
+    const buttonBox = (await retry.boundingBox())!;
+    const addressBox = (await connectedAddress.boundingBox())!;
+    expect(addressBox.x).toBeGreaterThanOrEqual(avatarBox.x + avatarBox.width);
+    expect(buttonBox.x).toBeGreaterThanOrEqual(identityBox.x + identityBox.width);
+    const buttonCenter = buttonBox.y + buttonBox.height / 2;
+    const identityCenter = identityBox.y + identityBox.height / 2;
+    expect(Math.abs(buttonCenter - identityCenter)).toBeLessThan(1);
+    expect(buttonBox.height).toBeGreaterThanOrEqual(44);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(width);
+    await cover.screenshot({
+      path: testInfo.outputPath(`author-wallet-${width}.png`),
+    });
+  }
 });

@@ -6,7 +6,9 @@ import {
   CalendarDays,
   Code2,
   Earth,
+  File,
   FileText,
+  Folder,
   GraduationCap,
   Globe2,
   Heart,
@@ -34,6 +36,7 @@ type ResumeIconDefinition = {
   Icon: LucideIcon;
 };
 
+/** Markdown 与可视化编辑器的图标库，按用途提供中文名称。 */
 export const resumeIconDefinitions: ResumeIconDefinition[] = [
   { name: "email", label: "邮箱", category: "联系", Icon: Mail },
   { name: "phone", label: "电话", category: "联系", Icon: Phone },
@@ -52,6 +55,8 @@ export const resumeIconDefinitions: ResumeIconDefinition[] = [
   { name: "code", label: "代码", category: "经历", Icon: Code2 },
   { name: "user", label: "个人", category: "经历", Icon: UserRound },
   { name: "users", label: "团队", category: "经历", Icon: UsersRound },
+  { name: "folder", label: "项目文件夹", category: "经历", Icon: Folder },
+  { name: "file", label: "文件", category: "经历", Icon: File },
   { name: "github", label: "GitHub", category: "社交", Icon: GitBranch },
   {
     name: "linkedin",
@@ -71,10 +76,12 @@ export const resumeIconDefinitions: ResumeIconDefinition[] = [
   { name: "sparkles", label: "亮点", category: "成就", Icon: Sparkles },
 ];
 
+/** 按短码查询图标定义，供纸面与编辑器复用。 */
 export const resumeIconMap = Object.fromEntries(
   resumeIconDefinitions.map((item) => [item.name, item]),
 ) as Record<ResumeIconName, ResumeIconDefinition>;
 
+/** 渲染指定名称的内置图标，未登记名称返回空。 */
 export function ResumeIcon({
   name,
   size = 16,
@@ -86,7 +93,9 @@ export function ResumeIcon({
   className?: string;
   style?: React.CSSProperties;
 }) {
-  const definition = resumeIconMap[name as ResumeIconName];
+  const definition = Object.hasOwn(resumeIconMap, name)
+    ? resumeIconMap[name as ResumeIconName]
+    : undefined;
   if (!definition) return null;
   const Icon = definition.Icon;
   return <Icon aria-hidden="true" size={size} className={className} style={style} />;

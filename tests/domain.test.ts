@@ -10,6 +10,9 @@ import { checkMarkdown, fixIssues } from "../features/resume/markdown/checker";
 import { createPaperBaseCss, scopePaperBaseCss } from "../features/resume/rendering/paper-styles";
 import { splitLayout, scopeCss } from "../features/resume/markdown/markdown";
 import { templates } from "../features/templates/config/templates";
+import { collectionTemplates } from "../server/services/templates/collection/catalog";
+import { readResumeTable, resumeTableLanguage } from "../features/resume/markdown/table";
+import { readFileSync } from "node:fs";
 import { getPaperSize, paperSizes } from "../features/resume/rendering/paper";
 describe("简历备份与恢复", () => {
   it("恢复时先保护当前状态，并保留稳定的简历身份", () => {
@@ -100,12 +103,25 @@ describe("内容解析与纠错", () => {
       "## JavaScript\n熟练掌握 TypeScript 和 JavaScript",
     );
   });
-  it("模板每一份都有岗位、主题和有效内容", () => {
-    expect(new Set(templates.map((t) => t.id)).size).toBe(12);
-    for (const t of templates) {
-      expect(t.markdown).toContain("# 墨格");
-      expect(t.markdown).toContain("## 教育背景");
-      expect(t.color).toMatch(/^#[a-f0-9]{6}$/);
+  /** 通用、首批参考和逐张筛选的纸样都依赖同一原生目录约束。 */
+  it("模板符合筛选清单，ID 唯一，纸面样式和表格可解析", () => {
+    const catalog = [...templates, ...collectionTemplates];
+    expect(new Set(catalog.map((t) => t.id)).size).toBe(catalog.length);
+    const screening = readFileSync("server/services/templates/collection/screening.tsv", "utf8")
+      .trim().split("\n").slice(1).map((line) => line.split("\t"));
+    const included = screening.filter(([, code]) => !["c", "k", "x"].includes(code));
+    expect(screening).toHaveLength(661);
+    expect(collectionTemplates.map(({ id }) => id)).toEqual(included.map(([source]) => "image-" + source));
+    for (const t of catalog) {
+      expect(t.role, t.id).toBeTruthy();
+      expect(t.theme, t.id).toBeTruthy();
+      expect(t.markdown, t.id).toMatch(/^#\s+\S/m);
+      expect(t.color, t.id).toMatch(/^#[a-f0-9]{6}$/);
+    }
+    for (const t of collectionTemplates) {
+      expect(scopePaperBaseCss(t.publishedAppearance?.baseCss ?? ""), t.id).not.toBe("");
+      const tableJson = t.markdown.split(resumeTableLanguage + "\n")[1]?.split("\n")[0];
+      if (tableJson) expect(readResumeTable(tableJson), t.id).not.toBeNull();
     }
   });
   it("自定义样式限定到简历，屏蔽外部资源与页面定位", () => {
@@ -121,6 +137,10 @@ describe("内容解析与纠错", () => {
     ).not.toContain("example.com");
     expect(scopeCss("~ .platform-panel {color:red}")).toBe("");
     expect(scopeCss("h2 {color:blue}")).toContain("color:blue");
+    // 根节点与后代选择器都必须限定在传入的纸张实例内。
+    const scope = '.resume-paper[data-resume-style="sample"]';
+    expect(scopeCss(".resume-paper, .resume-paper > h2, p { color: blue }", scope))
+      .toBe(`${scope},${scope} > h2,${scope} p{color:blue}`);
   });
   /** 基础编辑记录差异，并阻止选择器越过当前纸面。 */
   it("基础样式仅保存改动并限定在当前纸面", () => {
@@ -133,6 +153,17 @@ describe("内容解析与纠错", () => {
     expect(scopePaperBaseCss(after!, ".paper-a")).toBe(":is(.resume-paper h2):where(.paper-a, .paper-a *){font-size:1.3em;}");
     expect(scopePaperBaseCss("h2), body, :is(h2 { color: red; }")).toBe("");
     expect(scopePaperBaseCss('h2 { background: image-set("x"); color: blue; }')).not.toContain("image-set");
+    // 只允许平台专用目录中的单张 PNG 装饰。
+    expect(scopePaperBaseCss('.resume-paper { background-image: url("/templates/decorations/1-009.png"); }'))
+      .toContain("/templates/decorations/1-009.png");
+    expect(scopePaperBaseCss('.resume-paper { background-image: url("https://example.com/photo.png"); }')).toBe("");
+    expect(scopePaperBaseCss('.resume-paper { background-image: url("/templates/decorations/../sample-portrait.png"); }')).toBe("");
+    // 装饰可叠在同一纸面的栏底渐变上，后续层也须满足静态 CSS 规则。
+    const decoration = 'url("/templates/decorations/1-006.png")';
+    expect(scopePaperBaseCss(`.resume-paper { background-image: ${decoration}, linear-gradient(white, #ddeeff); }`))
+      .toContain(`${decoration}, linear-gradient(white, #ddeeff)`);
+    expect(scopePaperBaseCss(`.resume-paper { background-image: ${decoration}, url("https://example.com/photo.png"); }`))
+      .toBe("");
   });
 });
 

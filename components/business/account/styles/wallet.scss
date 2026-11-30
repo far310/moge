@@ -1,28 +1,32 @@
-/* 钱包连接、登录动作和账户状态。 */
+/* 钱包身份与登录动作并排，空间不足时以完整的控件为单位换行。 */
+.wallet-control-flow,
 .wallet-controls {
   display: flex;
   align-items: center;
-  gap: 9px;
   flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
 }
 
-.wallet-login-button.button {
-  background: var(--button-bg);
-  color: var(--button-fg);
+.wallet-connected-identity {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  max-width: 100%;
+  padding: 4px 9px 4px 4px;
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--foreground);
+}
+
+/* 正文入口保持触控高度，顶栏继续使用紧凑按钮。 */
+.wallet-controls:not(.wallet-controls-compact) .wallet-login-button.button {
   min-height: 44px;
-  padding: 10px 18px;
+  height: auto;
+  padding: 8px 14px;
   gap: 8px;
   border-radius: 10px;
   font-size: 14px;
   font-weight: 600;
-  white-space: nowrap;
-  box-shadow: 0 3px 10px color-mix(in oklab, var(--accent) 20%, transparent);
-}
-
-.wallet-login-button.button:hover {
-  background: var(--button-bg-hover);
-}
-
-.wallet-login-button.button[data-pressed="true"] {
-  background: var(--button-bg-pressed);
 }

@@ -1,4 +1,27 @@
 /* 编辑器预览快捷操作、缩放和提示。 */
+.editor-page .preview-panel {
+  /* 浮层定位于预览面板，按钮和描边保持屏幕尺寸，不随纸张缩放。 */
+  position: relative;
+}
+
+/* 高亮覆盖在预览纸面外，保持文字、链接、拖放与打印的原有行为。 */
+.paper-edit-highlight {
+  display: none;
+}
+
+@media screen {
+  .paper-edit-highlight:not([hidden]) {
+    display: block;
+    position: absolute;
+    z-index: 1;
+    pointer-events: none;
+    outline: 2px solid color-mix(in oklab, var(--accent) 58%, transparent);
+    outline-offset: 3px;
+    border-radius: 3px;
+    background-color: color-mix(in oklab, var(--accent) 7%, transparent);
+  }
+}
+
 .studio-fit {
 
   display: inline-flex;
@@ -207,7 +230,7 @@
 
 @container (max-width: 440px) {
 
-  .preview-quick-trigger > span, .preview-quick-trigger > svg:last-child, .preview-photo-trigger > span, .preview-sync .label, .preview-fit-prefix, .zoom-fit-label {
+  .preview-quick-trigger > span, .preview-quick-trigger > svg:last-child, .preview-photo-trigger > span, .zoom-fit-label {
     display: none;
   }
 
@@ -320,5 +343,28 @@
       height: var(--editor-mobile-control-size);
       justify-content: center;
     }
+  }
+}
+
+/* 预览页脚在窄分栏和手机上按控件换行，保留三个开关的完整名称。 */
+.editor-page .preview-panel .preview-footer {
+  height: auto;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  padding: 2px 8px;
+
+  .preview-status {
+    min-width: 0;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0 8px;
+  }
+
+  .studio-fit .switch__content {
+    min-height: var(--editor-mobile-control-size, 28px);
+  }
+
+  .page-size-label {
+    white-space: normal;
   }
 }

@@ -1,0 +1,42 @@
+/* 原图 1-005。通高深蓝左栏、方形证件照和右侧分区。 */
+.resume-paper {
+  padding: 0;
+  background-image: linear-gradient(
+    to right,
+    #29445c calc(100% * var(--resume-left-ratio)),
+    #fff calc(100% * var(--resume-left-ratio))
+  );
+}
+.resume-paper .resume-two-column {
+  --resume-column-gap: 0px;
+}
+.resume-paper .resume-two-column [data-column="left"] {
+  color: #f4f8fc;
+  padding: 224px 18px 42px;
+}
+.resume-paper .resume-two-column [data-column="right"] {
+  padding: 58px 45px 38px 26px;
+}
+.resume-paper .resume-two-column [data-column="left"] h1,
+.resume-paper .resume-two-column [data-column="left"] h2 {
+  color: #fff;
+  border-color: #7896ae;
+}
+.resume-paper .resume-two-column [data-column="left"] h1 {
+  font-size: 27px;
+}
+.resume-paper .resume-two-column [data-column="left"] .resume-icon-inline {
+  color: #c5e0f2;
+}
+.resume-paper .resume-photo {
+  border: 3px solid #6f8ca3;
+  border-radius: 0;
+}
+.resume-paper h2 {
+  margin-top: 25px;
+}
+
+/* 本版已为可拖动照片预留位置，关闭额外的浮动绕排。 */
+.resume-paper .resume-photo-space {
+  display: none;
+}
