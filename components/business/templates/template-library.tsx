@@ -26,11 +26,25 @@ import { Dialog } from "@/components/ui/overlay/dialog";
 import { WalletControl } from "../account/wallet/wallet";
 import { CommunityMarket } from "./community/market";
 import { ResumePaper } from "../resume/resume-paper";
-import { categories, styles } from "@/features/templates/config/templates";
 import type { ResumeTemplate } from "@/types/business/templates/catalog";
 import { defaultAppearance, fileName } from "@/features/resume/model/model";
 import { downloadFile } from "@/lib/browser/download-file";
 import { getPaperSize } from "@/features/resume/rendering/paper";
+
+/** 筛选的全选项使用固定标识，与作者实际保存的分类和风格名称区分。 */
+const allTemplates = "__all_templates__";
+
+/** 从发布目录生成选项，并标识在另一维筛选下没有模板的项。 */
+function catalogFacetOptions(
+  labels: readonly string[],
+  available: ReadonlySet<string>,
+  allLabel: string,
+) {
+  return [
+    { id: allTemplates, label: allLabel },
+    ...labels.map((label) => ({ id: label, label, disabled: !available.has(label) })),
+  ];
+}
 /** 卡片和详情共用发布外观，旧版模板仍兼容关联主题。 */
 function templateAppearance(template: ResumeTemplate) {
   return (
@@ -92,8 +106,8 @@ export function TemplateLibrary() {
   const session = useSession(),
     notice = useNotice();
   const params = useSearchParams();
-  const [category, setCategory] = useState("全部");
-  const [style, setStyle] = useState("全部风格");
+  const [selectedCategory, setCategory] = useState(allTemplates);
+  const [selectedStyle, setStyle] = useState(allTemplates);
   const [search, setSearch] = useState("");
   const [limit, setLimit] = useState(24);
   const [selected, setSelected] = useState<ResumeTemplate | null>(null);
@@ -124,21 +138,32 @@ export function TemplateLibrary() {
       if (template) setTab("platform");
     }
   }, [params, templates]);
+  // 求职方向只用服务端认定的在用字典分类，旧分类不进入筛选项。
+  const categories = Array.from(new Set(templates.flatMap((t) => t.catalogCategory ? [t.catalogCategory] : [])));
+  const styles = Array.from(new Set(templates.map((t) => t.style).filter(Boolean)));
+  const category = categories.includes(selectedCategory) ? selectedCategory : allTemplates;
+  const availableStyles = new Set(
+    templates.filter((t) => category === allTemplates || t.catalogCategory === category).map((t) => t.style),
+  );
+  const style = availableStyles.has(selectedStyle) ? selectedStyle : allTemplates;
+  const availableCategories = new Set(
+    templates.filter((t) => style === allTemplates || t.style === style).flatMap((t) => t.catalogCategory ? [t.catalogCategory] : []),
+  );
   const query = search.trim().toLowerCase();
   const filtered = templates.filter(
     (t) =>
-      (category === "全部" || t.category === category) &&
-      (style === "全部风格" || t.style === style) &&
-      (t.name.toLowerCase().includes(query) ||
-        t.role?.toLowerCase().includes(query)),
+      (category === allTemplates || t.catalogCategory === category) &&
+      (style === allTemplates || t.style === style) &&
+      // 图集来源描述保留中文、英文等原关键词，改分类后仍可搜索。
+      [t.name, t.role, t.category, t.catalogCategory, t.description].some((value) => value?.toLowerCase().includes(query)),
   );
-  const hasFilters = category !== "全部" || style !== "全部风格" || !!query;
+  const hasFilters = category !== allTemplates || style !== allTemplates || !!query;
 
   /** 恢复完整平台目录及其首批结果。 */
   function resetFilters() {
     setSearch("");
-    setCategory("全部");
-    setStyle("全部风格");
+    setCategory(allTemplates);
+    setStyle(allTemplates);
     setLimit(24);
   }
 
@@ -217,7 +242,7 @@ export function TemplateLibrary() {
             <CommunityMarket />
           </Tabs.Panel>
           <Tabs.Panel id="platform">
-            {/* 同一面板内并列两组条件，两者和关键词同时参与筛选。 */}
+            {/* 版式风格用已发布的基础样式名称，与求职方向和关键词一起筛选。 */}
             <section className="template-inline-filter" aria-label="筛选模板">
               <div className="template-facet-row">
                 <span aria-hidden="true">求职方向</span>
@@ -228,13 +253,7 @@ export function TemplateLibrary() {
                     setCategory(value);
                     setLimit(24);
                   }}
-                  options={Array.from(
-                    new Set([
-                      ...categories,
-                      ...templates.map((t) => t.category),
-                    ]),
-                    (label) => ({ id: label, label }),
-                  )}
+                  options={catalogFacetOptions(categories, availableCategories, "全部")}
                 />
               </div>
               <div className="template-facet-row">
@@ -246,10 +265,7 @@ export function TemplateLibrary() {
                     setStyle(value);
                     setLimit(24);
                   }}
-                  options={Array.from(
-                    new Set([...styles, ...templates.map((t) => t.style)]),
-                    (label) => ({ id: label, label }),
-                  )}
+                  options={catalogFacetOptions(styles, availableStyles, "全部风格")}
                 />
               </div>
             </section>
@@ -258,7 +274,7 @@ export function TemplateLibrary() {
               <div className="template-facet-search">
                 <LibrarySearch
                   label="搜索模板"
-                  placeholder="搜索模板"
+                  placeholder="搜索名称、岗位或分类"
                   value={search}
                   onChange={(value) => {
                     setSearch(value);
@@ -300,7 +316,7 @@ export function TemplateLibrary() {
                   <LayoutTemplate size={20} />
                 </span>
                 <h2>没有匹配的模板</h2>
-                <p>试试其他关键词，或调整方向和版式。</p>
+                <p>试试其他关键词，或调整分类和版式。</p>
               </div>
             ) : (
               <div className="template-grid">
@@ -312,7 +328,7 @@ export function TemplateLibrary() {
                     badge={t.premium ? "永久 VIP" : "免费"}
                     details={
                       <>
-                        <span>{t.category}</span>
+                        {t.catalogCategory && <span>{t.catalogCategory}</span>}
                         <span>{t.style}</span>
                       </>
                     }
@@ -408,10 +424,24 @@ export function TemplateLibrary() {
                 <FileText size={17} /> 模板资料
               </div>
               <dl className="template-preview-facts">
-                <div>
-                  <dt>求职方向</dt>
-                  <dd>{selected.category}</dd>
-                </div>
+                {selected.catalogCategory && (
+                  <div>
+                    <dt>求职方向</dt>
+                    <dd>{selected.catalogCategory}</dd>
+                  </div>
+                )}
+                {!selected.catalogCategory && selected.category && (
+                  <div>
+                    <dt>原分类</dt>
+                    <dd>{selected.category}</dd>
+                  </div>
+                )}
+                {selected.role && (
+                  <div>
+                    <dt>适用岗位</dt>
+                    <dd>{selected.role}</dd>
+                  </div>
+                )}
                 <div>
                   <dt>版式风格</dt>
                   <dd>{selected.style}</dd>

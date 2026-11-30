@@ -1,5 +1,21 @@
-import { appearanceSchema } from "@/features/resume/model/model";
-import type { Resume } from "@/types/business/resume/model";
+import { appearanceSchema, defaultAppearance } from "@/features/resume/model/model";
+import { themes } from "@/features/resume/config/themes";
+import type { Appearance, Resume } from "@/types/business/resume/model";
+
+/** 返回编辑器选中的基础样式。旧稿的默认主题仅用于渲染，按自定义处理。 */
+export function templateBaseStyle(
+  appearance: Pick<Appearance, "theme" | "templateBaseStyle" | "paperVariant">,
+) {
+  const preset = themes.find(({ id }) => id === appearance.theme);
+  if (
+    preset &&
+    (appearance.templateBaseStyle === "preset" ||
+      (!appearance.templateBaseStyle &&
+        !appearance.paperVariant &&
+        appearance.theme !== defaultAppearance.theme))
+  ) return preset;
+  return { id: "custom", name: "自定义" } as const;
+}
 
 /** 新建模板使用可替换的示例正文，平台和社区工作台共用同一起点。 */
 export const templateSampleMarkdown =

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { readFile } from "node:fs/promises";
 import { createResume } from "@/features/resume/model/model";
 import { configSchema } from "@/features/admin/settings/schema";
 import { renderCommunityPreview } from "@/server/services/templates/community-preview";
@@ -44,6 +45,7 @@ test("社区模板查找与纸面预览", async ({ page }, testInfo) => {
     active: true,
     unlocked: false,
     own: false,
+    cover: "/api/platform/community/community-1/cover?version=version-1",
   };
 
   await page.route("**/api/platform/auth/session", (route) =>
@@ -61,6 +63,9 @@ test("社区模板查找与纸面预览", async ({ page }, testInfo) => {
   });
   await page.route("**/api/platform/community/community-1/preview*", (route) =>
     route.fulfill({ json: { html: renderCommunityPreview(draft) } }),
+  );
+  await page.route("**/api/platform/community/community-1/cover?*", async (route) =>
+    route.fulfill({ contentType: "image/jpeg", body: await readFile("public/templates/sample-portrait.jpg") }),
   );
 
   await page.goto("/templates");
@@ -83,6 +88,9 @@ test("社区模板查找与纸面预览", async ({ page }, testInfo) => {
   await expect(trigger).toBeVisible();
   // 紧凑排序仍有可访问名称，重建卡片也保留同一模板的纸台压纹。
   const stage = page.locator(".template-folio");
+  // 卡片优先显示发布封面，打开详情后仍可浏览完整纸面。
+  await expect(stage.locator(".template-cover")).toHaveAttribute("src", card.cover!);
+  await expect.poll(() => stage.locator("img").evaluate((img) => (img as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
   const stageStyle = (await stage.getAttribute("style"))!;
   expect(stageStyle).toContain("--folio-impressions");
   const sort = page.getByRole("button", { name: /社区模板排序/ });
@@ -162,6 +170,14 @@ test("我的模板从云端简历创建并提交审核", async ({ page }, testIn
   await page.route("**/api/platform/community/mine", (route) =>
     route.fulfill({ json: [row] }),
   );
+  await page.route("**/api/platform/community/submission-options", (route) =>
+    route.fulfill({ json: [
+      { namespace: "template.role", code: "designer", label: "产品设计师", active: true, metadata: {} },
+      { namespace: "template.category", code: "design", label: "设计创意", active: true, metadata: {} },
+      { namespace: "template.role", code: "通用", label: "通用", active: true, metadata: {} },
+      { namespace: "template.category", code: "通用", label: "通用", active: true, metadata: {} },
+    ] }),
+  );
   await page.route("**/api/platform/resumes", (route) =>
     route.fulfill({
       json: [
@@ -177,8 +193,13 @@ test("我的模板从云端简历创建并提交审核", async ({ page }, testIn
     if (route.request().method() === "PATCH") {
       const payload = route.request().postDataJSON();
       expect(payload.revision).toBe(row.draftRevision);
+      expect(payload.coverImage).toMatch(/^\/9j\//);
+      expect(payload.draft).toMatchObject({ role: "产品设计师", category: "设计创意" });
+      // 更新发布设置时，稿件身份仅由 URL 中的已保存 ID 决定。
+      expect(payload.draft).not.toHaveProperty("id");
       row.draft = payload.draft;
       row.draftRevision += 1;
+      row.hasCover = true;
     }
     return route.fulfill({ json: row });
   });
@@ -234,11 +255,19 @@ test("我的模板从云端简历创建并提交审核", async ({ page }, testIn
   const settings = page.getByRole("dialog", { name: "发布设置" });
   const name = settings.getByRole("textbox", { name: "模板名称" });
   await name.fill("留白 · 产品简历");
+  await expect(settings.getByText("唯一标识", { exact: true })).toHaveCount(0);
+  await expect(settings.getByText("保存时会自动用模板第一页生成封面。")).toBeVisible();
+  await settings.getByRole("button", { name: /^查看全部岗位/ }).click();
+  await expect(page.getByRole("option", { name: "通用", exact: true })).toBeVisible();
+  await page.getByRole("option", { name: "产品设计师" }).click();
+  await settings.getByRole("button", { name: /^查看全部分类/ }).click();
+  await expect(page.getByRole("option", { name: "通用", exact: true })).toBeVisible();
+  await page.getByRole("option", { name: "设计创意", exact: true }).click();
   await settings.getByRole("button", { name: "关闭", exact: true }).last().click();
   await expect(settings).toBeHidden();
   await expect(preview).toBeDisabled();
-  await page.getByRole("button", { name: "保存草稿", exact: true }).click();
-  await preview.click();
+  await page.getByRole("button", { name: "发布设置" }).click();
+  await settings.getByRole("button", { name: "保存并提审" }).click();
   const dialog = page.getByRole("dialog", { name: "公开材料预览" });
   await expect(dialog.getByText("项目经历")).toBeVisible();
   // 点击可见标签，验证触屏操作能更新原生复选框。

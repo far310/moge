@@ -2,17 +2,7 @@ import { themes } from "@/features/resume/config/themes";
 import type { ResumeTemplate } from "@/types/business/templates/catalog";
 import { referenceTemplates } from "./reference-templates";
 
-/** 模板库分类、示例内容和内置目录。 */
-export const categories = [
-  "全部",
-  "开发工程",
-  "产品运营",
-  "设计创意",
-  "数据算法",
-  "应届校招",
-  "职能管理",
-];
-export const styles = ["全部风格", "经典", "极简", "一页纸", "双栏"];
+/** 简历新建和平台内置模板共用的示例正文。 */
 export const sampleMarkdown = `# 墨格
 全栈工程师 / AI 应用工程师
 

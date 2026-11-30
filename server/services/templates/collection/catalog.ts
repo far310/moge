@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { defaultAppearance } from "@/features/resume/model/model";
+import { generalTemplateLabel } from "@/features/templates/config/template-dictionary";
 import type { Appearance } from "@/types/business/resume/model";
 import type { ResumeTemplate } from "@/types/business/templates/catalog";
 import * as samples from "./samples";
@@ -18,6 +19,24 @@ type ImageDesign = {
   markdown: string;
   appearance?: Partial<Appearance>;
 };
+
+/** 新入库图集使用岗位对应的分类，图集原分组继续用于来源描述。 */
+function collectionTemplateCategory(role: string) {
+  switch (role.trim().toLowerCase()) {
+    case "运营专员":
+    case "operations associate":
+      return "产品运营";
+    case "行政专员":
+    case "行政助理":
+      return "人力与行政";
+    case "视觉设计师":
+      return "设计创意";
+    case "财务助理":
+      return "财务与会计";
+    default:
+      return generalTemplateLabel;
+  }
+}
 
 /** 样片使用平台内置肖像，坐标是 A4 纸面像素，可在编辑器中调整。 */
 function portrait(
@@ -237,7 +256,7 @@ function defineTemplate(design: ImageDesign): ResumeTemplate {
     id,
     name: design.name,
     role: design.role,
-    category: design.category,
+    category: collectionTemplateCategory(design.role),
     style: design.style,
     color: design.color,
     theme: "moge",

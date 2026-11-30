@@ -96,12 +96,16 @@ export function templateDictionaryKey(label: string) {
   return label.normalize("NFKC").trim().replace(/\s+/gu, " ").toLowerCase();
 }
 
+/** 新建平台和社区模板共用的岗位及分类默认值。 */
+export const generalTemplateLabel = "通用";
+
 /** 通用字典新增时的基础词条，状态 code 不参与业务状态流转定义。 */
 export const systemDictionaryStarter: Record<
   BuiltInSystemDictionaryNamespace,
   readonly { code: string; label: string }[]
 > = {
   "template.role": [
+    generalTemplateLabel,
     "AI 应用工程师",
     "移动端开发工程师",
     "测试工程师",
@@ -120,6 +124,13 @@ export const systemDictionaryStarter: Record<
     "供应链专员",
   ].map((label) => ({ code: templateDictionaryKey(label), label })),
   "template.category": [
+    generalTemplateLabel,
+    "开发工程",
+    "产品运营",
+    "设计创意",
+    "数据算法",
+    "应届校招",
+    "职能管理",
     "市场营销",
     "销售与客户服务",
     "财务与会计",

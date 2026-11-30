@@ -2,12 +2,13 @@ import { expect, test } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 import { createResume } from "@/features/resume/model/model";
 import { collectionTemplates } from "@/server/services/templates/collection/catalog";
+import type { ResumeTemplate } from "@/types/business/templates/catalog";
 
 /** 平台目录和预览应使用相同的原生纸面，旧 OCR 条目不再对外提供。 */
 test("图片参考模板的卡片与详情共用发布样式", async ({ page, request }, testInfo) => {
   const response = await request.get("/api/templates");
   expect(response.ok()).toBeTruthy();
-  const templates = await response.json();
+  const templates: ResumeTemplate[] = await response.json();
   expect(
     templates.filter(({ id }: { id: string }) =>
       /^collection-[1-5]-\d{3}$/.test(id),
@@ -26,14 +27,34 @@ test("图片参考模板的卡片与详情共用发布样式", async ({ page, re
   const filters = page.getByRole("region", { name: "筛选模板" });
   const directions = filters.getByRole("radiogroup", { name: "求职方向" });
   const styles = filters.getByRole("radiogroup", { name: "版式风格" });
-  // 两组筛选在同一面板内同时可用。
-  await expect(directions.getByRole("radio", { name: "英文简历", exact: true })).toBeInViewport();
+  // 求职方向来自新字典，版式风格选项沿用编辑器的基础样式名称。
+  const general = directions.getByRole("radio", { name: "通用", exact: true });
+  await expect(general).toBeVisible();
+  await expect(directions.getByRole("radio", { name: "英文简历", exact: true })).toHaveCount(0);
+  const categoryOptions = await directions.getByRole("radio").evaluateAll((radios) =>
+    radios.map((radio) => radio.getAttribute("aria-label") ?? ""),
+  );
+  const styleOptions = await styles.getByRole("radio").evaluateAll((radios) =>
+    radios.map((radio) => radio.getAttribute("aria-label") ?? ""),
+  );
+  expect(categoryOptions.sort()).toEqual(["全部", ...new Set(templates.flatMap((t) => t.catalogCategory ? [t.catalogCategory] : []))].sort());
+  expect(styleOptions.sort()).toEqual(["全部风格", ...new Set(templates.map((t) => t.style).filter(Boolean))].sort());
+  await expect(styles.getByRole("radio", { name: "表格版式", exact: true })).toHaveCount(0);
   const firstDirection = directions.getByRole("radio", { name: "全部", exact: true });
-  const lastDirection = directions.getByRole("radio", { name: "多页简历精选", exact: true });
+  const lastDirection = directions.getByRole("radio", { name: "职能管理", exact: true });
   expect((await lastDirection.boundingBox())?.y).toBe((await firstDirection.boundingBox())?.y);
-  await directions.getByRole("radio", { name: "英文简历", exact: true }).click();
-  await expect(directions.getByRole("radio", { name: "英文简历", exact: true })).toBeChecked();
-  await expect(styles.getByRole("radio", { name: "全部风格", exact: true })).toBeChecked();
+  await general.click();
+  await expect(general).toBeChecked();
+  const allStyles = styles.getByRole("radio", { name: "全部风格", exact: true });
+  await expect(allStyles).toBeChecked();
+  // 通用图集使用自定义样式，与极简预设没有交集。
+  const minimal = styles.getByRole("radio", { name: "留白 · 极简", exact: true });
+  await expect(minimal).toBeDisabled();
+  await firstDirection.click();
+  await minimal.click();
+  await expect(general).toBeDisabled();
+  await allStyles.click();
+  await page.getByRole("searchbox", { name: "搜索模板" }).fill("英文简历");
   // 模板卡片展示和纸面一致的英文左侧栏名称。
   const card = page.getByRole("button", { name: /浅蓝左侧栏 · 英文简历/ });
   const thumbnail = page
@@ -81,13 +102,17 @@ test("图片参考模板的卡片与详情共用发布样式", async ({ page, re
   const countBox = (await page.locator(".template-facet-results").getByRole("status").boundingBox())!;
   expect(searchBox.x + searchBox.width).toBeLessThan(countBox.x);
   // 窄屏选项直接换行，手机首屏能看到长分类和搜索条件。
-  await expect(directions.getByRole("radio", { name: "多页简历精选", exact: true })).toBeInViewport();
-  await expect(styles.getByRole("radio", { name: "表格版式", exact: true })).toBeInViewport();
+  await expect(lastDirection).toBeInViewport();
+  await expect(styles.getByRole("radio", { name: "自定义", exact: true })).toBeInViewport();
   await page.screenshot({ path: testInfo.outputPath("platform-mobile.png"), animations: "disabled" });
   await page.setViewportSize({ width: 1440, height: 1000 });
   await card.click();
 
   const dialog = page.getByRole("dialog");
+  await expect(dialog.getByText("求职方向", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("产品运营", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("版式风格", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("自定义", { exact: true })).toBeVisible();
   const paper = dialog.getByTestId("resume-paper");
   await expect(paper.locator(".resume-two-column")).toBeVisible();
   await expect(paper).toHaveCSS("background-image", /rgb\(216, 233, 234\)/);

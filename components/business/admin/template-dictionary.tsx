@@ -3,66 +3,16 @@
 import Link from "next/link";
 import { useId, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Button, ComboBox, FieldError, Input, Label, ListBox, buttonVariants } from "@heroui/react";
+import { Button, buttonVariants } from "@heroui/react";
 import { ArrowDown, ArrowDownUp, ArrowLeft, ArrowUp, BookOpen, ChevronDown, ChevronRight, Folder, FolderTree, PencilLine, Plus } from "lucide-react";
 import { cn } from "cn";
 import { Controller, useForm } from "react-hook-form";
 import { api } from "@/lib/http/platform-client";
 import { LibrarySearch } from "@/components/ui/forms/library-search";
 import { DataGrid, type GridColumn, type GridReorderEvent } from "@/components/ui/table/data-grid";
-import { templateDictionaryNamespace, type SystemDictionaryEntry, type TemplateDictionaryKind } from "@/features/templates/config/template-dictionary";
 import { AdminCheckbox, AdminField, AdminSelect, AdminTextArea } from "./controls";
 import { AdminAlert, AdminDialog, Badge, QueryState, useAdminAction } from "./shared";
 import styles from "./styles/dictionary.module.css";
-
-/** 兼容模板编辑器使用的旧字典响应。 */
-function normalizeDictionaryEntry(value: unknown): SystemDictionaryEntry | null {
-  if (!value || typeof value !== "object") return null;
-  const item = value as Partial<SystemDictionaryEntry> & { kind?: TemplateDictionaryKind; key?: string };
-  if (item.namespace && item.code && item.label) return { namespace: item.namespace, code: item.code, label: item.label, active: item.active !== false, metadata: item.metadata ?? {} };
-  if (!item.kind || !item.label) return null;
-  return { namespace: templateDictionaryNamespace[item.kind], code: item.key ?? item.label, label: item.label, active: item.active !== false, metadata: {} };
-}
-
-/** 查询模板编辑器使用的兼容字典。 */
-export function useTemplateDictionary(enabled = true) {
-  return useQuery({
-    queryKey: ["private-admin-system-dictionary"],
-    queryFn: async () => (await api<unknown[]>("admin/dictionary")).flatMap((value) => {
-      const item = normalizeDictionaryEntry(value);
-      return item ? [item] : [];
-    }),
-    enabled,
-  });
-}
-
-const templateLabels = { role: "岗位", category: "分类" } as const;
-
-/** 模板表单中的岗位和分类选择器。 */
-export function TemplateDictionaryField({ kind, value, onChange, options, isLoading, error }: {
-  kind: TemplateDictionaryKind;
-  value: string;
-  onChange: (value: string) => void;
-  options: SystemDictionaryEntry[];
-  isLoading: boolean;
-  error?: string;
-}) {
-  const label = templateLabels[kind];
-  // 模板保存显示名称，同名词条共用一个选项。
-  const items = [...new Set(options.filter((item) => item.namespace === templateDictionaryNamespace[kind] && item.active).map((item) => item.label))].map((id) => ({ id }));
-  const optionCount = items.length;
-  if (value && !items.some((item) => item.id === value)) items.unshift({ id: value });
-  return <ComboBox className="adm-field min-w-0" variant="secondary" menuTrigger="focus" defaultItems={items} value={value || null} onChange={(key) => onChange(key === null ? "" : String(key))} isRequired={kind === "category"} isInvalid={!!error} validationBehavior="aria" isDisabled={isLoading} allowsEmptyCollection>
-    <Label>{kind === "role" ? "适用岗位" : label}</Label>
-    <ComboBox.InputGroup><Input placeholder={isLoading ? "加载中…" : "搜索" + label} /><ComboBox.Trigger aria-label={`查看全部${label}（${optionCount} 项）`} /></ComboBox.InputGroup>
-    <ComboBox.Popover>
-      <ListBox<{ id: string }> className="max-h-72 overflow-y-auto" renderEmptyState={() => "没有匹配的" + label}>
-        {({ id }) => <ListBox.Item id={id} textValue={id}>{id}</ListBox.Item>}
-      </ListBox>
-    </ComboBox.Popover>
-    {error && <FieldError>{error}</FieldError>}
-  </ComboBox>;
-}
 
 /** 后台树接口返回的词条，parentId 为空时表示字典分组。 */
 type DictionaryNode = {

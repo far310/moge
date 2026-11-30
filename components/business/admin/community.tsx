@@ -107,7 +107,7 @@ export function CommunityAdmin() {
     queryFn: () =>
       api<{
         id: string;
-        draft: CommunityDraft;
+        draft: CommunityDraft & { coverImage?: string };
         published?: CommunityDraft;
         revision: number;
         status: string;
@@ -396,6 +396,10 @@ export function CommunityAdmin() {
               {detail.data.draft.name} · {detail.data.draft.price} 积分 · 第{" "}
               {detail.data.revision} 稿
             </div>
+            {/* 作者端无需填写或查看的系统标识，可在审核详情中复制。 */}
+            <p className="break-all text-sm text-muted">
+              唯一标识 <code>{detail.data.id}</code>
+            </p>
             <div className="compare-grid">
               <div>
                 <h3>当前稿件</h3>
@@ -416,6 +420,14 @@ export function CommunityAdmin() {
                 </Accordion.Heading>
                 <Accordion.Panel>
                   <Accordion.Body>
+                    {/* 同时审核将出现在模板中心的第一页封面。 */}
+                    {detail.data.draft.coverImage && (
+                      <img
+                        className="mb-3 w-32 rounded-md border border-separator"
+                        src={`data:image/jpeg;base64,${detail.data.draft.coverImage}`}
+                        alt="提交的模板封面"
+                      />
+                    )}
                     <div className="community-author-preview">
                       <ResumePaper
                         markdown={detail.data.draft.markdown}

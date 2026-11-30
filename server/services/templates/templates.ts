@@ -7,7 +7,7 @@ import { templates as existingTemplates } from "@/features/templates/config/temp
 import { themes } from "@/features/resume/config/themes";
 import { publishedThemes, themeSchema } from "./themes";
 import { appearanceSchema, createResume } from "@/features/resume/model/model";
-import { templateCustomAppearanceSchema } from "@/features/templates/config/template-workbench";
+import { templateBaseStyle, templateCustomAppearanceSchema } from "@/features/templates/config/template-workbench";
 import { hash } from "@/server/security/crypto";
 import { requireThat } from "@/server/http/problem";
 import { log } from "../settings/config";
@@ -17,9 +17,9 @@ import {
   templateDictionaryKey,
   templateDictionaryKindSchema,
   templateDictionaryNamespace,
+  systemDictionaryStarter,
 } from "@/features/templates/config/template-dictionary";
-import { sidebarHeadingMarker } from "@/features/resume/markdown/section-column";
-import { getSystemDictionary, templateCatalogLock } from "./template-dictionary";
+import { getSystemDictionary, getTemplateDictionary, templateCatalogLock } from "./template-dictionary";
 import { formatSkillProgress } from "@/features/resume/markdown/skill-progress";
 import { templateCoverUrl, templateMetadataColumns } from "./template-cover";
 /** 图片重做模板追加到现有平台目录，继承正常的草稿和快照流程。 */
@@ -91,18 +91,35 @@ export async function getAdminTemplate(id: string) {
   };
 }
 
-/** 目录预览优先使用发布快照，早期记录仍从已发布的旧样式读取版式。 */
+/** 把历史保存的分类编码或名称解析为在用词条，当前名称优先于编码别名。 */
+function catalogCategoryLabels(categories: readonly { code: string; label: string }[]) {
+  const labels = new Map(categories.map(({ code, label }) => [templateDictionaryKey(code), label]));
+  for (const { label } of categories) labels.set(templateDictionaryKey(label), label);
+  return labels;
+}
+
+/** 目录预览读取发布快照；求职方向由启用的分类字典解析，旧标签仍可用于搜索。 */
 export async function publishedTemplates() {
-  if (!process.env.DATABASE_URL)
-    return bundled.map((t) => ({ ...t, premium: false }));
-  const availableThemes = await publishedThemes();
-  return (
-    await db()
+  if (!process.env.DATABASE_URL) {
+    const labels = catalogCategoryLabels(systemDictionaryStarter["template.category"]);
+    return bundled.map((t) => ({
+      ...t,
+      style: templateBaseStyle(t.publishedAppearance ?? { theme: t.theme }).name,
+      premium: false,
+      catalogCategory: labels.get(templateDictionaryKey(t.category)) ?? null,
+    }));
+  }
+  const [availableThemes, dictionary, rows] = await Promise.all([
+    publishedThemes(),
+    getTemplateDictionary(),
+    db()
       .select({ published: templateMetadataColumns.published })
       .from(templateRows)
       .where(and(eq(templateRows.active, true), sql`not (${legacyCollectionRow})`))
-      .orderBy(asc(templateRows.position))
-  )
+      .orderBy(asc(templateRows.position)),
+  ]);
+  const labels = catalogCategoryLabels(dictionary.filter(({ kind, active }) => kind === "category" && active));
+  return rows
     .filter((t) => t.published)
     .map((t) => {
       const { appearance: _draftAppearance, ...template } = templateSchema.parse(t.published);
@@ -110,6 +127,8 @@ export async function publishedTemplates() {
       const layout = template.publishedAppearance?.layout ?? template.layout ?? theme?.style;
       return {
         ...template,
+        style: templateBaseStyle(template.publishedAppearance ?? { theme: template.theme }).name,
+        catalogCategory: labels.get(templateDictionaryKey(template.category)) ?? null,
         publishedTheme: layout
           ? { style: layout, css: template.publishedAppearance?.css ?? template.css ?? theme?.css ?? "" }
           : undefined,
@@ -225,15 +244,10 @@ export async function saveTemplate(
       );
       input[kind] = entry.label;
     }
-    const layout = input.appearance?.layout ?? input.layout;
-    // 目录仍可按既有风格筛选，工作台根据实际版式生成该标签。
-    const hasSidebar = layout === "columns" || input.markdown.includes(sidebarHeadingMarker);
-    let style = input.style;
-    if (style === undefined) {
-      if (hasSidebar) style = "双栏";
-      else if (input.appearance?.fit) style = "一页纸";
-      else style = layout === "minimal" ? "极简" : "经典";
-    }
+    // V2 草稿保存当前基础样式，旧调用保留兼容纸面还原的风格值。
+    const style = input.appearance
+      ? templateBaseStyle(input.appearance).name
+      : input.style ?? templateBaseStyle({ theme: input.theme }).name;
     // 兼容旧调用者保存同一个地址或改用外部封面的操作。
     const retainedCover = input.cover === previousDraft?.cover ? previousDraft.coverImage : undefined;
     const template = { ...input, style, cover: coverImage ? templateCoverUrl(input.id, coverImage) : input.cover };
@@ -268,17 +282,16 @@ async function templateSnapshot(draft: z.infer<typeof storedTemplateSchema>) {
     : (await publishedThemes()).find((theme) => theme.id === draft.theme);
   requireThat(draft.layout || legacy, 409, "请在模板中设置版式并保存草稿");
   const { customAppearance: _customAppearance, ...published } = draft;
-  return {
-    ...published,
-    publishedAppearance: draft.appearance ?? appearanceSchema.parse({
+  // 先从旧标签还原外观，再用该快照的基础样式作为新发布的展示名称。
+  const publishedAppearance = draft.appearance ?? appearanceSchema.parse({
       theme: draft.theme,
       color: draft.color,
       layout: draft.layout ?? legacy?.style,
       sidebarWidth: draft.sidebarWidth,
       css: draft.css ?? legacy?.css,
       fit: draft.style === "一页纸",
-    }),
-  };
+  });
+  return { ...published, style: templateBaseStyle(publishedAppearance).name, publishedAppearance };
 }
 
 /** 一次发布内容与外观，兼容只记录了关联样式的旧草稿。 */

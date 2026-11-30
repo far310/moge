@@ -43,6 +43,7 @@ async function fixture(
     { kind: "category", label: "通用", active: true },
     { kind: "category", label: "设计创意", active: true },
     { kind: "role", label: "产品设计师", active: true },
+    { kind: "role", label: "通用", active: true },
   ];
   const dictionaryTree = [
     { id: "root-role", parentId: null, key: "template.role", value: "模板岗位", attributes: {}, active: true, sort: 0 },
@@ -153,7 +154,7 @@ async function fixture(
         }
         data = { ok: true };
       } else data = dictionaryTree;
-    } else if (path === "admin/template-dictionary" || path === "admin/dictionary") {
+    } else if (path === "admin/template-dictionary" || path === "admin/dictionary" || path === "community/submission-options") {
       if (route.request().method() === "POST") {
         const payload = route.request().postDataJSON();
         const kind = payload.kind ?? (payload.namespace === "template.role" ? "role" : "category");
@@ -170,12 +171,12 @@ async function fixture(
         else dictionary.push({ kind, label, active: true });
         }
         data = { ok: true };
-      } else if (path === "admin/dictionary") {
-        // 发布表单也能读到树接口中刚维护的词条，模拟真实的兼容读取。
+      } else if (path === "admin/dictionary" || path === "community/submission-options") {
+        // 公共发布选项随后台字典树更新，两个工作台读取同一接口。
         const roots = new Map(dictionaryTree.filter((node) => !node.parentId).map((node) => [node.id, node.key]));
         data = dictionaryTree.flatMap((node) => {
           const namespace = roots.get(node.parentId ?? "");
-          return namespace ? [{
+          return namespace && (path !== "community/submission-options" || (namespace.startsWith("template.") && node.active)) ? [{
             namespace,
             code: node.key,
             label: node.value,
@@ -1386,7 +1387,9 @@ test("模板发布：提交选中的岗位和分类", async ({ page }) => {
   const settings = page.getByRole("dialog", { name: "发布设置" });
   await expect(settings.getByLabel("封面地址")).toHaveCount(0);
   await expect(settings.getByText("保存时会自动用模板第一页生成封面。")).toBeVisible();
+  await expect(settings.getByText(/基础样式.*用于平台精选筛选/)).toBeVisible();
   await settings.getByRole("button", { name: /^查看全部岗位/ }).click();
+  await expect(page.getByRole("option", { name: "通用", exact: true })).toBeVisible();
   await page.getByRole("option", { name: "产品设计师" }).click();
   await settings.getByRole("button", { name: /^查看全部分类/ }).click();
   await expect(page.getByRole("option", { name: "通用", exact: true })).toBeVisible();

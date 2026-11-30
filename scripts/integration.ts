@@ -547,7 +547,8 @@ async function main() {
   );
   const savedTemplate = (await request("admin/templates/premium-test", "GET", undefined, a.cookie)).data;
   assert(savedTemplate.position > legacyPosition);
-  assert.equal(savedTemplate.draft.style, "双栏");
+  // 旧主题已不存在时，双栏自定义外观仍统一展示为「自定义」。
+  assert.equal(savedTemplate.draft.style, "自定义");
   assert.equal(savedTemplate.draft.coverImage, undefined);
   const coverRequest = new Request(origin + savedTemplate.draft.cover);
   const coverContext = { params: Promise.resolve({ id: template.id }) };

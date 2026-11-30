@@ -10,6 +10,8 @@ import { communityTemplates, communityVersions, creditLedger, users, templateUnl
 import * as community from '@/server/services/templates/community';
 import { rateLimit, adjustCredits } from '@/server/services/account/credits';
 import { renderCommunityPreview } from '@/server/services/templates/community-preview';
+import { getTemplateDictionary } from '@/server/services/templates/template-dictionary';
+import { templateCoverImageSchema } from '@/server/services/templates/template-cover';
 const uuid=z.string().uuid();
 const result=(v:unknown,status=200)=>Response.json(v,{status,headers:{'Cache-Control':'private, no-store'}});
 const reason=z.string().trim().min(3).max(2000);
@@ -21,11 +23,24 @@ export async function communityRoute(request: Request,path:string[]):Promise<Res
     path[0]==='admin' && (path[1]==='community' || path[1]==='users' && ['credits','restrictions'].includes(path[3]));
   if (!relevant) return null;
   if (route==='community' && method==='GET') return result(await community.discover(await currentUser(request),params));
+  // 封面和目录分开读取，始终检查该版本是否仍在架。
+  if (path[0]==='community' && path.length===3 && path[2]==='cover' && method==='GET') {
+    const image = await community.publishedCommunityCover(uuid.parse(path[1]), uuid.parse(params.get('version')));
+    requireThat(image, 404, '模板封面不存在');
+    return new Response(new Uint8Array(image), { headers: { 'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' } });
+  }
   if (path[0]==='community' && path.length===3 && path[2]==='preview' && method==='GET') {
     const {v}=await community.templateVersion(uuid.parse(path[1]),await currentUser(request),params.get('version')||undefined);
     return result({html:renderCommunityPreview(v.value)});
   }
   const u=await mustUser(request);
+  // 作者仅可读取后台已启用的模板词条，不返回字典的其他分组或属性。
+  if (route==='community/submission-options' && method==='GET') {
+    const entries = await getTemplateDictionary();
+    return result(entries.filter(({ active }) => active).map(({ namespace, code, label }) => ({
+      namespace, code, label, active: true, metadata: {},
+    })));
+  }
   if (method!=='GET') {
     const ip=request.headers.get('x-forwarded-for')?.split(',')[0]?.trim()||'local';
     await rateLimit('community:ip:'+ip,120);
@@ -39,20 +54,20 @@ export async function communityRoute(request: Request,path:string[]):Promise<Res
   if (route==='community/mine' && method==='GET') return result(await community.authorList(u));
   if (route==='community/submissions' && method==='POST') {
     // 新建工作台首次保存直接写入完整稿件，旧入口仍可从简历复制。
-    const b=z.object({sourceId:uuid.optional(),draft:z.unknown().optional(),requestId:uuid.optional()}).parse(await body(request));
-    return result(await community.newSubmission(u,b.sourceId,b.draft,b.requestId),201);
+    const b=z.object({sourceId:uuid.optional(),draft:z.unknown().optional(),requestId:uuid.optional(),coverImage:templateCoverImageSchema.optional()}).parse(await body(request, 2_360_000));
+    return result(await community.newSubmission(u,b.sourceId,b.draft,b.requestId,b.coverImage),201);
   }
   if (path[0]==='community' && path[1]==='submissions' && path[2]) {
     const id=uuid.parse(path[2]);
     // 作者详情附带审核快照的修订号，稿件仍只对本人可读。
     if (method==='GET' && !path[3]) return result(await community.authorSubmission(u,id));
     if (method==='PATCH' && !path[3]) {
-      const b=z.object({draft:z.unknown(),revision:z.number().int()}).parse(await body(request));
-      return result(await community.saveSubmission(u,id,b.draft,b.revision));
+      const b=z.object({draft:z.unknown(),revision:z.number().int(),coverImage:templateCoverImageSchema.optional()}).parse(await body(request, 2_360_000));
+      return result(await community.saveSubmission(u,id,b.draft,b.revision,b.coverImage));
     }
     if (path[3]==='submit' && method==='POST') {
-      const b=z.object({revision:z.number().int(),confirmed:z.boolean()}).parse(await body(request));
-      return result(await community.submit(u,id,b.revision,b.confirmed));
+      const b=z.object({revision:z.number().int(),confirmed:z.boolean(),coverImage:templateCoverImageSchema.optional()}).parse(await body(request));
+      return result(await community.submit(u,id,b.revision,b.confirmed,b.coverImage));
     }
     if (path[3]==='withdraw' && method==='POST') return result(await community.withdraw(u,id));
   }
@@ -64,7 +79,8 @@ export async function communityRoute(request: Request,path:string[]):Promise<Res
     }
     if (path[2]==='source' && method==='GET') {
       const {v}=await community.templateVersion(id,u,params.get('version')||undefined,true);
-      return result({versionId:v.id,...v.value});
+      const { coverImage: _coverImage, ...source } = v.value;
+      return result({versionId:v.id,...source});
     }
     if (path[2]==='versions' && method==='GET') {
       const {t,unlock}=await community.templateVersion(id,u,undefined,true);
@@ -99,7 +115,7 @@ export async function communityRoute(request: Request,path:string[]):Promise<Res
       const where=and(q?sql.join([sql.raw("community_templates.draft->>'name' ilike "),sql.param('%'+q+'%')]):undefined,
         ['pending','draft','returned'].includes(filter||'')?eq(communityTemplates.status,filter as 'pending'):filter==='active'?eq(communityTemplates.active,true):undefined);
       const [{total}]=await db().select({total:count()}).from(communityTemplates).where(where);
-      const rows=await db().select({id:communityTemplates.id,draft:communityTemplates.draft,draftRevision:communityTemplates.draftRevision,status:communityTemplates.status,
+      const rows=await db().select({id:communityTemplates.id,draft:sql`${communityTemplates.draft} - 'coverImage'`,draftRevision:communityTemplates.draftRevision,status:communityTemplates.status,
         active:communityTemplates.active,publishedVersion:communityTemplates.publishedVersion,reviewReason:communityTemplates.reviewReason,updatedAt:communityTemplates.updatedAt,
         author:users.wallet,nickname:users.nickname}).from(communityTemplates).innerJoin(users,eq(users.id,communityTemplates.authorId)).where(where).orderBy(desc(communityTemplates.updatedAt),communityTemplates.id).limit(size).offset((page-1)*size);
       return result({rows,total,page,size});

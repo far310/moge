@@ -2,6 +2,20 @@
 @use "./editor";
 @use "../v2/template/simple-toc";
 
+/* 发布设置在宽弹窗内两列排列，窄屏按阅读顺序自然堆叠。 */
+.template-publish-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 12px;
+}
+
+@media (max-width: 620px) {
+  .template-publish-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .editor-page-embedded .preview-tools > :first-child {
   margin-inline-end: 4px;
 }

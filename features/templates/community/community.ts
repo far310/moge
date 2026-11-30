@@ -1,12 +1,15 @@
 import { z } from 'zod';
 import { appearanceSchema, defaultAppearance } from '@/features/resume/model/model';
 import { templateCustomAppearanceSchema, templateSampleMarkdown } from '../config/template-workbench';
+import { generalTemplateLabel } from '../config/template-dictionary';
 import type { AuthorTemplate } from "@/types/business/templates/community";
 /** 校验投稿草稿中的简历内容、外观与定价。 */
 export const communityDraftSchema = z.object({
   name: z.string().trim().min(1).max(80),
   description: z.string().trim().max(1000).default(''),
-  category: z.string().trim().min(1).max(50).default('通用'),
+  // 旧稿缺省岗位，继续使用原分类和作品说明。
+  role: z.string().trim().max(100).optional(),
+  category: z.string().trim().min(1).max(50).default(generalTemplateLabel),
   markdown: z.string().min(1).max(150000),
   appearance: appearanceSchema,
   // 切换基础主题时暂存自定义外观，公开版本仅保留最终外观。
@@ -18,7 +21,8 @@ export const communityDraftSchema = z.object({
 export const newCommunityDraft = {
   name: "我的原创模板",
   description: "",
-  category: "通用",
+  role: generalTemplateLabel,
+  category: generalTemplateLabel,
   markdown: templateSampleMarkdown,
   appearance: defaultAppearance,
   price: 0,

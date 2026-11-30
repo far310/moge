@@ -1,27 +1,24 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useRef, useState } from "react";
-import { flushSync } from "react-dom";
+import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@heroui/react";
 import { AdminCheckbox, AdminField, AdminTextArea } from "./controls";
 import { api } from "@/lib/http/platform-client";
 import { defaultAppearance } from "@/features/resume/model/model";
-import { templatePlugins, templateSampleMarkdown } from "@/features/templates/config/template-workbench";
+import { templateBaseStyle, templatePlugins, templateSampleMarkdown } from "@/features/templates/config/template-workbench";
 import type { Appearance } from "@/types/business/resume/model";
-import { ResumePaper } from "../resume/resume-paper";
-import { EditorPaperPages } from "../editor/shared/editor-paper-pages";
-import { getPaperSize } from "@/features/resume/rendering/paper";
-import { getPaperPages } from "@/features/resume/rendering/paper-layout";
-import type { PaperPage } from "@/features/resume/rendering/pagination";
 import {
   TemplateEditor,
   type TemplateEditorDocument,
 } from "../editor/shared/editor";
+import { useTemplateCover } from "../editor/shared/template-cover";
 import { TemplateActions } from "../editor/shared/template-actions";
-import { TemplateDictionaryField, TemplateDictionaryLink, useTemplateDictionary } from "./template-dictionary";
+import { TemplateDictionaryField, useTemplatePublishOptions } from "../editor/shared/template-dictionary-field";
+import { TemplateDictionaryLink } from "./template-dictionary";
+import { generalTemplateLabel } from "@/features/templates/config/template-dictionary";
 import "./styles/template-design.scss";
 import {
   AdminAlert,
@@ -84,11 +81,7 @@ export function ContentEditor({ id }: { id: string }) {
   const form = useForm<Values>({ defaultValues: defaults });
   const values = form.watch();
   const action = useAdminAction();
-  // 只在保存时渲染不带编辑控件的纸面，宽度与工作台缩放及手机视口无关。
-  const captureId = useId();
-  const captureHost = useRef<HTMLDivElement>(null);
-  const [capture, setCapture] = useState<Pick<Values, "markdown" | "appearance"> & { pages?: PaperPage[] }>();
-  const capturePaper = capture && getPaperSize(capture.appearance.paperSize);
+  const { generateCover, captureView } = useTemplateCover();
   // 滚动跟随等工具状态属于当前工作台会话，不写进模板表单。
   const [plugins, setPlugins] = useState(templatePlugins);
   // 无发布版本的模板以进入工作台时的草稿外观为还原基准。
@@ -98,14 +91,15 @@ export function ContentEditor({ id }: { id: string }) {
     [confirm, setConfirm] = useState<{ title: string; message: string } | null>(
       null,
     );
-  const dictionary = useTemplateDictionary(settings);
+  const dictionary = useTemplatePublishOptions(settings);
   useEffect(() => {
     // 首次加载时填入现有草稿，后续刷新查询时保留正在输入的内容。
     if (loaded || (!isNew && !record.data)) return;
     const data = record.data;
     // 封面由这次保存重新生成，旧封面地址无需回填到表单。
     const { style, cover: _cover, ...metadata } = data?.draft ?? {};
-    const draft = { ...defaults, ...metadata };
+    const initialOptions = isNew ? { role: generalTemplateLabel, category: generalTemplateLabel } : {};
+    const draft = { ...defaults, ...initialOptions, ...metadata };
     // 新草稿从 V2 外观还原，旧草稿用既有字段补齐。
     const appearance = data?.draft.appearance ?? {
       ...defaultAppearance,
@@ -192,41 +186,6 @@ export function ContentEditor({ id }: { id: string }) {
     if (customAppearance !== undefined)
       form.setValue("customAppearance", customAppearance, { shouldDirty: true });
   };
-
-  /** 复用分页预览生成首张纸的 JPEG，返回供保存请求使用的 Base64 图片。 */
-  async function generateCover({ markdown, appearance }: Values) {
-    const paper = getPaperSize(appearance.paperSize);
-    flushSync(() => setCapture({ markdown, appearance }));
-    try {
-      const source = document.getElementById(captureId);
-      if (!source) throw Error("纸面未就绪");
-      await Promise.all([
-        document.fonts.ready,
-        ...Array.from(source.querySelectorAll("img"), (image) => image.decode().catch(() => undefined)),
-      ]);
-      const [firstPage] = getPaperPages(source);
-      if (!firstPage) throw Error("纸面未就绪");
-      flushSync(() => setCapture({ markdown, appearance, pages: [firstPage] }));
-      const sheet = captureHost.current?.querySelector<HTMLElement>(".editor-paper-sheet");
-      if (!sheet) throw Error("纸面未就绪");
-      const { toJpeg } = await import("html-to-image");
-      const width = 640;
-      const image = await toJpeg(sheet, {
-        pixelRatio: 1,
-        canvasWidth: width,
-        canvasHeight: Math.round(width * paper.heightMm / paper.widthMm),
-        quality: 0.82,
-        style: { boxShadow: "none" },
-      });
-      const prefix = "data:image/jpeg;base64,";
-      if (!image.startsWith(prefix)) throw Error("图片编码失败");
-      return image.slice(prefix.length);
-    } catch {
-      throw Error("模板封面生成失败，请重试");
-    } finally {
-      setCapture(undefined);
-    }
-  }
 
   /** 保存选项、外观及同一次渲染的封面，也可直接提交为发布版本。 */
   async function save(values: Values, publishNow = false) {
@@ -329,15 +288,7 @@ export function ContentEditor({ id }: { id: string }) {
           />
         </>
       )}
-      {/* 离屏纸面保留真实版式及自定义样式，供分页组件复制当前模板。 */}
-      {capture && capturePaper && (
-        <div ref={captureHost} className="pointer-events-none fixed top-0 right-full" style={{ width: capturePaper.width }} inert aria-hidden="true">
-          <ResumePaper id={captureId} markdown={capture.markdown} appearance={capture.appearance} compact />
-          {capture.pages && (
-            <EditorPaperPages paper={capturePaper} pages={capture.pages} sourceId={captureId} printing={false} designHandles={false} />
-          )}
-        </div>
-      )}
+      {captureView}
       <AdminDialog
         open={settings}
         onClose={() => setSettings(false)}
@@ -347,7 +298,7 @@ export function ContentEditor({ id }: { id: string }) {
       >
         <form className="adm-form" inert={action.busy} onSubmit={saveDraft}>
           {action.error && <AdminAlert>{action.error}</AdminAlert>}
-          <div className="adm-form-grid">
+          <div className="template-publish-grid">
             {field("name", "模板名称")}
             {field(
               "id",
@@ -376,6 +327,10 @@ export function ContentEditor({ id }: { id: string }) {
           )}
           <TemplateDictionaryLink />
           {field("description", "说明", "textarea")}
+          {/* 平台精选直接显示纸面编辑器选中的基础样式。 */}
+          <p className="text-sm text-muted">
+            基础样式「{templateBaseStyle(values.appearance).name}」用于平台精选筛选，可在排版设置中更换。
+          </p>
           <p className="text-sm text-muted">保存时会自动用模板第一页生成封面。</p>
           {field("premium", "高级模板（永久 VIP）", "checkbox")}
           <div className="flex justify-end gap-2">

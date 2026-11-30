@@ -203,6 +203,10 @@
       border-radius: 8px;
       background: transparent;
       color: var(--muted);
+      /* 当前分类或风格下没有匹配时，保留选项位置并弱化显示。 */
+      &[data-disabled] {
+        opacity: 0.45;
+      }
       &[data-selected] {
         border-color: color-mix(
           in oklab,

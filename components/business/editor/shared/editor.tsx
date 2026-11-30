@@ -109,6 +109,7 @@ import { ResumeTranslation } from "@/components/business/resume/resume-translati
 import { useLibrary, updateResume, saveVersion as saveLocalVersion, restoreVersion as restoreLocalVersion, exportBackup, editorStore } from "@/features/resume/library/store";
 import { downloadFile } from "@/lib/browser/download-file";
 import { defaultAppearance, fileName, pluginIds } from "@/features/resume/model/model";
+import { templateBaseStyle } from "@/features/templates/config/template-workbench";
 import type { Appearance, Resume, Snapshot } from "@/types/business/resume/model";
 import { themes } from "@/features/resume/config/themes";
 import { checkMarkdown, fixIssues, writingHints } from "@/features/resume/markdown/checker";
@@ -546,12 +547,8 @@ function EditorWorkspace({ id, cloud, local, template }: {
   // 图片读取和滑块更新可能交错，写入时始终基于最新外观合并。
   const latestAppearance = useRef(appearance);
   useLayoutEffect(() => { latestAppearance.current = appearance; }, [appearance]);
-  // 旧稿的默认主题仅用于渲染，无法区分用户是否手动选择过经典预设。
-  const customBaseStyle = appearance.templateBaseStyle
-    ? appearance.templateBaseStyle === "custom"
-    : Boolean(appearance.paperVariant ||
-      appearance.theme === defaultAppearance.theme ||
-      !themes.some(({ id }) => id === appearance.theme));
+  // 编辑器与平台精选用同一个选中规则解释草稿和发布外观。
+  const customBaseStyle = templateBaseStyle(appearance).id === "custom";
   const paper = getPaperSize(appearance.paperSize);
   const density = densityPresets.find(
     (preset) =>

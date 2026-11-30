@@ -7,9 +7,10 @@ import { hash } from "@/server/security/crypto";
 import { bytesOf } from "@/server/services/resume/byte-size";
 import { getConfig } from '../settings/config';
 import { communityDraftSchema, newCommunityDraft } from "@/features/templates/community/community";
-import type { CommunityDraft } from "@/types/business/templates/community";
+import type { CommunityDraft, StoredCommunityDraft } from "@/types/business/templates/community";
+import { templateCoverImageSchema } from "./template-cover";
 import { createResume } from "@/features/resume/model/model";
-import type { Resume } from "@/types/business/resume/model";
+import type { Appearance, Resume } from "@/types/business/resume/model";
 import { createCloudInTransaction, owner, materialize } from '../resume/documents';
 import { ledger, idempotent } from '../account/credits';
 import { storage } from '../assets/storage';
@@ -32,7 +33,7 @@ export async function freezeAssets<T extends Resume | CommunityDraft>(user: User
   requireThat(!raw.includes('moge-photo:'),400,'照片未还原，请先完成旧数据迁移');
   return JSON.parse(raw) as T;
 }
-function validateMaterials(draft: CommunityDraft) {
+function validateMaterials({ coverImage: _coverImage, ...draft }: StoredCommunityDraft) {
   const images = [...draft.markdown.matchAll(/!\[[^\]]*\]\(([^\s)]+)(?:\s+[^)]*)?\)/g)].map(m=>m[1]);
   if (draft.appearance.photo) images.push(draft.appearance.photo);
   for (const src of images) {
@@ -51,9 +52,9 @@ async function editable(tx: TX, user: User, id: string) {
   return t;
 }
 /** 首次保存可以直接提交工作台内容，也可从本人简历另存为独立的投稿草稿。 */
-export async function newSubmission(user: User, sourceId?: string, value?: unknown, requestId?: string) {
+export async function newSubmission(user: User, sourceId?: string, value?: unknown, requestId?: string, coverImage?: string) {
   requireThat(!sourceId || value === undefined, 400, '请选择导入简历或保存新稿件');
-  let draft: CommunityDraft =
+  let draft: StoredCommunityDraft =
     value === undefined ? newCommunityDraft : await prepareSubmission(user, value);
   if (sourceId) {
     const d = await owner(user,sourceId);
@@ -62,6 +63,7 @@ export async function newSubmission(user: User, sourceId?: string, value?: unkno
     draft = {...draft,name:live.title,markdown:live.markdown,appearance:live.appearance};
     draft = await freezeAssets(user,draft) as CommunityDraft;
   }
+  if (coverImage) draft = { ...draft, coverImage: templateCoverImageSchema.parse(coverImage) };
   return db().transaction(tx => {
     /** 在同一事务中检查账号权限并创建独立稿件。 */
     async function insertDraft() {
@@ -97,19 +99,21 @@ async function prepareSubmission(user: User, value: unknown) {
 }
 
 /** 保存当前稿件修订，已锁定或过期的编辑必须重新读取。 */
-export async function saveSubmission(user: User,id: string,value: unknown,expected: number) {
+export async function saveSubmission(user: User,id: string,value: unknown,expected: number,coverImage?: string) {
   const draft = await prepareSubmission(user, value);
+  // 每次保存把封面和同一次编辑的正文、版式绑定；旧调用不会误沿用上一稿封面。
+  const stored = coverImage ? { ...draft, coverImage: templateCoverImageSchema.parse(coverImage) } : draft;
   return db().transaction(async tx=>{
     await lock(tx,'template:'+id);
     const t=await editable(tx,user,id);
     requireThat(t.status!=='pending',409,'待审稿件不能修改，请先撤回');
     requireThat(t.draftRevision===expected,409,'另一处已修改稿件，请重新加载','REVISION_CONFLICT');
-    const [saved]=await tx.update(templates).set({draft,draftRevision:expected+1,status:'draft',updatedAt:new Date()}).where(eq(templates.id,id)).returning();
-    return saved;
+    const [saved]=await tx.update(templates).set({draft:stored,draftRevision:expected+1,status:'draft',updatedAt:new Date()}).where(eq(templates.id,id)).returning();
+    return { ...saved, ...draftSummary(saved.draft) };
   });
 }
 /** 锁定作者确认过的草稿修订，审核队列只接受尚未发布的版本。 */
-export async function submit(user: User,id: string,expected: number,confirmed: boolean) {
+export async function submit(user: User,id: string,expected: number,confirmed: boolean,coverImage?: string) {
   requireThat(confirmed,400,'请先预览并确认隐私清理、原创和公开授权');
   const config=await getConfig();
   return db().transaction(async tx=>{
@@ -123,7 +127,12 @@ export async function submit(user: User,id: string,expected: number,confirmed: b
     }
     const draft=communityDraftSchema.parse(t.draft); validateMaterials(draft);
     requireThat(draft.price<=config.credits.maxTemplatePrice,409,'价格超过当前上限，请调整后提交');
-    await tx.update(templates).set({status:'pending',submittedRevision:expected,reviewReason:'',updatedAt:new Date()}).where(eq(templates.id,id));
+    // 旧稿首次提审时允许补上封面，原有封面继续绑定已确认的稿件。
+    const cover = t.draft.coverImage ?? (coverImage && templateCoverImageSchema.parse(coverImage));
+    await tx.update(templates).set({
+      ...(cover ? { draft: { ...t.draft, coverImage: cover } } : {}),
+      status:'pending',submittedRevision:expected,reviewReason:'',updatedAt:new Date(),
+    }).where(eq(templates.id,id));
     await tx.insert(audit).values({actor:user.wallet,action:'community.submit',target:id,detail:{revision:expected,privacyConfirmed:true,originalConfirmed:true}});
     return {ok:true};
   });
@@ -185,19 +194,44 @@ export async function discover(user: User|null,params: URLSearchParams) {
   const q=(params.get('q')||'').slice(0,100),category=(params.get('category')||'').slice(0,50);
   const conditions=[or(eq(templates.active,true),...(user?[eq(unlocks.userId,user.id),eq(templates.authorId,user.id)]:[])),
     filter==='unlocked'?mine:filter==='free'?sql.raw("(community_versions.value->>'price')::int = 0"):filter==='paid'?sql.raw("(community_versions.value->>'price')::int > 0"):undefined,
-    q?sql.join([sql.raw("community_versions.value->>'name' ilike "),sql.param('%'+q+'%')]):undefined,
+    q ? or(sql`${versions.value}->>'name' ilike ${'%'+q+'%'}`, sql`${versions.value}->>'role' ilike ${'%'+q+'%'}`) : undefined,
     category?sql.join([sql.raw("community_versions.value->>'category' = "),sql.param(category)]):undefined];
-  const base=()=>db().select({t:templates,v:versions,author:{nickname:users.nickname,wallet:users.wallet},unlock:unlocks,stats:{uses:stats.uses,weekUses:stats.weekUses}})
+  // 目录只返回卡片字段和封面地址，图片与稿件正文按需请求。
+  const base=()=>db().select({
+    t: { id: templates.id, active: templates.active, firstPublishedAt: templates.firstPublishedAt, authorId: templates.authorId },
+    v: {
+      id: versions.id,
+      name: sql<string>`${versions.value}->>'name'`,
+      description: sql<string>`${versions.value}->>'description'`,
+      category: sql<string>`${versions.value}->>'category'`,
+      price: sql<number>`(${versions.value}->>'price')::int`,
+      hasCover: sql<boolean>`${versions.value} ? 'coverImage'`,
+      paperSize: sql<Appearance["paperSize"] | null>`${versions.value}->'appearance'->>'paperSize'`,
+    },
+    author:{nickname:users.nickname,wallet:users.wallet},
+    unlock:unlocks,
+    stats:{uses:stats.uses,weekUses:stats.weekUses},
+  })
     .from(templates).innerJoin(versions,eq(templates.publishedVersion,versions.id)).innerJoin(users,eq(users.id,templates.authorId))
     .leftJoin(unlocks,and(eq(unlocks.templateId,templates.id),mine)).leftJoin(stats,eq(stats.templateId,templates.id)).where(and(...conditions));
   const page=Math.max(1,Math.min(100000,Number(params.get('page'))||1)),size=15;
   const rows=await base().orderBy(sorting,desc(stats.latest),desc(templates.firstPublishedAt),templates.id).limit(size).offset((page-1)*size);
   const [{total}]=await db().select({total:count()}).from(templates).innerJoin(versions,eq(templates.publishedVersion,versions.id))
     .leftJoin(unlocks,and(eq(unlocks.templateId,templates.id),mine)).where(and(...conditions));
-  return {rows:rows.map(({t,v,author,unlock,stats:s})=>({id:t.id,name:v.value.name,description:v.value.description,category:v.value.category,price:v.value.price,
+  return {rows:rows.map(({t,v,author,unlock,stats:s})=>({id:t.id,name:v.name,description:v.description,category:v.category,price:v.price,
+    cover:t.active && v.hasCover ? `/api/platform/community/${t.id}/cover?version=${v.id}` : undefined,
+    paperSize:v.paperSize ?? undefined,
     versionId:v.id,author:{nickname:author.nickname||'墨格创作者',avatar:author.wallet.slice(-12)},
     active:t.active,publishedAt:t.firstPublishedAt,uses:Number(s?.uses)||0,weekUses:Number(s?.weekUses)||0,
     unlocked:!!unlock,acquiredVersion:unlock?.versionId,own:t.authorId===user?.id})),total,page,size};
+}
+
+/** 仅读取当前在架版本封面，草稿、下架作品和历史封面不能通过该地址访问。 */
+export async function publishedCommunityCover(id: string, version: string) {
+  const [row] = await db().select({ image: sql<string | null>`${versions.value}->>'coverImage'` })
+    .from(templates).innerJoin(versions, eq(templates.publishedVersion, versions.id))
+    .where(and(eq(templates.id, id), eq(templates.active, true), eq(versions.id, version)));
+  return row?.image ? Buffer.from(row.image, "base64") : null;
 }
 export async function templateVersion(id: string,user: User|null,requested?: string,source=false) {
   const [t]=await db().select().from(templates).where(eq(templates.id,id));
@@ -243,7 +277,12 @@ export async function acquire(user: User,id: string,versionId: string,price: num
     return {id:d.id};
   }));
 }
-/** 读取本人独立稿件和已发布快照的修订号，便于作者区分修改稿与已审版本。 */
+/** 作者列表和保存响应只标识封面是否存在，图片本身由专用接口提供。 */
+function draftSummary({ coverImage, ...draft }: StoredCommunityDraft) {
+  return { draft, hasCover: !!coverImage };
+}
+
+/** 读取本人独立稿件及还原所需的已发布样式，作者端不下载封面原图。 */
 export async function authorSubmission(user: User, id: string) {
   const [row] = await db().select({
     draft: templates,
@@ -255,6 +294,7 @@ export async function authorSubmission(user: User, id: string) {
   requireThat(row, 404, '投稿不存在');
   return {
     ...row.draft,
+    ...draftSummary(row.draft.draft),
     publishedRevision: row.publishedRevision,
     defaultAppearance: row.publishedValue?.appearance,
   };
@@ -267,7 +307,7 @@ export async function authorList(user: User) {
     .where(eq(templates.authorId,user.id)).orderBy(desc(templates.updatedAt));
   const stats=await db().select().from(useStats());
   const earnings=await db().select().from(creditLedger).where(and(eq(creditLedger.userId,user.id),or(eq(creditLedger.kind,'receipt'),eq(creditLedger.kind,'subsidy'))));
-  return rows.map(({ draft: t, publishedRevision })=>({...t,publishedRevision,uses:Number(stats.find(s=>s.templateId===t.id)?.uses)||0,
+  return rows.map(({ draft: t, publishedRevision })=>({...t,...draftSummary(t.draft),publishedRevision,uses:Number(stats.find(s=>s.templateId===t.id)?.uses)||0,
     earned:earnings.filter(e=>e.templateId===t.id).reduce((n,e)=>n+e.amount,0),
     subsidies:earnings.filter(e=>e.templateId===t.id && e.kind==='subsidy').reduce((n,e)=>n+e.amount,0)}));
 }

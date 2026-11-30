@@ -28,6 +28,32 @@ import type {
 } from "@/types/business/templates/community";
 import { useNotice } from "@/components/common/feedback/notice-provider";
 import { downloadFile } from "@/lib/browser/download-file";
+import { getPaperSize } from "@/features/resume/rendering/paper";
+
+/** 在架版本优先显示已审核的第一页封面，历史作品沿用已有纸面预览。 */
+function CommunityThumbnail({ template }: { template: CommunityCard }) {
+  const [failedCover, setFailedCover] = useState<string>();
+  const paper = getPaperSize(template.paperSize);
+  if (!template.cover || template.cover === failedCover) {
+    return (
+      <CommunityPreview
+        id={template.id}
+        version={!template.active ? template.acquiredVersion : undefined}
+      />
+    );
+  }
+  return (
+    <div className="template-stage" style={{ aspectRatio: `${paper.width} / ${paper.height}` }}>
+      <img
+        className="template-cover"
+        src={template.cover}
+        alt=""
+        loading="lazy"
+        onError={() => setFailedCover(template.cover)}
+      />
+    </div>
+  );
+}
 /** 渲染服务端生成的公开纸面，封面模式仅展示内容，详情可滚动。 */
 export function CommunityPreview({
   id,
@@ -286,10 +312,7 @@ export function CommunityMarket() {
                 key.current = crypto.randomUUID();
               }}
             >
-              <CommunityPreview
-                id={t.id}
-                version={!t.active ? t.acquiredVersion : undefined}
-              />
+              <CommunityThumbnail template={t} />
             </TemplateCard>
           ))}
         </div>

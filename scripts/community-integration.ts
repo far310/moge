@@ -1,6 +1,7 @@
 import { config } from 'dotenv';
 config({ path: '.env.local' });
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { Pool } from 'pg';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 import { drizzle } from 'drizzle-orm/node-postgres';
@@ -11,6 +12,7 @@ import { configSchema } from '../features/admin/settings/schema';
 import { createResume } from '../features/resume/model/model';
 import { configs, users, communityTemplates, templateUnlocks } from '../server/db/schema';
 import { seedThemes } from '../server/services/templates/themes';
+import { getTemplateDictionary } from '../server/services/templates/template-dictionary';
 import * as community from '../server/services/templates/community';
 
 const original = new URL(process.env.DATABASE_URL || '');
@@ -32,6 +34,11 @@ async function main() {
   const migrationPool = new Pool({ connectionString: url.toString() });
   await migrate(drizzle(migrationPool), { migrationsFolder: 'server/db/migrations' });
   await migrationPool.end();
+  // 空库迁移后两组共享词条都应只有一条启用的「通用」。
+  const dictionary = await getTemplateDictionary();
+  for (const kind of ['role', 'category']) {
+    assert.equal(dictionary.filter((entry) => entry.kind === kind && entry.label === '通用' && entry.active).length, 1);
+  }
   await seedThemes();
   const cfg = configSchema.parse({ credits: { initialGrant: 20, maxTemplatePrice: 100 }, quotas: { freeCount: 20, freeMB: 100 } });
   await db().insert(configs).values({ value: cfg, published: true, tested: true });
@@ -51,7 +58,17 @@ async function main() {
   assert.equal(created.draft.appearance.paperSize, 'a5');
   assert.equal(created.draft.customAppearance?.css, initial.customAppearance.css);
   await assert.rejects(community.authorSubmission(buyer, submission.id), /投稿不存在/);
-  const saved = await community.saveSubmission(author, submission.id, initial, created.draftRevision);
+  // 用仓库里的 JPEG 夹具验证封面随审核修订发布，待审时公众读不到。
+  const cover = await readFile('public/templates/sample-portrait.jpg');
+  // 即使保存请求额外带了 ID，稿件的唯一标识也保持首次创建时的值。
+  const saved = await community.saveSubmission(author, submission.id, {
+    ...initial, id: crypto.randomUUID(),
+  }, created.draftRevision, cover.toString('base64'));
+  assert.equal(saved.id, submission.id);
+  assert.equal('id' in saved.draft, false);
+  assert.equal(saved.hasCover, true);
+  assert.equal('coverImage' in saved.draft, false);
+  assert.equal(await community.publishedCommunityCover(submission.id, submission.id), null);
   await community.submit(author, submission.id, saved.draftRevision, true);
   assert.equal((await community.authorSubmission(author, submission.id)).status, 'pending');
   assert.equal((await community.discover(null, new URLSearchParams())).rows.length, 0);
@@ -67,6 +84,7 @@ async function main() {
   const [published] = await db().select().from(communityTemplates).where(eq(communityTemplates.id, submission.id));
   assert(published.publishedVersion);
   const version = published.publishedVersion;
+  assert.deepEqual(await community.publishedCommunityCover(submission.id, version), cover);
   const first = await community.acquire(buyer, submission.id, version, 10, crypto.randomUUID());
   assert(first.id);
   const [afterBuyer] = await db().select().from(users).where(eq(users.id, buyer.id));
@@ -85,6 +103,7 @@ async function main() {
   assert.equal(unlocks.length, 2);
   const discovered = await community.discover(null, new URLSearchParams({ sort: 'total' }));
   assert.equal(discovered.rows[0].uses, 2);
+  assert.equal(discovered.rows[0].cover, `/api/platform/community/${submission.id}/cover?version=${version}`);
   const source = await community.templateVersion(submission.id, buyer, version, true);
   assert.equal(source.v.id, version);
   assert.equal(source.v.value.customAppearance, undefined);
@@ -98,6 +117,9 @@ async function main() {
   assert.equal(pendingUpdate.status, 'pending');
   assert.equal(pendingUpdate.publishedRevision, saved.draftRevision);
   assert.equal((await community.discover(null, new URLSearchParams())).rows[0].name, draft.name);
+  assert.deepEqual(await community.publishedCommunityCover(submission.id, version), cover);
+  await community.setListing(admin, submission.id, false, '测试下架封面');
+  assert.equal(await community.publishedCommunityCover(submission.id, version), null);
   console.log('PASS community template review, paid settlement, VIP subsidy, dedupe and popularity');
 }
 
