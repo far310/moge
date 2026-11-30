@@ -1,18 +1,31 @@
+# 本地开发数据库。Next.js 和其他应用进程在宿主机按需启动。
+# 先在当前 shell 导出 LOCAL_DB_PASSWORD，再执行 docker compose up -d。
+# 在 .env.local 中将 DATABASE_URL 指向 127.0.0.1:54329/moge，
+# 使用 moge 用户和同一密码，并设置 DATABASE_SSL=false。
 services:
   postgres:
+    # 使用 PostgreSQL 17 的 Alpine 镜像。
     image: postgres:17-alpine
     environment:
+      # 官方镜像在数据目录首次初始化时创建此用户和数据库。
+      # 数据卷已有数据时，更新此处的值不会重设已有数据库的用户或密码。
       POSTGRES_USER: moge
+      # Compose 在变量未设置或为空时直接报错。
       POSTGRES_PASSWORD: ${LOCAL_DB_PASSWORD:?Set LOCAL_DB_PASSWORD in shell}
       POSTGRES_DB: moge
     ports:
+      # 宿主机 54329 映射到容器内 5432，只允许从宿主机回环地址连接。
       - "127.0.0.1:54329:5432"
     volumes:
+      # 将数据库文件写入命名卷，重建容器时可继续使用已有数据。
       - moge-postgres:/var/lib/postgresql/data
     healthcheck:
+      # 在容器里检查 PostgreSQL 是否接受连接。应用建表仍由迁移脚本完成。
       test: ["CMD-SHELL", "pg_isready -U moge"]
+      # 每 2 秒检查一次，单次超时 2 秒，连续失败 30 次后标为 unhealthy。
       interval: 2s
       timeout: 2s
       retries: 30
 volumes:
+  # Docker 管理的持久化数据卷。docker compose down -v 会删除卷及其中的数据。
   moge-postgres:

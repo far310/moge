@@ -1,17 +1,75 @@
 # 墨格服务器自托管手册
 
+## 用 Docker 在同一台服务器运行 PostgreSQL
+
+在服务器检出源码并按[环境变量示例](#4-检出代码并设置生产环境)配置 `.env.production`。
+用 `openssl rand -hex 32` 生成数据库密码，填入下面两处。`postgres` 是数据库在 Docker 内部网络中的服务名。
+
+```dotenv
+MOGE_POSTGRES_PASSWORD=替换成生成的密码
+DATABASE_URL=postgresql://moge:替换成同一个密码@postgres:5432/moge
+DATABASE_SSL=false
+```
+
+```bash
+sudo ./scripts/deploy.sh --with-postgres
+```
+
+脚本构建应用镜像，按需拉取 PostgreSQL 镜像。Compose 等 PostgreSQL 就绪后执行迁移，
+然后启动 Web、协作和 Worker。数据库留在 Docker 内部网络，数据保存在
+`moge-production-postgres` 命名卷。已有数据卷继续使用初始化时的密码。
+首次启动得到空库，已有数据库的数据需要单独迁移。云端照片和附件上传需要配置
+Supabase Storage，主站 HTTPS 和协作 WSS 按第 6 节配置。
+
+如果服务器只有预构建的镜像，先导入应用镜像，把两个 Compose 文件放到
+`.env.production` 所在目录，将 `MOGE_IMAGE_TAG` 设为导入的镜像标签，然后运行以下命令。
+
+```bash
+sudo docker compose --env-file .env.production -f compose.production.yaml -f compose.postgres.yaml pull postgres
+sudo docker compose --env-file .env.production -f compose.production.yaml -f compose.postgres.yaml up -d --no-build --pull never
+sudo docker compose --env-file .env.production -f compose.production.yaml -f compose.postgres.yaml ps -a
+curl -fsS http://127.0.0.1:3000/api/health
+```
+
+### 首次上线时导入已有墨格数据
+
+先在源服务器导出。下面以 `moge-development-db` 为例，容器名可用 `docker ps` 查看。
+脚本导出 `moge` 和 `drizzle` 两个 schema，包含应用数据和已执行的迁移记录。
+应用还在写入时，归档只包含导出开始时可见的数据。正式切换前先停止源端写入，再导出最终归档。
+
+```bash
+mkdir -p -m 700 work/db-backups
+sudo ./scripts/migrate-data.sh export work/db-backups/moge.dump moge-development-db
+```
+
+有权直接使用 Docker 时可省略 `sudo`。导出文件只有运行脚本的账户可读写，由该账户通过 SSH
+传输到生产服务器。只导入可信来源的归档。若源端使用了 Supabase Storage，照片和附件对象
+需要另行迁移或继续使用原私有桶。沿用源端的 `ENCRYPTION_KEY`，以便读取已加密的设置。
+
+在生产服务器填好同机 PostgreSQL 的 `.env.production`，然后**先导入，再运行部署脚本**。
+下例假设归档放在项目的 `work/db-backups/moge.dump`。
+
+```bash
+cd /opt/moge
+sudo ./scripts/migrate-data.sh import work/db-backups/moge.dump
+sudo ./scripts/deploy.sh --with-postgres
+```
+
+导入脚本只启动 PostgreSQL。目标库已有 `moge` 或 `drizzle` schema 时会退出，适用于尚未运行
+应用初始化的目标库。恢复在一个事务内完成，失败后可保留目标库并重试。部署时会接着执行源库
+尚未应用的迁移。部署成功后，使用原有钱包登录，检查已有简历是否能打开和编辑。
+
 ## 首次上线只走这四步
 
 下面按 **一台 Ubuntu 服务器 + Supabase** 来部署。先把网站跑起来，AI 和支付可以之后再开。
 
 1. **准备资源。** 一台能 SSH 登录的服务器、两个指向服务器 IP 的子域名（网站和协作）、一个 Supabase 项目、一个 Reown 项目和管理员钱包地址。[准备清单](#1-准备服务器域名和服务账号)
 2. **把代码和配置放到服务器。** 安装 Docker 和 Caddy，拉取仓库，再从 `.env.example` 复制出 `.env.production`，按示例填上域名和密钥。[安装命令](#2-安装-docker-和-caddy) · [环境变量示例](#4-检出代码并设置生产环境)
-3. **启动墨格。** 在仓库目录用下面两条命令构建并启动。数据库初始化会随启动自动运行。[怎么看启动成功](#5-构建迁移和启动)
+3. **启动墨格。** 在仓库目录用下面的命令构建、迁移并启动。[怎么看启动成功](#5-构建迁移和启动)
 4. **让公网能打开。** 把 Caddy 示例里的两个域名换成自己的，加载配置。用浏览器打开主站，试一次登录、保存和协作。[配置 Caddy](#6-配置-https-与-wss) · [验收清单](#7-验收上线)
 
 ```bash
-sudo docker compose --env-file .env.production -f compose.production.yaml build web
-sudo docker compose --env-file .env.production -f compose.production.yaml up -d --no-build --pull never
+sudo ./scripts/deploy.sh
 ```
 
 ## 详细步骤与维护
@@ -143,15 +201,17 @@ MOGE_IMAGE_TAG=REPLACE_WITH_RELEASE_TAG
 
 ## 5. 构建、迁移和启动
 
-从 `/opt/moge` 运行以下命令。四个服务共用一个镜像，因此构建 `web` 一次即可。完整 Compose 命令都带上生产配置文件。
+从 `/opt/moge` 运行部署脚本。有权限直接访问 Docker 时可省略 `sudo`。
 
 ```bash
-sudo docker compose --env-file .env.production -f compose.production.yaml config --quiet
-sudo docker compose --env-file .env.production -f compose.production.yaml build web
-sudo docker compose --env-file .env.production -f compose.production.yaml up -d --no-build --pull never
-sudo docker compose --env-file .env.production -f compose.production.yaml ps -a
+sudo ./scripts/deploy.sh
+```
+
+脚本静默校验配置、构建应用共用镜像，然后启动服务，等待 Web 健康检查并显示容器状态。
+迁移或启动失败时返回非零退出码。查看详细日志时，同机数据库部署需加上 `-f compose.postgres.yaml`。
+
+```bash
 sudo docker compose --env-file .env.production -f compose.production.yaml logs --tail=100 migrate web collaboration worker
-curl --fail --show-error http://127.0.0.1:3000/api/health
 ```
 
 预期结果如下。
@@ -160,8 +220,6 @@ curl --fail --show-error http://127.0.0.1:3000/api/health
 - `web` 等迁移完成后启动，健康检查通过时显示 `healthy`，本机接口返回 `{"ready":true}`。初始化期间可稍等再查一次。
 - `collaboration` 和 `worker` 显示 `Up`。协作日志出现 `MOGE collaboration ready`。Worker 负责支付补验和清理任务，平时可能没有日志。
 - 迁移失败时先处理日志里的连接、证书、权限或迁移错误。Web、协作和 Worker 依赖迁移成功后启动。[Compose 服务启动顺序](https://docs.docker.com/compose/how-tos/startup-order/)
-
-`config --quiet` 只做校验。完整的 `docker compose config` 输出可能包含生产环境值。
 
 ## 6. 配置 HTTPS 与 WSS
 

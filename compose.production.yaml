@@ -1,35 +1,71 @@
+# 此文件定义应用服务，通过 .env.production 的 DATABASE_URL 连接 PostgreSQL。
+# 使用同机 PostgreSQL 时，叠加 compose.postgres.yaml 一起启动。
+# 容器内的 localhost 和 127.0.0.1 指向容器自身，数据库连接串需使用容器可访问的地址。
+# 仓库根目录的 compose.yaml 则会启动一个供本地开发使用的 PostgreSQL 容器。
+# 在本地按服务器的 CPU 架构构建镜像，构建时传入下方的 NEXT_PUBLIC_* 参数。
+# 例如用 docker save moge-platform:v1 | gzip > /tmp/moge-platform.tar.gz 导出镜像包。
+# 将镜像包和本文件上传到服务器，使用下方命令直接运行已构建的镜像。
+# 复用已有的 .env.production，服务器上的文件与本配置放在同一目录。
+# 将 MOGE_IMAGE_TAG 设为导入镜像的标签。
+# 在上传目录导入镜像、启动服务并查看状态：
+#   sudo docker load -i moge-platform.tar.gz
+#   sudo docker compose --env-file .env.production -f compose.production.yaml up -d --no-build --pull never
+#   sudo docker compose --env-file .env.production -f compose.production.yaml ps -a
+
+# Compose 项目名，用于归组服务并给默认网络、容器等资源命名。
 name: moge
 
+# 公共配置以 YAML 锚点复用，四个服务使用同一个镜像，各自执行不同的入口。
 x-app: &app
+  # 预构建部署时，标签必须与 docker load 导入的标签一致。省略时使用 local。
   image: moge-platform:${MOGE_IMAGE_TAG:-local}
+  # 构建时以本文件所在目录为上下文，使用该目录的 Dockerfile。
+  # 在含源码的电脑上用 Compose 构建时，构建 web 一次就能为四个服务提供镜像。
   build:
     context: .
     args:
+      # 可改用同版本 Node 24 基础镜像的其他发布源。
       NODE_IMAGE: ${MOGE_NODE_IMAGE:-node:24-bookworm-slim}
+      # Reown 项目 ID 会写入浏览器包。启用钱包登录时应在构建前填写。
       NEXT_PUBLIC_REOWN_PROJECT_ID: ${NEXT_PUBLIC_REOWN_PROJECT_ID:-}
+      # 正式主站 HTTPS 地址，写入 SEO、分享和钱包相关的前端配置。
+      # Compose 解析本文件时需要此值。改动这两个 NEXT_PUBLIC_* 值后须重新构建镜像。
       NEXT_PUBLIC_APP_ORIGIN: ${NEXT_PUBLIC_APP_ORIGIN:?Set NEXT_PUBLIC_APP_ORIGIN}
+  # 将环境文件中的变量注入运行中的容器，数据库和签名密钥由这里提供。
+  # 命令行 --env-file 给 Compose 提供变量替换。此处的 env_file 给容器提供运行环境。
   env_file:
     - ${MOGE_ENV_FILE:-.env.production}
+  # 由轻量 init 转发停止信号并回收退出的子进程。
   init: true
+  # 常驻进程退出后自动重启。手动停止时保持停止。
   restart: unless-stopped
+  # 停止时给进程 45 秒收尾，超时后由 Docker 强制终止。
   stop_grace_period: 45s
+  # 禁止容器进程通过执行其他程序获取额外权限。
   security_opt:
     - no-new-privileges:true
 
 services:
+  # 连接 DATABASE_URL 指向的已有数据库，执行迁移并补齐缺少的内置主题和模板。
   migrate:
     <<: *app
     command: ["node", "node_modules/tsx/dist/cli.mjs", "scripts/bootstrap.ts"]
+    # 保留退出结果供依赖服务判断和排查，成功时显示 Exited (0)。
     restart: "no"
 
+  # Next.js 网站和 HTTP API，使用 Dockerfile 默认的启动命令。
   web:
     <<: *app
     depends_on:
       migrate:
+        # 迁移成功退出后才启动网站，失败时先查看 migrate 的日志。
         condition: service_completed_successfully
     ports:
+      # 宿主机回环端口转发至容器的 3000。改宿主机端口时同步更新反向代理。
       - "127.0.0.1:${MOGE_WEB_PORT:-3000}:3000"
     healthcheck:
+      # 在容器内请求 /api/health，检查 Web 是否能连接数据库。
+      # 请求失败或返回非 2xx 时探测失败。钱包、存储和协作需要单独验收。
       test:
         [
           "CMD",
@@ -37,27 +73,36 @@ services:
           "-e",
           "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
         ]
+      # 每 15 秒检查一次，单次超时 8 秒，连续失败 3 次标为 unhealthy。
+      # 最初 30 秒内，服务首次通过探测前的失败不计入重试次数。
       interval: 15s
       timeout: 8s
       retries: 3
       start_period: 30s
 
+  # 实时协作 WebSocket 服务，保持单实例。与 Web 共用数据库和 COLLAB_SECRET。
+  # PostgreSQL 使用直连或 Session pooler，以维持 LISTEN/NOTIFY 所需的会话。
   collaboration:
     <<: *app
     command:
       ["node", "node_modules/tsx/dist/cli.mjs", "server/collaboration/start.ts"]
     environment:
+      # 在容器内监听所有网卡，允许 Docker 将宿主机端口转发进来。
       COLLAB_HOST: 0.0.0.0
       COLLAB_PORT: 1234
     depends_on:
       migrate:
+        # 协作需要初始化完成的数据库。
         condition: service_completed_successfully
     ports:
+      # 只开放给宿主机反向代理。浏览器访问 .env.production 中的 COLLAB_PUBLIC_URL。
       - "127.0.0.1:${MOGE_COLLAB_PORT:-1234}:1234"
 
+  # 处理支付补验和定期清理等后台任务，无需发布宿主机端口。
   worker:
     <<: *app
     command: ["node", "node_modules/tsx/dist/cli.mjs", "scripts/worker.ts"]
     depends_on:
       migrate:
+        # 后台任务需要初始化完成的数据库。
         condition: service_completed_successfully

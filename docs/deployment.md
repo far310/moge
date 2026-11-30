@@ -65,13 +65,10 @@ Vercel 每个运行实例都可能创建 PostgreSQL 连接池，当前代码每�
 新服务器可按[服务器自托管手册](self-hosting.md)完成环境安装、首次上线、维护与回退。
 
 1. 将 `resume.example.com` 与 `collab.example.com` 均解析到服务器。检出要发布的 Git 提交并填好 `.env.production`。可另设 `MOGE_IMAGE_TAG` 为发布标签或提交短哈希，以便保留旧镜像。
-2. 从仓库根目录执行构建和启动命令。检查 `migrate` 显示 `Exited (0)`，`web` 为 `healthy`，协作和 Worker 正在运行。迁移异常时先看日志并修复失败原因，依赖它的容器会等待迁移成功。
+2. 从仓库根目录执行一键部署。脚本构建应用镜像、执行迁移，并等待 Web 健康检查通过。迁移异常时可查看日志。若要同时在服务器上运行 PostgreSQL，配置同机数据库连接后给脚本加上 `--with-postgres`。[同机 PostgreSQL 配置](self-hosting.md#用-docker-在同一台服务器运行-postgresql)
 
    ```sh
-   docker compose --env-file .env.production -f compose.production.yaml build
-   docker compose --env-file .env.production -f compose.production.yaml up -d
-   docker compose --env-file .env.production -f compose.production.yaml ps -a
-   docker compose --env-file .env.production -f compose.production.yaml logs --tail=100 migrate web collaboration worker
+   sudo ./scripts/deploy.sh
    ```
 
 3. 把 [Caddy 示例](../deploy/Caddyfile.example) 的两个站点块合入宿主机 Caddyfile 并替换域名。主站转到 `127.0.0.1:3000`，协作转到 `127.0.0.1:1234`。调整了 `MOGE_WEB_PORT` 或 `MOGE_COLLAB_PORT` 时同步改代理端口。保留示例的请求体大小限制和访客 IP 覆盖行为。Caddy 负责证书和 WebSocket 转发。[Caddy 自动 HTTPS](https://caddyserver.com/docs/automatic-https) · [Caddy 反向代理](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy)

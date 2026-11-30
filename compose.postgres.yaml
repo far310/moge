@@ -1,0 +1,32 @@
+# 与 compose.production.yaml 一起使用，在同一台服务器运行墨格和 PostgreSQL。
+# 在 .env.production 中设置 MOGE_POSTGRES_PASSWORD 与 DATABASE_URL，
+# 数据库地址使用 Compose 服务名 postgres，端口使用容器内的 5432。
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      # 首次启动时创建 moge 数据库和用户。已有数据卷保留原密码。
+      POSTGRES_USER: moge
+      POSTGRES_DB: moge
+      POSTGRES_PASSWORD: ${MOGE_POSTGRES_PASSWORD:?Set MOGE_POSTGRES_PASSWORD in .env.production}
+    volumes:
+      # 数据保存在命名卷内，重建数据库容器后可继续使用。
+      - moge-production-postgres:/var/lib/postgresql/data
+    healthcheck:
+      # 用 TCP 探测正式监听端口，等待首次初始化时使用的临时实例退出。
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "moge", "-d", "moge"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+    # 数据库通过 Compose 内部网络访问，无需发布宿主机端口。
+
+  migrate:
+    # PostgreSQL 就绪后再执行迁移，其他应用服务继续等待迁移成功。
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  # 生产数据库卷。docker compose down -v 会同时删除卷及数据。
+  moge-production-postgres:

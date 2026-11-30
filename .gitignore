@@ -10,3 +10,5 @@ playwright-report/
 work/
 ResumeCollection-main/
 简历模版/
+db/env
+db/本地

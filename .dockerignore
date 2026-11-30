@@ -5,6 +5,8 @@ node_modules
 .codex
 .aws
 .env*
+db/env
+db/本地
 outputs
 work
 test-results
