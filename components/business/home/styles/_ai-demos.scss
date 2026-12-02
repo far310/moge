@@ -1,0 +1,84 @@
+/* 首页 AI 演示沿用品牌版式，样张本身使用工作台纸面样式。 */
+.mg-brand-home {
+  #ai-writing,
+  #ai-templates {
+    scroll-margin-top: 88px;
+  }
+
+  .b-ai-writing-intro,
+  .b-ai-template-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 16px 32px;
+    margin-block: 20px;
+  }
+
+  .b-ai-template-footer p {
+    max-width: 58ch;
+  }
+
+  .b-ai-options {
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    margin-block: 14px;
+  }
+
+  /* 对照区在窄屏纵向排列，避免压缩原文和译文。 */
+  .b-ai-translation {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+    gap: 12px;
+
+    ul {
+      list-style: disc;
+      padding-inline-start: 1.2em;
+    }
+  }
+
+  .b-ai-template-picker {
+    display: none;
+  }
+
+  .b-ai-template-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: clamp(16px, 3vw, 36px);
+  }
+
+  .b-ai-template-sample {
+    margin: 0;
+  }
+
+  /* 按容器宽度缩放 A4 样张，避免改变模板内的字号与栏宽比例。 */
+  .b-ai-template-preview {
+    container-type: inline-size;
+    aspect-ratio: 210 / 297;
+    overflow: hidden;
+    border-radius: 6px;
+    box-shadow: 0 10px 28px rgb(24 35 52 / 13%);
+
+    .resume-paper {
+      margin: 0;
+      zoom: calc(100cqw / 794px);
+    }
+  }
+
+  @media (max-width: 700px) {
+    .b-ai-template-grid {
+      grid-template-columns: minmax(0, 420px);
+      justify-content: center;
+    }
+
+    .b-ai-template-picker {
+      display: flex;
+      flex-wrap: wrap;
+      margin-block: 16px;
+    }
+
+    .b-ai-template-sample:not(.is-selected) {
+      display: none;
+    }
+  }
+}

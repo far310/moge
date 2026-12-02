@@ -89,6 +89,17 @@ function resolveLayout(requested: TemplateGenerationRequest["layout"], generated
   return sections.some(({ column }) => column !== undefined) ? "two" : "single";
 }
 
+/** 识别设计要求中明确禁止个人信息装饰的常用句式，避免艺术方向或模型结果覆盖。 */
+function requestsPlainHeader(brief: string) {
+  const header = "(?:个人信息|姓名区|页首|页眉|版头|personal information|contact information|header|masthead)";
+  const decoration = "(?:装饰|样式|色带|底纹|边框|太突出|过于突出|过分突出|decoration|styling)";
+  const negative = "(?:不要|不加|不用|不做|不添加|不使用|禁止|无|no|without)";
+  const plain = "(?:纯文本|纯文字|朴素|unstyled|plain)";
+  const gap = "[^。！？；，,;.!?\\n]{0,18}";
+  return new RegExp([header + gap + negative + gap + decoration,
+    negative + gap + header + gap + decoration, header + gap + plain, plain + gap + header].join("|"), "i").test(brief);
+}
+
 /** 模板 Agent 使用独立规则，沿用平台的模型调用与用量登记。 */
 export function prepareTemplateGenerationAgent(input: TemplateGenerationRequest, outputLimit = 8000) {
   const creative = /设计|创意|品牌|建筑|艺术|design|creative|brand|architect/i.test(input.role);
@@ -120,7 +131,9 @@ export function prepareTemplateGenerationAgent(input: TemplateGenerationRequest,
     ? `用户指定了 ${input.artDirection}（${templateArtDirections[input.artDirection].label}），appearance.artDirection 必须使用此值，并依照该方向组织版式与图形。`
     : style === "random" ? "可自由采用目录中的任一方向或独立原创。优先遵守用户的设计要求与岗位需求。原创时省略 appearance.artDirection，通过 baseCss 写出版头与章节样式，配合实际章节排列、字级或原创 SVG 实现自己的设计，把风格名称写进 name。"
       : `从目录中选择 style 为 ${style} 的方向，按岗位与 brief 决定，缺少线索时使用 ${defaultDirection}。`;
+  const plainHeaderRequested = requestsPlainHeader(input.brief);
   const systemPrompt = [...templateGenerationInstructions, direction, selection, length,
+    ...(plainHeaderRequested ? ["用户要求弱化个人信息区，设置 appearance.headerStyle 为 plain，其余构图继续遵循所选艺术方向。"] : []),
     `当前日期为 ${new Date().toISOString().slice(0, 10)}，示例履历中的「至今」、工作年限和毕业时间须据此核对。`,
     `本次最大输出 ${outputLimit} tokens。将 JSON 控制在此额度的约 80%，优先完整履历和闭合结构，SVG 用少量路径表达完整构图，避免逐点堆叠。无需输出设计分析，直接生成最终 JSON。`,
   ].join("\n\n");
@@ -157,6 +170,8 @@ export function prepareTemplateGenerationAgent(input: TemplateGenerationRequest,
           issues: validated.error.issues.map(({ path, code }) => ({ path, code })),
         });
       }
+      // 只在本次设计要求明确要求弱化个人信息时强制使用朴素版头。
+      if (plainHeaderRequested) validated.data.appearance.headerStyle = "plain";
       const selectedDirection = validated.data.appearance.artDirection;
       // 模型漏填或选错风格档位时补全同档艺术方向，使页面入口始终得到完整的设计基线。
       if (input.artDirection) {

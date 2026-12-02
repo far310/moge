@@ -1,0 +1,18 @@
+# 与生产 Compose 叠加，仅替换 Web 的应用入口，复用已部署镜像里的 Node 运行时。
+services:
+  web:
+    working_dir: /opt/moge-web
+    command: ["node", "server.js"]
+    environment:
+      HOSTNAME: 0.0.0.0
+      PORT: "3000"
+    volumes:
+      - type: bind
+        source: ${MOGE_WEB_RELEASE_DIR:?请指定 Web 发布目录}
+        target: /opt/moge-web
+        read_only: true
+        bind:
+          create_host_path: false
+    # 图片优化缓存需要可写目录，重新创建 Web 容器时重新生成。
+    tmpfs:
+      - /opt/moge-web/.next/cache:uid=1000,gid=1000,mode=0755

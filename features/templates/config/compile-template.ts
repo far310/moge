@@ -5,7 +5,7 @@ import { formatParallelLayout } from "@/features/resume/markdown/parallel-layout
 import { formatSkillProgress } from "@/features/resume/markdown/skill-progress";
 import { paperAppearanceSchema } from "@/features/resume/model/model";
 import { initialPhotoScale } from "@/features/resume/rendering/photo";
-import { createPaperBaseCss } from "@/features/resume/rendering/paper-styles";
+import { createPaperBaseCss, recoverGeneratedPaperCss } from "@/features/resume/rendering/paper-styles";
 import { compilePaperSvg } from "@/features/resume/rendering/paper-svg";
 import { getPaperSize } from "@/features/resume/rendering/paper";
 import { getTimelineLane } from "@/features/resume/rendering/curve-timeline";
@@ -15,6 +15,7 @@ import { getSectionPlacementKeys } from "@/features/resume/rendering/section-pos
 import { templateDesignSchema, type GeneratedResumeTemplate, type TemplateDesign } from "./generation";
 import { createArtDirectionGraphic, createArtDirectionStyles, templateArtDirections } from "./design-directions";
 
+/** 章节强调与个人信息区的样式分别处理。 */
 const headingRules = {
   theme: "",
   rule: "h2 { border-bottom: 2px solid var(--resume-color); }",
@@ -137,7 +138,8 @@ export function compileResumeTemplate(input: unknown, language?: "zh-CN" | "en")
   const design = templateDesignSchema.parse(input);
   const twoColumns = design.layout === "two";
   const splitCover = design.layout === "splitCover";
-  const { artDirection, headingAccent = "theme", sidebarWidth, theme: themeId, baseCss = "", paperDecorations, paperBackgroundSvg, ...settings } = design.appearance;
+  const { artDirection, headerStyle, headingAccent = "theme", sidebarWidth, theme: themeId, baseCss = "", paperDecorations, paperBackgroundSvg, ...settings } = design.appearance;
+  const plainHeader = headerStyle === "plain";
   const direction = artDirection && templateArtDirections[artDirection];
   // 只有实际双栏方案使用双栏主题，避免默认纸面再次自动分栏。
   const theme = themes.find(({ id }) => id === (themeId === "columns" && !twoColumns ? "moge" : themeId))!;
@@ -174,11 +176,12 @@ export function compileResumeTemplate(input: unknown, language?: "zh-CN" | "en")
     const used = new Set(candidates.filter(({ compact }) => compact).map(({ index }) => index));
     continuation = sections.filter((_, index) => !used.has(index));
   }
+  // 整篇双栏沿用成对的有效栏位，缺项由已有的结构兜底补齐。
   const columns = splitCover ? assignColumns(opening, sidebarWidth) : twoColumns ? assignColumns(sections, sidebarWidth) : undefined;
   /** 按原章节顺序拼接编译后的正文。 */
   const joinSections = (items: typeof sections) => items.map(({ text }) => text).join("\n\n");
   const body = columns ? [formatColumnBlock(joinSections(columns.left), joinSections(columns.right)), joinSections(continuation)].filter(Boolean).join("\n\n") : joinSections(sections);
-  const subtitle = design.contact ? "**" + escapeText(design.subtitle) + "**" : escapeText(design.subtitle);
+  const subtitle = design.contact && !plainHeader ? "**" + escapeText(design.subtitle) + "**" : escapeText(design.subtitle);
   // MCP 可直接编译设计；漏填格言时按履历语言补上可编辑的原生引用块。
   const english = language ? language === "en" : !/\p{Script=Han}/u.test(design.subtitle + design.heading);
   const motto = design.motto ?? (direction?.style === "motto" ? sampleTemplateMotto(english) : undefined);
@@ -188,12 +191,27 @@ export function compileResumeTemplate(input: unknown, language?: "zh-CN" | "en")
   const source = [openingMotto && quote, "# " + escapeText(design.heading), subtitle, design.contact && escapeText(design.contact),
     !openingMotto && quote, body].filter(Boolean).join("\n\n") + "\n";
   const accent = settings.color ?? (direction ? direction.accent : theme.color);
-  const directionCss = artDirection ? createArtDirectionStyles(artDirection, accent, design.portrait !== false, english) : "";
-  // 同一选择器的模型声明覆盖艺术方向基线，用户指定的字体、颜色与图形仍可继续定制。
-  const compiledCss = createPaperBaseCss("", directionCss + "\n" + headingRules[headingAccent] + "\n" + baseCss);
-  if (compiledCss === null) {
-    throw new TemplateCompilationError("生成的纸面样式含编辑器不支持的声明，请调整设计要求后重试。");
+  const directionCss = artDirection ? createArtDirectionStyles(artDirection, accent, design.portrait !== false, english, false, plainHeader) : "";
+  // 朴素页首沿用可编辑标题，移除主题可能自带的色带与边线，把字号留在正文层级附近。
+  const plainHeaderCss = plainHeader ? `
+    h1 { background: none; border: 0; border-block: 0; border-inline: 0; padding: 0; font-size: 2em; font-weight: 650; color: inherit; letter-spacing: 0; }
+    .resume-section:has(> h1) > p { font-size: 1em; color: inherit; }
+  ` : "";
+  // 朴素页首只接收以正文章节节点为目标的模型规则，避免根、容器和通用段落规则装饰个人信息。
+  const includeBodyRule = plainHeader ? (selector: string) => selector.split(",").every(part =>
+    /^(?:h[2-6]|table|li|ul|ol|article|aside|blockquote|\.resume-two-column)(?:$|[\s.:#>+~\[])/i.test(part.trim())) : undefined;
+  const generatedCss = recoverGeneratedPaperCss(baseCss, includeBodyRule);
+  const baseline = createPaperBaseCss("", directionCss + "\n" + headingRules[headingAccent] + "\n" + plainHeaderCss);
+  if (baseline === null) {
+    throw new TemplateCompilationError("生成的纸面样式校验失败，请重试。");
   }
+  /** 给纸面基线补充选择器优先级，包含纸面根节点。 */
+  const scopeBaseCss = (css: string) => css.replace(/([^{}]+)\{/g, (_rule, selector: string) =>
+    `.resume-paper:is(${selector.trim()}), .resume-paper :is(${selector.trim()}) {`);
+  const combined = generatedCss ? createPaperBaseCss("", baseline + "\n" + generatedCss) : baseline;
+  // 叠加时仍须满足编辑器校验和保存长度，无法应用的补充样式退回已校验基线。
+  const scoped = combined === null ? "" : scopeBaseCss(combined);
+  const scopedCss = combined !== null && scoped.length <= 12000 ? scoped : scopeBaseCss(baseline);
   const backgroundSvg = paperBackgroundSvg ?? (!settings.paperBackground && artDirection
     ? createArtDirectionGraphic(artDirection, accent, settings.paperSize, settings.pagePadding)
     : undefined);
@@ -209,10 +227,8 @@ export function compileResumeTemplate(input: unknown, language?: "zh-CN" | "en")
     theme: theme.id,
     layout: theme.style,
     ...(columns && { sidebarWidth: columns.rightWidth }),
-    templateBaseStyle: headingAccent === "theme" && !baseCss && !direction ? "preset" : "custom",
-    // 新生成规则补上纸面根选择器的优先级，使标题等设计参数覆盖主题默认值。
-    baseCss: compiledCss.replace(/([^{}]+)\{/g, (_rule, selector: string) =>
-      `.resume-paper:is(${selector.trim()}), .resume-paper :is(${selector.trim()}) {`),
+    templateBaseStyle: scopedCss ? "custom" : "preset",
+    baseCss: scopedCss,
     // 装饰图标识仅在当前稿件内使用，编译结果在反复预览时保持一致。
     ...(paperDecorations && { paperDecorations: paperDecorations.map(({ svg, ...image }, index) => ({
       ...image, src: svg ? compileGraphic(svg) : image.src,

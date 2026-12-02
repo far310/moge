@@ -93,6 +93,8 @@ export const templateDesignAppearanceSchema = z.strictObject({
   sidebarWidth: paper.sidebarWidth,
   fit: paper.fit.unwrap().optional(),
   theme: z.enum(themes.map(({ id }) => id)),
+  // 仅控制新稿页首，章节标题样式继续使用 headingAccent。
+  headerStyle: z.enum(["plain", "decorated"]).optional(),
   headingAccent: z.enum(["theme", "rule", "band"]).optional(),
   baseCss: paper.baseCss,
   paperBackground: paper.paperBackground,

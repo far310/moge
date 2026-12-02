@@ -298,6 +298,28 @@ curl -fsS http://127.0.0.1:3000/api/health
 
 回退镜像不会反转数据库迁移。数据库和旧代码不兼容时，先评估前向修复。必须恢复数据时，将数据库和私有桶恢复到隔离环境，核对恢复点之后的写入及对应对象，再安排生产切换。[Docker Compose up 参数](https://docs.docker.com/reference/cli/docker/compose/up/)
 
+### 只发布 Next.js Web 产物
+
+已有完整镜像部署时，可以复用该镜像的 Node 24 运行时，把独立的 Next.js 产物只读挂载到 Web 容器。后续每次上传一个压缩包即可更新网站和 HTTP API。执行前确保现有数据库、协作与 Worker 版本和这次 Web 代码兼容。涉及数据库迁移、协作、Worker 或 Node 运行时的改动时，按完整镜像流程发布。
+
+1. 本机在仓库根目录运行以下命令。构建读取 `.env.production` 中的公开站点地址与 Reown 项目 ID，输出到 `work/web-packages/`。默认目标为 `linux/amd64`，ARM64 服务器追加参数 `linux/arm64`。
+
+   ```bash
+   ./scripts/package-web.sh 20261202
+   ```
+
+2. 首次使用时，把 `compose.web-release.yaml` 和 `scripts/deploy-web.sh` 放到服务器的现有 Compose 部署目录，保留相同的目录结构和生产配置。以后上传压缩包，在服务器执行以下命令。同机 PostgreSQL 部署在包路径前加 `--with-postgres`。
+
+   ```bash
+   sudo bash scripts/deploy-web.sh /tmp/moge-web-20261202-linux-amd64.tar.gz
+   ```
+
+脚本解包到 `work/web-releases/`，打印实际发布目录，仅重建 Web，并等待健康检查通过。需要回退到上一个 Web 发布包时，把上次打印的解包目录作为同一条部署命令的参数。要切回镜像内的 Web，在服务器运行以下命令。同机 PostgreSQL 部署追加原有的 `-f compose.postgres.yaml`。
+
+```bash
+sudo docker compose --env-file .env.production -f compose.production.yaml up -d --no-deps --no-build --pull never --force-recreate --wait web
+```
+
 ## 9. 备份和日常排查
 
 - **备份**。配置 Supabase 数据库备份或 PITR，并为私有桶做独立的对象备份，保留对象路径。PostgreSQL 备份包含 Storage 元数据，对象文件需要从对象备份恢复。单独保存加密后的生产环境文件、`ENCRYPTION_KEY`、Caddy 配置与发布版本。定期把恢复点还原到隔离环境，检查简历、照片和加密业务设置。[Supabase 备份范围](https://supabase.com/docs/guides/platform/backups)

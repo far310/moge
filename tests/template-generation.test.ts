@@ -53,6 +53,77 @@ describe("AI 模板生成", () => {
       expect(template.appearance.baseCss).toContain("/templates/decorations/motto-masthead-en.png");
     }
   });
+  /** 同一份生成结果分别验证默认版头与用户明确要求的局部弱化，同时保留排版。 */
+  it("只按本次设计要求弱化个人信息，并保留有效纸面样式和双栏位置", async () => {
+    const request = { role: "产品工程师", language: "zh-CN", layout: "auto", designStyle: "bold" } as const;
+    const complete = async () => ({
+      finishReason: "stop",
+      output: JSON.stringify({
+        ...templateGenerationExample,
+        layout: "two",
+        appearance: {
+          theme: "line", sidebarWidth: 66,
+          baseCss: "h1 { background: red; font-size: 70px; } h2 { font-size: 13px; transform: rotate(2deg); }",
+        },
+        sections: templateGenerationExample.sections.map(section => ({
+          ...section, column: section.title === "技术专长" ? "left" : "right",
+        })),
+      }),
+    });
+    const { template: original } = await prepareTemplateGenerationAgent({ ...request, brief: "" }).run(complete);
+    expect(original.appearance.baseCss).toContain("font-size: 70px");
+    const [left, right] = original.markdown.split("::: column-right");
+    expect(left).toContain("## 技术专长");
+    expect(right).toContain("## 工作经历");
+
+    for (const brief of ["不要在个人信息那里添加任何样式", "个人信息不要太突出"]) {
+      const { template } = await prepareTemplateGenerationAgent({ ...request, brief }).run(complete);
+      expect(template.appearance.baseCss).toContain("font-size: 2em");
+      expect(template.appearance.baseCss).toContain("font-size: 13px");
+      expect(template.appearance.baseCss).not.toMatch(/background: red|font-size: 70px|transform: rotate/);
+      expect(template.appearance.sidebarWidth).toBe(66);
+      expect(template.markdown.split("::: column-left")[1]).toBe(original.markdown.split("::: column-left")[1]);
+    }
+  });
+
+  /** 使用非对称布局验证编译器采用模型明确决定的章节栏位和阅读顺序。 */
+  it.each([34, 66])("双栏右侧占 %i%% 时保留模型指定的章节栏位和顺序", async (sidebarWidth) => {
+    const narrowSide = sidebarWidth < 50 ? "right" : "left";
+    const wideSide = narrowSide === "right" ? "left" : "right";
+    const [overview, work, project, skills] = templateGenerationExample.sections;
+    const { template } = await prepareTemplateGenerationAgent({
+      role: "产品工程师", brief: "", language: "zh-CN", layout: "two",
+    }).run(async () => ({
+      finishReason: "stop",
+      output: JSON.stringify({
+        ...templateGenerationExample,
+        layout: "two",
+        appearance: { ...templateGenerationExample.appearance, sidebarWidth },
+        sections: [
+          { title: "格言", column: wideSide, blocks: [{ type: "paragraph", text: "让实际结果说话。" }] },
+          { title: "经历索引", column: wideSide, blocks: [{ type: "list", items: ["近期任职"] }] },
+          { ...skills, column: wideSide },
+          { ...overview, column: narrowSide },
+          { ...work, column: narrowSide, blocks: Array.from({ length: 3 }, (_, index) => ({
+            ...work.blocks[0], title: `产品工程师 · 团队 ${index + 1}`,
+          })) },
+          { ...project, column: narrowSide },
+        ],
+      }),
+    }));
+    const layout = template.markdown.split("::: column-left")[1].split("::: column-right");
+    const [wide, narrow] = wideSide === "left" ? layout : [...layout].reverse();
+    expect(template.appearance.sidebarWidth).toBe(sidebarWidth);
+    expect(template.markdown.trimEnd()).toMatch(/::: end-columns$/);
+    expect(template.markdown.match(/### 产品工程师 · 团队 /g)).toHaveLength(3);
+    expect(narrow.trimStart()).toMatch(/^## 职业简介/);
+    expect(wide.trimStart()).toMatch(/^## 格言/);
+    expect(wide).toContain("## 经历索引");
+    expect(wide).not.toContain("## 工作经历");
+    expect(narrow).toContain("## 工作经历");
+    expect(narrow.indexOf("## 工作经历")).toBeLessThan(narrow.indexOf("## 架构与可靠性项目"));
+  });
+
   /** 同一份模型双栏输出可编译成两种篇章结构。 */
   it("自动多页把双栏限制在首页，手选双栏保留整篇分栏", async () => {
     const request = { role: "创意工程师", brief: "", language: "zh-CN", length: "multi", artDirection: "moire" } as const;

@@ -28,12 +28,12 @@ import {
   Users,
   Send,
   Link2,
-  Undo2,
 } from "lucide-react";
 import { Header, Footer } from "@/components/common/layout/public-shell";
 import { LandingExperience, ReplayIntro } from "./experience/landing-experience";
 import { InkCanvas } from "./experience/ink-canvas";
 import { ScrollStory } from "./experience/scroll-story";
+import { AiTemplateDemo } from "./experience/ai-template-demo";
 import { TemplateGallery } from "./experience/template-gallery";
 import { ResumePaper } from "../resume/resume-paper";
 import { sampleMarkdown } from "@/features/templates/config/templates";
@@ -300,7 +300,7 @@ const stories = [
     icon: Code2,
     title: "先写好，再变好",
     description:
-      "可视化与 Markdown 两种方式，让想法顺畅落笔。用 AI 诊断、润色与翻译，打磨每一段表达。",
+      "可视化与 Markdown 两种方式，让想法顺畅落笔。从整份诊断，到选区修改和整篇翻译。",
   },
   {
     id: "design",
@@ -319,10 +319,13 @@ const stories = [
       "邀请伙伴实时编辑、发布预览链接，或导出 PDF。分享与下载权限，始终由你掌握。",
   },
 ];
+/** 在制作流程内演示 AI 写作、版式切换和协作。 */
 function StoryDemo() {
   const [selected, setSelected] = useState("write");
   const [vertical, setVertical] = useState(false);
-  const [polished, setPolished] = useState(false);
+  const [aiMode, setAiMode] = useState("edit");
+  const [editStep, setEditStep] = useState("original");
+  const [writingMenu, setWritingMenu] = useState(false);
   const [layout, setLayout] = useState<"classic" | "minimal">("classic");
   const reduced = useReducedMotion();
   useEffect(() => {
@@ -368,36 +371,68 @@ function StoryDemo() {
               {id === "write" && (
                 <div className="b-ai-demo">
                   <div className="b-visual-label">
-                    <Sparkles size={16} /> 让表达，更进一步{" "}
-                    <span>效果示例</span>
+                    <Sparkles size={16} /> 墨格 AI <span>交互示例</span>
                   </div>
-                  <div className="b-ai-document">
-                    <small>项目经验 / 我的贡献</small>
-                    <p className={polished ? "is-polished" : ""}>
-                      {polished
-                        ? "独立负责产品核心流程设计，推动设计方案落地，并持续优化用户体验。"
-                        : "参与产品设计，完成页面和交互。"}
-                    </p>
+                  {/* 用预设内容走完建议预览和确认流程。 */}
+                  <div className="b-style-controls b-ai-options" role="group" aria-label="AI 写作示例">
+                    {[
+                      { id: "edit", label: "选区修改" },
+                      { id: "diagnose", label: "整份诊断" },
+                      { id: "translate", label: "整篇翻译" },
+                    ].map(({ id, label }) => (
+                      <Button key={id} aria-pressed={aiMode === id}
+                        variant={aiMode === id ? "primary" : "secondary"} onPress={() => setAiMode(id)}>
+                        {label}
+                      </Button>
+                    ))}
+                  </div>
+                  {aiMode === "edit" && <>
+                    <div className="b-ai-document" aria-live="polite">
+                      <small>{editStep === "applied" ? "已应用 · 项目经历" : "选区 · 项目经历"}</small>
+                      {editStep !== "applied" && <p>负责配置台改版，整理权限设置、合并重复入口。</p>}
+                      {editStep !== "original" && <>
+                        <small>{editStep === "preview" ? "润色建议" : "修改后的表达"}</small>
+                        <p className="is-polished">主导配置台改版，梳理权限设置流程，并合并重复入口。</p>
+                      </>}
+                    </div>
+                    <div className="b-style-controls b-ai-options">
+                      <Button variant="primary" onPress={() => setEditStep(
+                        editStep === "original" ? "preview" : editStep === "preview" ? "applied" : "original"
+                      )}>
+                        {editStep === "original" ? "预览润色" : editStep === "preview" ? "确认替换" : "重看示例"}
+                      </Button>
+                      {editStep === "preview" && <Button variant="secondary" onPress={() => setEditStep("original")}>保留原文</Button>}
+                      <Button variant="secondary" aria-expanded={writingMenu} aria-controls="ai-writing-options"
+                        onPress={() => setWritingMenu(!writingMenu)}>/ 写作菜单</Button>
+                    </div>
+                    <div id="ai-writing-options" hidden={!writingMenu} className="b-stage-note">
+                      继续写作 · 问 AI
+                    </div>
+                    <p className="b-stage-note">选中文字还能扩写、缩写或纠错。</p>
+                  </>}
+                  {aiMode === "diagnose" && <div className="b-ai-document">
+                    <small>诊断建议 · 项目经历</small>
+                    <p><mark>负责配置台改版</mark>，整理权限设置、合并重复入口。</p>
                     <div className="b-ai-selection">
                       <Sparkles size={14} />
-                      <span>
-                        {polished
-                          ? "更具体地表达你的职责与贡献"
-                          : "写清楚角色，让经历更有分量"}
-                      </span>
+                      <span>你写清了负责的内容。可以补充改版后配置耗时或使用反馈，让读者看到结果。</span>
                     </div>
-                  </div>
-                  <Button
-                    variant="primary"
-                    className="b-ai-button"
-                    onPress={() => setPolished(!polished)}
-                  >
-                    {polished ? <Undo2 size={15} /> : <Sparkles size={15} />}
-                    {polished ? "对比原来的表达" : "看看润色示例"}
-                  </Button>
-                  <p className="b-stage-note">
-                    实际 AI 内容会先展示对比，经你确认后替换。
-                  </p>
+                  </div>}
+                  {aiMode === "translate" && <>
+                    <div className="b-ai-translation">
+                      <div className="b-ai-document" lang="zh-CN">
+                        <small>中文原稿</small>
+                        <h3>项目经历</h3>
+                        <ul><li>梳理权限设置流程</li><li>合并重复入口</li></ul>
+                      </div>
+                      <div className="b-ai-document" lang="en">
+                        <small>English</small>
+                        <h3>Projects</h3>
+                        <ul><li>Mapped the permission setup flow</li><li>Consolidated duplicate entry points</li></ul>
+                      </div>
+                    </div>
+                    <p className="b-stage-note">翻译整份正文，保留标题、列表、双栏和样式，确认后应用。</p>
+                  </>}
                 </div>
               )}
               {id === "design" && (
@@ -538,8 +573,8 @@ export function Landing() {
                   <Link href="/resumes" className="b-button b-button-primary">
                     开始制作简历 <ArrowUpRight size={19} />
                   </Link>
-                  <a href="#product-demo" className="b-text-link">
-                    先看看怎么用 <ArrowRight size={17} />
+                  <a href="#ai-writing" className="b-text-link">
+                    看看 AI 能做什么 <ArrowRight size={17} />
                   </a>
                 </div>
                 <div className="b-hero-promises">
@@ -617,10 +652,20 @@ export function Landing() {
                 每一步，都向更好的表达靠近。
               </p>
             </Reveal>
-            <Reveal>
+            <Reveal className="b-ai-writing" >
+              <div id="ai-writing" className="b-ai-writing-intro">
+                {/* 在交互示例前直接说明 AI 简历修改的用法。 */}
+                <p>
+                  AI 简历修改支持整份诊断。选中工作经历、项目描述或自我介绍，即可润色、扩写、缩写或纠错。可以先对比原文和建议，再决定是否替换。
+                </p>
+                <a href="#ai-templates" className="b-text-link">
+                  看看 AI 模板风格 <ArrowRight size={17} />
+                </a>
+              </div>
               <StoryDemo />
             </Reveal>
           </section>
+          <AiTemplateDemo />
           <TemplateGallery templates={templates} />
           <section className="b-manifesto b-container">
             <Reveal className="b-manifesto-art">

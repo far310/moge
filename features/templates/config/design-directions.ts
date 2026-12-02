@@ -22,9 +22,10 @@ function relativeLuminance(color: string) {
  * @param hasPortrait 是否在版头为默认证件照留出文字空间。
  * @param english 是否使用英文装饰字标。
  * @param specimen 样张内嵌同一图形，便于独立缩略图加载。
- * @returns 经过纸面范围约束前的艺术方向 CSS。
+ * @param plainHeader 是否省略姓名、定位、联系方式和照片的艺术方向装饰。
+ * @returns 经过纸面范围约束前的艺术方向 CSS，格言气泡随引文行数增高。
  */
-export function createArtDirectionStyles(id: TemplateArtDirection, accent: string, hasPortrait = true, english = false, specimen = false) {
+export function createArtDirectionStyles(id: TemplateArtDirection, accent: string, hasPortrait = true, english = false, specimen = false, plainHeader = false) {
   const direction = templateArtDirections[id];
   const family = "family" in direction ? direction.family : id;
   const gallery = family === "gallery";
@@ -84,7 +85,8 @@ export function createArtDirectionStyles(id: TemplateArtDirection, accent: strin
   // 字标与人物图标独占左侧，气泡高度随可编辑引文增长。窄纸优先给文字保留宽度。
   const quote = ".resume-section:has(> h1) > blockquote";
   const masthead = `${specimen ? ".sample-page" : ".resume-paper"} > .resume-section:first-of-type > blockquote:first-child`;
-  const mastheadWidth = "min(43%, 226px)";
+  // 字标宽高比为 4:1，横幅的外层留白为单行气泡旁的完整字标留出至少 50px。
+  const mastheadWidth = "min(43%, 200px)";
   const mastheadImage = id === "mottoStripe" && (specimen
     ? "data:image/svg+xml," + encodeURIComponent(createMottoMasthead(english))
     : `/templates/decorations/motto-masthead-${english ? "en" : "zh"}.png`);
@@ -92,8 +94,8 @@ export function createArtDirectionStyles(id: TemplateArtDirection, accent: strin
     ${quote} { margin: 14px 0 0; padding: 8px 16px 8px 14px; background: ${direction.paper}; border: 0; border-left: 3px solid ${direction.ink}; }
     ${quote} > p:first-of-type { color: ${direction.ink}; margin: 0; padding: 0; border: 0; font-family: ${direction.headingFont}; font-size: ${id === "mottoManifest" ? 22 : 15}px; line-height: 1.55; }
     ${id === "mottoStripe" ? `
-      ${masthead} { margin: 0 0 16px; border: 0; padding: 0 0 0 ${mastheadWidth}; background: transparent; background-image: url("${mastheadImage}"); background-size: ${mastheadWidth} auto; background-position: left center; background-repeat: no-repeat; }
-      ${masthead} > p:first-of-type { background: #181818; color: #FFFFFF; margin: 0; border: 0; padding: 18px 13px; border-radius: 5px; font-family: ${direction.headingFont}; font-size: 13px; line-height: 1.65; overflow-wrap: anywhere; text-align: left; }
+      ${masthead} { margin: 0 0 16px; border: 0; padding: 7px 0 7px ${mastheadWidth}; background: transparent; background-image: url("${mastheadImage}"); background-size: ${mastheadWidth} auto; background-position: left center; background-repeat: no-repeat; }
+      ${masthead} > p:first-of-type { background: #181818; color: #FFFFFF; margin: 0; border: 0; padding: 8px 13px; border-radius: 5px; font-family: ${direction.headingFont}; font-size: 13px; line-height: 1.65; overflow-wrap: anywhere; text-align: left; }
       ${hasPortrait ? `.resume-paper > .resume-section:first-of-type:is(:not(:has(h1)), :has(> .resume-two-column)) > blockquote:first-child { margin-right: ${headerRightPadding}px; }` : ""}
     ` : ""}
   ` : "";
@@ -167,7 +169,7 @@ export function createArtDirectionStyles(id: TemplateArtDirection, accent: strin
   // 显式复位主题的底纹、左右装饰线及衬线继承，让新生成稿件只使用当前艺术方向。
   return `
     .resume-paper { color: ${direction.ink}; background: ${direction.paper}; }
-    h1 { font-family: ${direction.headingFont}; font-size: ${direction.nameSize}px; line-height: 1.04; font-weight: ${direction.nameWeight}; color: ${headerInk}; letter-spacing: ${gallery || swiss ? -2.5 : editorial ? -0.6 : -1}px; margin: 0 0 14px; }
+    ${plainHeader ? "" : `h1 { font-family: ${direction.headingFont}; font-size: ${direction.nameSize}px; line-height: 1.04; font-weight: ${direction.nameWeight}; color: ${headerInk}; letter-spacing: ${gallery || swiss ? -2.5 : editorial ? -0.6 : -1}px; margin: 0 0 14px; }`}
     h2 { font-family: "PingFang SC", "Microsoft YaHei", sans-serif; font-size: ${bold ? 12 : 11}px; line-height: 1.5; font-weight: 800; text-transform: uppercase; border: 0; border-block: 0; border-inline: 0; background: none; border-radius: 0; margin: ${bold ? 32 : 28}px 0 14px; padding: 0; ${chapter} }
     h3 { font-family: "PingFang SC", "Microsoft YaHei", sans-serif; font-size: ${bold ? 15 : 14}px; line-height: 1.45; font-weight: 700; color: ${direction.ink}; margin: ${bold ? 20 : 17}px 0 5px; letter-spacing: ${gallery ? 0.1 : 0}px; }
     h3 + p { color: ${direction.muted}; font-size: 10.5px; margin: 0 0 10px; letter-spacing: ${gallery ? 0.4 : 0}px; }
@@ -176,6 +178,7 @@ export function createArtDirectionStyles(id: TemplateArtDirection, accent: strin
     ul, ol { margin: 9px 0 15px; padding-inline-start: ${bold ? 1.35 : 1.4}em; }
     li { margin: ${bold ? 6 : 5}px 0; padding-inline-start: 2px; }
     a, .resume-link { color: ${gallery ? direction.ink : accent}; text-decoration: ${gallery ? "underline" : "none"}; text-decoration-thickness: 1px; }
+    ${plainHeader ? "" : `
     ${header} { background: ${headerBackground}; ${printCss} border: 0; ${headerEdge} padding: ${headerPadding}; text-align: ${alignment}; margin: 0 0 ${gallery || swiss ? 40 : 26}px; }
     ${header} h1 { border-bottom: ${bold ? 1 : 0}px solid ${headerText}; padding-bottom: ${bold ? 12 : 0}px; }
     ${header} p { color: ${headerText}; font-size: ${bold ? 11 : 10.5}px; line-height: 1.8; margin: 0 0 8px; }
@@ -187,12 +190,13 @@ export function createArtDirectionStyles(id: TemplateArtDirection, accent: strin
     ${mixedHeader} > h1 ~ p { background: ${illustrated ? headerPaper : headerBackground}; color: ${headerText}; margin: 0; padding: 3px ${hasPortrait ? mixedHeaderRightPadding : 24}px 8px ${illustrated ? 24 : mastheads.inset}px; text-align: ${alignment}; }
     ${mixedHeader} > h1 ~ p strong { color: ${headerInk}; font-size: 16px; }
     ${mixedHeader} > h1 ~ p a { color: ${headerText}; }
+    `}
     .resume-free-section > .resume-section > h2 { margin-top: 0; }
     .resume-free-section > h2 { margin-top: 0; }
     .resume-two-column, .resume-section-columns { --resume-column-gap: ${columnGap}px; }
     .resume-two-column [data-column="left"] { padding-right: ${bold ? 0 : 6}px; }
     .resume-two-column [data-column="right"] { padding-left: ${bold ? 18 : 6}px; }
-    .resume-photo { border: ${bold ? 5 : 3}px solid ${bold ? direction.paper : "#FFFFFF"}; border-radius: ${gallery ? 14 : 0}px; }
+    ${plainHeader ? "" : `.resume-photo { border: ${bold ? 5 : 3}px solid ${bold ? direction.paper : "#FFFFFF"}; border-radius: ${gallery ? 14 : 0}px; }`}
     table { border: 0; border-radius: 0; margin: 14px 0 18px; font-size: 11px; }
     table th { background: ${direction.ink}; color: ${direction.paper}; padding: 9px 10px; border-bottom: ${bold ? 4 : 2}px solid ${accent}; }
     table td { border-top: 1px solid color-mix(in srgb, ${direction.ink} 18%, ${direction.paper}); padding: 8px 10px; }

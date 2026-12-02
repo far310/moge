@@ -126,7 +126,10 @@ test("AI 模板从预览应用到社区草稿", async ({ page }, testInfo) => {
     appearance: { theme: "line", artDirection: "editorial", color: "#1745a0", sidebarWidth: 66, paperSize: "a4" },
     sections: [
       { title: "技能专长", column: "left", blocks: [{ type: "skill", label: "组件设计", value: 76 }] },
-      { title: "作品集项目", column: "right", blocks: [{ type: "list", items: ["搭建设计系统，统一六条产品线的交互规范。"] }] },
+      // 模拟模型完成栏位复核后，将多段项目排在右侧宽栏。
+      { title: "作品集项目", column: "right", blocks: ["组件库", "表单系统", "协作工作台"].map(title => ({
+        type: "entry", title, bullets: ["搭建设计系统，统一六条产品线的交互规范。", "与研发协作建立评审和发布流程，收集一线使用反馈。"],
+      })) },
       { title: "教育背景", column: "left", blocks: [{ type: "paragraph", text: "江城大学 · 数字媒体艺术 · 本科" }] },
       { title: "设计方法", column: "right", blocks: [{ type: "list", items: ["用户访谈", "竞品分析", "信息架构", "交互原型", "视觉规范", "可用性测试", "无障碍设计"] }] },
       { title: "跨团队协作", column: "right", blocks: [{ type: "parallel", columns: 3, items: ["产品", "研发", "测试", "数据", "运营", "客户支持"] }] },
@@ -209,6 +212,12 @@ test("AI 模板从预览应用到社区草稿", async ({ page }, testInfo) => {
   await expect(dialog.getByRole("heading", { name: generated.name })).toBeInViewport();
   // 紧凑纸面在弹窗中过滤交互，只验证渲染的正文。
   await expect(dialog.locator("article")).toContainText("作品集项目");
+  // 依据浏览器实测宽度核对标题所在列，覆盖纸面渲染对左右比例的解释。
+  const projectColumns = dialog.locator(".resume-two-column").filter({ hasText: "作品集项目" }).first();
+  const mainColumn = projectColumns.locator('[data-column="right"]').first();
+  const sideColumn = projectColumns.locator('[data-column="left"]').first();
+  await expect(mainColumn.getByRole("heading", { name: "作品集项目" })).toBeVisible();
+  expect((await mainColumn.boundingBox())!.width).toBeGreaterThan((await sideColumn.boundingBox())!.width);
   await expect(dialog.locator("article")).toContainText("无障碍设计");
   await expect(dialog.locator("article")).toContainText("客户支持");
   // 专业方向也使用完整字级，已编译的规则覆盖主题自带标题装饰。

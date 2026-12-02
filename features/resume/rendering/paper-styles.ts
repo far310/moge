@@ -75,7 +75,7 @@ function isPaperSelector(selector: string) {
 }
 
 /** 解析平铺的纸面规则，合并重复选择器的声明，保留首次出现的规则顺序。 */
-function readRules(css: string) {
+function readRules(css: string, recoverDeclarations = false) {
   const rules = new Map<string, Map<string, string>>();
   const blocks = css.replace(/\/\*[\s\S]*?\*\//g, "").split("}");
   if (blocks.pop()?.trim()) return null;
@@ -83,11 +83,15 @@ function readRules(css: string) {
     const [selectorText, body, extra] = block.split("{");
     if (body === undefined || extra !== undefined) return null;
     const selector = selectorText.trim();
-    if (!isPaperSelector(selector)) return null;
+    if (!isPaperSelector(selector)) {
+      if (recoverDeclarations) continue;
+      return null;
+    }
     const declarations = rules.get(selector) ?? new Map<string, string>();
     for (const declaration of body.split(";")) {
       if (!declaration.trim()) continue;
       const match = declaration.match(/^\s*([\w-]+)\s*:\s*(.+?)\s*$/s);
+      if (recoverDeclarations && (!match || !isEditablePaperBaseDeclaration(match[1], match[2]))) continue;
       if (!match) return null;
       declarations.set(match[1], match[2]);
     }
@@ -214,6 +218,16 @@ export function createPaperBaseCss(defaults: string, draft: string) {
     }
     if (declarations.size && typeof CSS !== "undefined" && !CSS.supports(`selector(:is(${selector}))`)) return null;
     if (!declarations.size) rules.delete(selector);
+  }
+  return formatRules(rules);
+}
+
+/** 仅恢复 AI 写入的平铺规则。保留支持的声明，结构损坏时退回编译器自带样式。 */
+export function recoverGeneratedPaperCss(source: string, includeSelector?: (selector: string) => boolean) {
+  const rules = readRules(source, true);
+  if (!rules) return "";
+  for (const [selector, declarations] of rules) {
+    if (!declarations.size || (includeSelector && !includeSelector(selector))) rules.delete(selector);
   }
   return formatRules(rules);
 }
