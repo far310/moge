@@ -29,7 +29,7 @@ async function openEditor(page: Page) {
       }),
     );
   }, defaultAppearance);
-  await page.goto("/editor-v2/paper-settings");
+  await page.goto("/editor/paper-settings");
   await expect(page.getByTestId("markdown-source")).toBeVisible({
     timeout: 30000,
   });
@@ -545,7 +545,7 @@ test("自由布局重叠时隐藏底层缩放把手", async ({ page }) => {
   await page.addInitScript((value) => {
     localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [value] }));
   }, resume);
-  await page.goto("/editor-v2/" + resume.id);
+  await page.goto("/editor/" + resume.id);
   await page.getByText("自由布局", { exact: true }).click();
   const firstSheet = page.locator(".editor-paper-sheet").first();
   const lower = { name: "调整底层框宽", exact: true, includeHidden: true };
@@ -614,7 +614,7 @@ test("自由布局置顶原位章节时保留其他块的层级", async ({ page 
     localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [value] }));
   }, resume);
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/editor-v2/" + resume.id);
+  await page.goto("/editor/" + resume.id);
   await page.getByRole("radio", { name: "预览", exact: true }).click();
   await page.getByText("自由布局", { exact: true }).click();
 
@@ -669,7 +669,7 @@ test("左右页眉作为一块置顶并拖动", async ({ page }) => {
     localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [value] }));
   }, resume);
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/editor-v2/" + resume.id);
+  await page.goto("/editor/" + resume.id);
   await page.getByRole("radio", { name: "预览", exact: true }).click();
   await page.getByText("自由布局", { exact: true }).click();
   const first = page.locator(".editor-paper-sheet").first();

@@ -45,7 +45,8 @@ function canUseGfm(rows: JSONContent[][]) {
       (colspan ?? 1) === 1 && (rowspan ?? 1) === 1 && !colwidth?.some(Boolean) &&
       !verticalAlign && !background && (align ?? null) === (header[x].attrs?.align ?? null) &&
       cell.content?.length === 1 && paragraph?.type === "paragraph" && !paragraph.attrs?.textAlign &&
-      !paragraph.content?.some((child) => child.type === "hardBreak");
+      // 官方 GFM 写出器会合并连续空格、制表符及不换行空格，改用现有无损表格围栏。
+      !paragraph.content?.some((child) => child.type === "hardBreak" || /\s{2,}|[^\S ]/u.test(child.text ?? ""));
   }));
 }
 

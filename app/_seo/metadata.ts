@@ -27,10 +27,10 @@ export function pageMetadata(
   const socialTitle = path === "/" ? title : title + " · " + siteName;
   const images = [
     {
-      url: "/brand/share-card.png",
+      url: "/brand/moge-resume-card.png",
       width: 1200,
       height: 630,
-      alt: "墨格 MOGE 品牌封面",
+      alt: "墨格 MOGE · 在线 Markdown 简历制作",
     },
   ];
   return {

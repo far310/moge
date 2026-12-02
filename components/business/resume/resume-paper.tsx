@@ -754,13 +754,18 @@ function PaperContent({ markdown, interactive, start = 0, header = false, prefac
 }
 
 /** 各页先排页眉，再按左右栏流动。设计态提供章节把手和栏宽分隔条。 */
-function PaperColumns({ markdown, sections, interactive, left, design, styled, columnWidths, onColumnWidthChange }: {
+/** 整页侧栏容纳技能、教育和补充资料，项目和经历留在主栏。 */
+const sidebarSectionTitle = /^(?:(?:专业|个人|技术|核心)?技能|教育|证书|资格|语言|兴趣|联系方式|基本信息|(?:technical )?skills\b|education\b|certifications?\b|languages?\b|interests?\b|contact\b)/i;
+
+/** 渲染显式栏位或模板侧栏，两种方式都保留原稿的章节范围供编辑器定位。 */
+function PaperColumns({ markdown, sections, interactive, left, design, styled, templateSidebar, columnWidths, onColumnWidthChange }: {
   markdown: string;
   sections: ReturnType<typeof getResumeSections>;
   interactive: boolean;
   left: number;
   design: boolean;
   styled?: boolean;
+  templateSidebar?: Appearance["templateSidebar"];
   columnWidths?: Record<string, number>;
   onColumnWidthChange?: (key: string, left: number) => void;
 }) {
@@ -848,14 +853,32 @@ function PaperColumns({ markdown, sections, interactive, left, design, styled, c
           );
         }
         /** 纸面把手移动标题及其正文，局部双栏把手独立处理行内布局。 */
-        function renderColumn(side: "left" | "right") {
-          return body.filter((section) => !!section.sidebar === (side === "right")).map((section) => (
+        function renderColumn(chapters: typeof sections, side: "left" | "right") {
+          return chapters.map((section) => (
             <PaperFreeSection key={section.start} start={section.start} title={section.title}>
               <PaperDragBlock className={styled ? "resume-page-chapter" : undefined} item={{ kind: "section", group: groupId, side, start: section.start }} label={section.title}>
                 {renderSection(section, side)}
               </PaperDragBlock>
             </PaperFreeSection>
           ));
+        }
+        if (templateSidebar && body.length) {
+          const sidebar = body.filter(({ title }) => sidebarSectionTitle.test(title));
+          const main = body.filter((section) => !sidebar.includes(section));
+          /** 自动分栏只影响纸面，各章节仍使用原稿中的逻辑栏位和拖动锚点。 */
+          function renderTemplateLane(side: "left" | "right") {
+            const narrow = side === templateSidebar;
+            return <div data-column={side}>
+              {!narrow && header && renderSection(header)}
+              {renderColumn(narrow ? sidebar : main, "left")}
+            </div>;
+          }
+          return (
+            <div key={groupId} className="resume-two-column" data-template-sidebar={templateSidebar}>
+              {renderTemplateLane("left")}
+              {renderTemplateLane("right")}
+            </div>
+          );
         }
         return (
           <Fragment key={groupId}>
@@ -866,8 +889,8 @@ function PaperColumns({ markdown, sections, interactive, left, design, styled, c
                 // 单栏组也需要该比例，供拖动时出现的虚拟右栏读取。
                 style={{ "--resume-left-ratio": sectionLeft / 100 } as CSSProperties}
               >
-                <PaperDropColumn group={groupId} side="left">{renderColumn("left")}</PaperDropColumn>
-                <PaperDropColumn group={groupId} side="right" virtual={!hasRight}>{renderColumn("right")}</PaperDropColumn>
+                <PaperDropColumn group={groupId} side="left">{renderColumn(body.filter((section) => !section.sidebar), "left")}</PaperDropColumn>
+                <PaperDropColumn group={groupId} side="right" virtual={!hasRight}>{renderColumn(body.filter((section) => section.sidebar), "right")}</PaperDropColumn>
                 {hasRight && onColumnWidthChange && (
                   <PaperColumnResizer
                     left={sectionLeft}
@@ -951,8 +974,11 @@ export function ResumePaper({
     const observer = new ResizeObserver(place);
     observer.observe(element);
     for (const lane of element.querySelectorAll(".resume-two-column, .resume-section-columns")) observer.observe(lane);
-    if (freeEditing) {
-      for (const section of element.querySelectorAll("[data-section-position]")) observer.observe(section);
+    // 静态样张也可能在字体或图片加载后换行，观察实际占位以同步避让。
+    const observed = freeEditing ? "[data-section-position]" : "[data-avoid-overlap]";
+    for (const section of element.querySelectorAll(observed)) observer.observe(section);
+    if (element.querySelector("[data-avoid-overlap]")) {
+      for (const header of element.querySelectorAll(".resume-section:has(h1), .resume-photo")) observer.observe(header);
     }
     element.addEventListener("load", place, true);
     document.fonts.addEventListener("loadingdone", place);
@@ -973,6 +999,12 @@ export function ResumePaper({
   // 有实际双栏时直接使用原稿栏位，旧版纸张自动分栏不再套在外层。
   const columnBlocks = findColumnBlocks(markdown);
   const hasExplicitColumns = columnBlocks.length > 0;
+  // 旧稿的内置侧栏仍可识别，手动分栏优先于模板生成的栏位。
+  const preferredSidebar = appearance.templateSidebar === undefined
+    && (variant === "ribbon-sidebar" || variant === "navy-sidebar") ? "left" : appearance.templateSidebar;
+  const templateSidebar = !hasSidebar && !hasExplicitColumns && sections.some(({ level }) => level === 2)
+    ? preferredSidebar
+    : undefined;
   const design = !compact && onDesignDrop ? { markdown, onDrop: onDesignDrop } : undefined;
   const left = appearance.sidebarWidth === undefined ? 50 : 100 - appearance.sidebarWidth;
   // 整页分色以首组独立双栏的实际位置为准，局部布局仍各自读取自己的比例。
@@ -991,9 +1023,10 @@ export function ResumePaper({
       data-free-section-editing={onSectionPositionChange ? "" : undefined}
       data-testid={compact ? undefined : "resume-paper"}
       data-paper-size={paper.id}
+      data-break-after-opening-columns={appearance.breakAfterOpeningColumns || undefined}
       data-paper-has-images={hasBackground || appearance.paperDecorations?.length ? "" : undefined}
       data-paper-variant={variant || undefined}
-      data-section-columns={hasSidebar || hasExplicitColumns || undefined}
+      data-section-columns={hasSidebar || hasExplicitColumns || Boolean(templateSidebar) || undefined}
       data-resume-style={instance}
       className={`resume-paper theme-${appearance.layout || theme.style} ${compact ? "compact" : ""}`}
       style={
@@ -1013,6 +1046,12 @@ export function ResumePaper({
         } as CSSProperties
       }
     >
+      {/* 曲线属于连续正文图层，分页裁切与正文共用同一个起点。 */}
+      {placedSections && Object.values(placedSections).some(p => p.x !== undefined && p.timelineStop) &&
+        <svg data-timeline-curve="" aria-hidden="true" width="100%" height="1" fill="none"
+          stroke="var(--resume-color)" strokeWidth="2.5" style={{ position: "absolute", left: 0, top: 0, pointerEvents: "none" }}>
+          <path /><g fill="var(--resume-paper-color)" />
+        </svg>}
       {appearance.photo && (
         <ResumePhoto
           key={appearance.photo}
@@ -1033,7 +1072,7 @@ export function ResumePaper({
         <PaperFreeSectionContext.Provider value={freeLayout ? { keys: placementKeys, positions: placedSections, onChange: onSectionPositionChange } : null}>
         <PaperSourceContext.Provider value={trackSource}>
           <PaperParallelResizeContext.Provider value={!compact ? onParallelResize : undefined}>
-            {hasSidebar || ((design || variant || freeLayout) && sections.length > 0) ? (
+            {hasSidebar || templateSidebar || ((design || variant || freeLayout) && sections.length > 0) ? (
               <PaperColumns
                 markdown={markdown}
                 sections={sections}
@@ -1041,6 +1080,7 @@ export function ResumePaper({
                 left={left}
                 design={!!design}
                 styled={!!variant}
+                templateSidebar={templateSidebar}
                 columnWidths={appearance.columnWidths}
                 onColumnWidthChange={!compact ? onColumnWidthChange : undefined}
               />

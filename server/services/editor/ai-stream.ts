@@ -13,12 +13,21 @@ export async function readAICompletion(
   for await (const line of readTextLines(body)) {
     if (!line.startsWith("data:")) continue;
     const data = line.slice(5).trim();
+    // 服务商可能发送空的心跳事件，继续等待正文或结束标记。
+    if (!data) continue;
     if (data === "[DONE]") {
       done = true;
       break;
     }
-    const event = JSON.parse(data);
-    requireThat(!event.error, 502, "AI 服务中断，请重试。");
+    let event;
+    try {
+      event = JSON.parse(data);
+    } catch {
+      requireThat(false, 502, "AI 服务返回了无效的流式数据，本次不扣账户次数。", "AI_RESPONSE_INVALID");
+    }
+    requireThat(event && typeof event === "object" && !Array.isArray(event), 502,
+      "AI 服务返回了无效的流式数据，本次不扣账户次数。", "AI_RESPONSE_INVALID");
+    requireThat(!event.error, 502, "AI 服务中断，请重试。", "AI_STREAM_INCOMPLETE");
     const choice = event.choices?.[0];
     if (typeof choice?.finish_reason === "string")
       finishReason = choice.finish_reason;
@@ -37,7 +46,10 @@ export async function readAICompletion(
   requireThat(
     finishReason === "stop" || (done && finishReason === undefined),
     502,
-    "AI 回复未完整生成，请重试或缩小处理范围。",
+    finishReason === "length"
+      ? "AI 输出达到服务配置上限，本次不扣账户次数。请提高后台对应任务的输出 Token 上限。"
+      : "AI 回复传输中断，本次不扣账户次数，请重试。",
+    finishReason === "length" ? "AI_OUTPUT_LIMIT" : "AI_STREAM_INCOMPLETE",
   );
   return {
     choices: [{ message: { content: output }, finish_reason: finishReason }],

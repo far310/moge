@@ -14,6 +14,7 @@ import {
   Coins,
   FileText,
   ClipboardCheck,
+  Sparkles,
 } from "lucide-react";
 import type { AuthorTemplate } from "@/types/business/templates/community";
 import { submissionStatus } from "@/features/templates/community/community";
@@ -64,12 +65,15 @@ export function MyTemplates() {
             {!session.isPending &&
               (u ? (
                 !u.submissionPaused && (
-                  <Link
-                    className="workspace-action-link"
-                    href="/my-templates/new"
-                  >
-                    <Plus size={16} /> 发布模板
-                  </Link>
+                  // 从原创模板列表直接进入生成，也保留手动创作入口。
+                  <div className="flex flex-wrap gap-2">
+                    <Link className="workspace-action-link" href="/my-templates/new?generate=ai">
+                      <Sparkles size={16} aria-hidden="true" /> AI 生成模板
+                    </Link>
+                    <Link className="workspace-action-link" href="/my-templates/new">
+                      <Plus size={16} aria-hidden="true" /> 发布模板
+                    </Link>
+                  </div>
                 )
               ) : (
                 <WalletControl />

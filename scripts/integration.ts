@@ -58,6 +58,11 @@ const recipient = "0x2222222222222222222222222222222222222222",
   initialTxHash = ("0x" + "ab".repeat(32)) as "0x";
 let txHash = initialTxHash;
 let finishAIStream: (() => void) | undefined;
+// 记录本地测试模型收到的消息，核对操作键实际选中的 Skill。
+let aiExpansionOutput: string | undefined;
+/** 记录模板真实请求的输出额度，验证独立配置进入服务调用。 */
+let aiOutputLimit = 0;
+let aiMessages: { role: string; content: string }[] = [];
 const fixture = createServer(async (req, res) => {
   let raw = "";
   for await (const c of req) raw += c;
@@ -68,6 +73,9 @@ const fixture = createServer(async (req, res) => {
   }
   if (req.url === "/chat/completions") {
     aiCalls++;
+    const completionRequest = JSON.parse(raw);
+    aiOutputLimit = completionRequest.max_tokens;
+    aiMessages = completionRequest.messages;
     await new Promise((r) => setTimeout(r, 60));
     if (aiFailure) {
       res.statusCode = 503;
@@ -75,8 +83,13 @@ const fixture = createServer(async (req, res) => {
       return;
     }
     // 等首段抵达调用方再完成，验证路由没有缓冲正文或转发推理内容。
-    if (JSON.parse(raw).stream) {
+    if (completionRequest.stream) {
       res.setHeader("Content-Type", "text/event-stream");
+      // 模板请求在服务端收集 SSE，完整结构通过真实 Agent 编译后才返回前端。
+      if (aiExpansionOutput !== undefined) {
+        res.end("data: " + JSON.stringify({ choices: [{ delta: { content: aiExpansionOutput }, finish_reason: "stop" }], usage: { prompt_tokens: 30, completion_tokens: 10 } }) + "\n\ndata: [DONE]\n\n");
+        return;
+      }
       res.write('data: {"choices":[{"delta":{"reasoning_content":"private","content":"第一段"}}]}\r\n\r\n');
       await new Promise<void>((resolve) => {
         const timeout = setTimeout(resolve, 1500);
@@ -88,7 +101,7 @@ const fixture = createServer(async (req, res) => {
     }
     res.end(
       JSON.stringify({
-        choices: [{ message: { content: "TEST FIXTURE: suggestion" } }],
+        choices: [{ message: { content: aiExpansionOutput ?? "TEST FIXTURE: suggestion" } }],
         usage: { prompt_tokens: 30, completion_tokens: 10 },
       }),
     );
@@ -597,9 +610,11 @@ async function main() {
     201,
   );
   const { resume: sourcedResume } = await materialize(sourced.id);
-  // 从实际协作文档投影确认自定义名称、正文和完整 V2 外观已进入原稿。
+  // 从实际协作文档投影确认正文、完整 V2 外观以及模板选择标记已进入原稿。
   assert.equal(sourcedResume.title, "用发布模板创建的简历");
-  assert.deepEqual(sourcedResume.appearance, appearance);
+  assert.deepEqual(sourcedResume.appearance, {
+    ...appearance, appliedTemplate: { id: template.id, name: template.name },
+  });
   assert.equal(sourcedResume.markdown, template.markdown);
   await request("resumes/" + sourced.id, "DELETE", undefined, c.cookie);
   await db().update(users).set({ vip: false }).where(eq(users.wallet, strangerWallet));
@@ -1207,6 +1222,11 @@ async function main() {
     quotas: { ...afterBilling.current.quotas, freeAI: conf.quotas.freeAI },
   });
   const publicSettings = (await request("status")).data;
+  const templateRequest = {
+    role: "前端架构师", brief: "强调治理与交付", layout: "auto", language: "zh-CN",
+    designStyle: "bold", length: "multi",
+    revision: publicSettings.config.ai.polish.revision, consent: true,
+  };
   assert(!JSON.stringify(publicSettings).includes("test-key"));
   assert(!JSON.stringify(publicSettings).includes("apiKey"));
   assert.equal(publicSettings.config.payment.rpc, undefined);
@@ -1238,6 +1258,12 @@ async function main() {
     .from(aiJobs)
     .where(eq(aiJobs.userId, b.user.id));
   assert.equal(failedJobs.filter((j) => j.status === "success").length, 3);
+  // 润色耗尽额度后，模板生成须共享同一限制，直接调用接口也会被拒绝。
+  assert.deepEqual((await request("ai/quota", "GET", undefined, b.cookie)).data, { limit: 3, remaining: 0 });
+  assert.equal(
+    (await request("ai/generate-template", "POST", templateRequest, b.cookie, 429)).data.code,
+    "AI_DAILY_QUOTA",
+  );
   aiFailure = true;
   await request(
     "ai",
@@ -1309,6 +1335,76 @@ async function main() {
     if (line.startsWith("data: ")) remaining.push(JSON.parse(line.slice(6)));
   }
   assert.deepEqual(remaining, [{ type: "delta", text: "第二段" }, { type: "done" }]);
+  // 多页自动选版恢复双栏摘要，并在下方保留通栏案例及完整正文。
+  aiExpansionOutput = "```json\n" + JSON.stringify({
+    name: "前端架构简历",
+    heading: "[姓名]",
+    subtitle: "前端架构师 · [邮箱]",
+    layout: "auto",
+    appearance: { theme: "minimal" },
+    sections: [
+      { title: "架构项目", blocks: [{ type: "entry", title: "[项目名称]", bullets: ["[填写技术取舍和交付结果]"] }] },
+      { title: "技术专长", column: "left", blocks: [{ type: "list", items: ["[填写擅长的技术领域]"] }] },
+      { title: "教育背景", blocks: [{ type: "paragraph", text: "[学校与专业]" }] },
+      { title: "技术领域", blocks: [{ type: "list", items: ["React", "Vue", "TypeScript", "Node.js", "性能优化", "工程化", "测试"] }] },
+      { title: "协作能力", blocks: [{ type: "parallel", columns: 3, items: ["设计", "研发", "测试", "产品", "交付", "运营"] }] },
+    ],
+  }) + "\n```";
+  // 普通账号生成一次也要扣减共享余额，失败的请求不占用个人次数。
+  const beforeGeneration = (await request("ai/quota", "GET", undefined, c.cookie)).data;
+  const generated = await request("ai/generate-template", "POST", templateRequest, c.cookie);
+  const afterGeneration = (await request("ai/quota", "GET", undefined, c.cookie)).data;
+  assert.deepEqual(afterGeneration, { limit: beforeGeneration.limit, remaining: beforeGeneration.remaining - 1 });
+  assert.equal(generated.data.template.name, "前端架构简历");
+  assert.equal(aiOutputLimit, conf.ai.polish.templateOutputLimit);
+  assert.match(generated.data.template.markdown, /::: column-left\n## 技术专长[\s\S]*::: column-right\n## 教育背景[\s\S]*::: end-columns\n\n## 架构项目/);
+  // 新增设计方向和篇幅必须穿过真实路由，展开多页时关闭强制一页适配。
+  assert.equal(generated.data.template.appearance.fit, false);
+  assert.match(aiMessages[0].content, /本次采用大胆设计/);
+  assert.equal((generated.data.template.markdown.match(/^## /gm) ?? []).length, 5);
+  assert.match(generated.data.template.markdown, /- React\n- Vue\n- TypeScript\n- Node\.js\n- 性能优化\n- 工程化\n- 测试/);
+  assert.match(generated.data.template.markdown, /moge-parallel-v1/);
+  // AI 生成的模板使用固定示例照片，便于预览和导出读取同源资源。
+  assert.equal(generated.data.template.appearance.photo, "/templates/sample-portrait.jpg");
+  assert.match(aiMessages[0].content, /按当前岗位|为当前岗位/);
+  assert.deepEqual(JSON.parse(aiMessages[1].content), {
+    role: "前端架构师", brief: "强调治理与交付", layout: "auto", language: "zh-CN",
+    designStyle: "bold", length: "multi",
+  });
+  aiExpansionOutput = undefined;
+  console.log("PASS AI 模板共享每日额度，自动多页保留双栏摘要、通栏案例和完整组件");
+
+  // 使用真实路由验证两种 Skill 的规则、完整简历上下文以及截断结果的处理。
+  const selectedText = "参与官网改版，更新了 20 篇文章。";
+  const context = "## 职业简介\n内容运营\n\n" + "官网项目内容。".repeat(200) + "\n\n## 官网改版\n负责维护帮助中心。";
+  const selectionBlocks = [[{ id: 0, text: "参与官网改版" }, { id: 1, text: "更新了 20 篇文章" }]];
+  aiExpansionOutput = JSON.stringify(["维护帮助中心内容，持续更新改版后的使用说明。"]);
+  const expanded = await request("ai", "POST", {
+    ...quotaProbe, text: selectedText, context, selectionBlocks, inline: { improvement: "expand" },
+  }, a.cookie);
+  assert.equal(expanded.data.text, aiExpansionOutput);
+  assert.match(aiMessages[0].content, /本次选区操作为「扩写」.*\n.*职业、岗位职责及所属项目/);
+  assert.deepEqual(JSON.parse(aiMessages[1].content), { selection: selectionBlocks, context });
+
+  aiExpansionOutput = '["建议未完成"';
+  const invalidExpansion = await request("ai", "POST", {
+    ...quotaProbe, text: selectedText, inline: { improvement: "expand" },
+  }, a.cookie, 502);
+  assert.equal(invalidExpansion.data.message, "AI 未返回完整的扩写内容，请重试。");
+  aiExpansionOutput = undefined;
+
+  await request("ai", "POST", {
+    ...quotaProbe, text: selectedText, inline: { improvement: "shorten" },
+  }, a.cookie);
+  assert.match(aiMessages[0].content, /本次选区操作为「缩写」.*\n.*删除重复表达/);
+  assert.deepEqual(aiMessages[1], { role: "user", content: selectedText });
+
+  // 多片段润色要求完整编号，不接收未对应原稿文字的输出。
+  const invalidSelection = await request("ai", "POST", {
+    ...quotaProbe, text: selectedText, selectionBlocks, inline: { improvement: "polish" },
+  }, a.cookie, 502);
+  assert.equal(invalidSelection.data.message, "AI 返回的文字片段不完整，请重试。");
+  assert.deepEqual(aiMessages[1], { role: "user", content: JSON.stringify(selectionBlocks) });
   await request(
     "resumes/" + id + "/ai-apply",
     "POST",

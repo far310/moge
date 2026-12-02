@@ -9,7 +9,7 @@ import { stripFreeLayoutEditing } from "@/features/resume/rendering/paper-layout
 import { positionFreeSections, type FreeLayoutAdjustment } from "@/features/resume/rendering/section-position";
 import { clonePaperDecorations, createPaperPageBackground } from "@/features/resume/rendering/paper-page-background";
 import type { PaperPage } from "@/features/resume/rendering/pagination";
-import { bindPagedPaperDesignHandles } from "./paged-paper-design";
+import { bindPagedPaperColumnResizers, bindPagedPaperDesignHandles } from "./paged-paper-design";
 import { bindPagedFreeLayout, type FreeLayoutPage } from "./paged-free-layout";
 
 /** 将可编辑证件照定位到当前页，同时保留模板选择器和原稿坐标系。 */
@@ -28,12 +28,14 @@ function attachPagedPhoto(source: HTMLElement, sheet: HTMLElement, page: PaperPa
 
 /** 按测量结果显示独立纸页；两种布局的编辑操作都写回原纸面。 */
 export function EditorPaperPages({ paper, pages, sourceId = "editor-paper", printing, designHandles, onFreeAdjust,
-  decorations, decorationActions, photo }: {
+  decorations, decorationActions, photo, accessible = false }: {
   paper: { width: number; widthMm: number; heightMm: number };
   pages: PaperPage[];
   sourceId?: string;
   printing: boolean;
   designHandles: boolean;
+  /** 静态分页预览需要向辅助技术开放正文，编辑器副本默认隐藏以避免重复朗读。 */
+  accessible?: boolean;
   onFreeAdjust?: (key: string, change: FreeLayoutAdjustment) => void;
   decorations?: PaperDecoration[];
   decorationActions?: PaperDecorationActions;
@@ -62,7 +64,7 @@ export function EditorPaperPages({ paper, pages, sourceId = "editor-paper", prin
     // 打印切片使用原稿尺寸，编辑专用内边距只随可操作纸页显示。
     if (!freeHandles && prototype.hasAttribute("data-free-section-editing")) stripFreeLayoutEditing(prototype);
     prototype.querySelectorAll("[data-export-ignore], style").forEach((node) => {
-      if (designHandles && node.matches(".resume-design-handle")) return;
+      if (designHandles && node.matches(".resume-design-handle, .resume-column-resizer")) return;
       if (freeHandles && node.matches(".resume-free-section-glass")) return;
       node.remove();
     });
@@ -108,7 +110,8 @@ export function EditorPaperPages({ paper, pages, sourceId = "editor-paper", prin
       }
       const slice = document.createElement("div");
       slice.className = "editor-paper-slice";
-      slice.setAttribute("aria-hidden", "true");
+      // 每页裁切副本都包含完整原稿，静态预览只开放首个副本以避免重复朗读。
+      slice.setAttribute("aria-hidden", accessible && index === 0 ? "false" : "true");
       slice.style.top = String(top) + "px";
       slice.style.height = String(end - start) + "px";
       const content = prototype.cloneNode(true) as HTMLElement;
@@ -131,14 +134,26 @@ export function EditorPaperPages({ paper, pages, sourceId = "editor-paper", prin
       } else if (staticDecorations) {
         sheet.append(staticDecorations.cloneNode(true));
       }
-      if (designHandles) bindPagedPaperDesignHandles(source, sheet, content, page);
+      if (designHandles) {
+        bindPagedPaperDesignHandles(source, sheet, content, page);
+        bindPagedPaperColumnResizers(source, sheet, content, page);
+      }
       sheets.push({ sheet, slice, page });
       fragment.append(sheet);
     }
     // 尺寸或固定状态改变后重绘纸页，键盘仍聚焦在原来的自由布局控件。
     const focused = document.activeElement instanceof HTMLElement && stack.contains(document.activeElement)
       ? document.activeElement.dataset.pagedFreeControl : undefined;
+    // 栏宽变化可能重新分页，重绘后恢复对应页的键盘焦点。
+    const columnFocus = activeElement instanceof HTMLElement && stack.contains(activeElement)
+      ? activeElement.dataset.pagedColumnResize : undefined;
+    const columnPage = activeElement?.closest<HTMLElement>(".editor-paper-sheet")?.dataset.page;
     stack.replaceChildren(fragment);
+    if (columnFocus !== undefined) {
+      const selector = `[data-paged-column-resize="${columnFocus}"]`;
+      (stack.querySelector<HTMLElement>(`[data-page="${columnPage}"] > ${selector}`)
+        ?? stack.querySelector<HTMLElement>(selector))?.focus({ preventScroll: true });
+    }
     setPhotoTarget(nextPhotoTarget);
     if (nextHosts.length !== hosts.current.length) setDecorationHosts(nextHosts);
     hosts.current = nextHosts;
@@ -153,13 +168,13 @@ export function EditorPaperPages({ paper, pages, sourceId = "editor-paper", prin
       stack.querySelector<HTMLElement>(`[data-paged-free-control="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
     }
     return cleanup;
-  }, [pages, sourceId, printing, designHandles, freeHandles, editDecorations, editPhoto]);
+  }, [pages, sourceId, printing, designHandles, freeHandles, editDecorations, editPhoto, accessible]);
 
   return (
     <><div
       ref={container}
       className="editor-paper-pages"
-      aria-hidden={!(designHandles || freeHandles || editDecorations || editPhoto) || undefined}
+      aria-hidden={!(accessible || designHandles || freeHandles || editDecorations || editPhoto) || undefined}
       style={{
         width: paper.width,
         "--editor-paper-page-height": String(pageHeight) + "px",

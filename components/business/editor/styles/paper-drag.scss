@@ -435,3 +435,21 @@
     display: none !important;
   }
 }
+
+/* 分页栏宽手柄位于裁切层上方，纸页悬停或键盘聚焦时显示。 */
+.editor-paper-sheet > .paper-column-handle[data-paged-column-resize] {
+  z-index: 3;
+  transform: translate(-50%, -50%);
+  pointer-events: auto;
+
+  &:focus { opacity: 1; }
+
+  @media (pointer: coarse) {
+    width: 24px;
+    opacity: 1;
+  }
+}
+
+.editor-paper-sheet:hover > [data-paged-column-resize] {
+  opacity: 1;
+}

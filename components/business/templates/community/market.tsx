@@ -163,7 +163,7 @@ export function CommunityMarket() {
       );
       await session.refetch();
       await client.invalidateQueries({ queryKey: ["private-cloud"] });
-      router.push("/editor-v2/" + r.id);
+      router.push("/editor/" + r.id);
     } catch (e) {
       notice((e as Error).message);
       await list.refetch();

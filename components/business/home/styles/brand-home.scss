@@ -69,7 +69,6 @@ $brand-content-width: 1184px;
   }
 
   .mg-header nav {
-    display: flex;
     align-items: center;
     gap: 30px;
     color: #65718b;
@@ -98,7 +97,6 @@ $brand-content-width: 1184px;
   }
 
   .mg-header .header-cta {
-    display: inline-flex;
     align-items: center;
     gap: 15px;
     padding: 9px 15px;
@@ -215,12 +213,13 @@ $brand-content-width: 1184px;
 // 组件： .b-heading-spark；业务：品牌首页
 
 .b-heading-spark {
+  // 使用图标的实际尺寸定位，避免系统把装饰符号渲染成彩色表情。
   position: absolute;
   right: -60px;
   bottom: 7px;
   color: #8b5cf6;
-  font-size: 39px;
-  font-weight: 400;
+  width: 39px;
+  height: 39px;
 }
 // 组件： .b-hero-description；业务：品牌首页
 
@@ -2293,7 +2292,8 @@ $brand-content-width: 1184px;
 // 组件： .b-heading-spark；业务：品牌首页
 
   .b-heading-spark {
-    font-size: 27px;
+    width: 27px;
+    height: 27px;
     right: -34px;
   }
 // 组件： .b-hero-description；业务：品牌首页
@@ -2729,13 +2729,6 @@ $brand-content-width: 1184px;
     padding: 0 20px;
     height: 72px;
     }
-// 组件： .mg-header .header-cta；业务：品牌首页
-
-    .mg-header .header-cta {
-    min-height: 40px;
-    font-size: 11px;
-    padding: 9px 12px;
-    }
   }
 // 组件： .b-hero；业务：品牌首页
 
@@ -2758,7 +2751,8 @@ $brand-content-width: 1184px;
 // 组件： .b-hero h1；业务：品牌首页
 
   .b-hero h1 {
-    font-size: 59px;
+    // 随手机宽度收紧字号，让标题和操作区更靠近首屏。
+    font-size: clamp(44px, 13vw, 59px);
     line-height: 1.19;
     margin: 22px 0;
     letter-spacing: -2.8px;
@@ -2766,8 +2760,9 @@ $brand-content-width: 1184px;
 // 组件： .b-heading-spark；业务：品牌首页
 
   .b-heading-spark {
-    font-size: 30px;
-    right: -44px;
+    width: 26px;
+    height: 26px;
+    right: -32px;
   }
 // 组件： .b-hero-description；业务：品牌首页
 
@@ -3698,11 +3693,6 @@ $brand-content-width: 1184px;
   }
 }
 @media (max-width: 360px) {
-// 组件： .b-hero h1；业务：品牌首页
-
-  .b-hero h1 {
-    font-size: 53px;
-  }
 // 组件： .b-hero-actions；业务：品牌首页
 
   .b-hero-actions {

@@ -36,7 +36,7 @@ async function openEditor(page: Page, mobile: boolean) {
       }),
     );
   }, defaultAppearance);
-  await page.goto("/editor-v2/editor-sliders");
+  await page.goto("/editor/editor-sliders");
   await expect(page.getByTestId("markdown-source")).toBeVisible({
     timeout: 30000,
   });

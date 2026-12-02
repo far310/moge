@@ -87,7 +87,7 @@ Vercel 每个运行实例都可能创建 PostgreSQL 连接池，当前代码每�
 curl -fsS https://resume.example.com/api/health
 curl -fsS https://resume.example.com/robots.txt
 curl -fsS https://resume.example.com/sitemap.xml
-curl -fsSI https://resume.example.com/brand/share-card.png
+curl -fsSI https://resume.example.com/brand/moge-resume-card.png
 ```
 
 - `/api/health` 应返回 `{"ready":true}`。它只检查 Web 和数据库。检查站点地图、canonical 和卡片图是否都指向正式域名。

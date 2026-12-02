@@ -14,6 +14,7 @@ import { EditorPaperPages } from "./editor-paper-pages";
 import { PaperViewToggle } from "./paper-view-toggle";
 import { PaperTableTools } from "../v2/template/paper-table-tools";
 import { ResumeTemplateDialog } from "./resume-template-dialog";
+import { TemplateGenerationDialog } from "../assistant/template-generation-dialog";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import {
@@ -112,7 +113,8 @@ import { useLibrary, updateResume, saveVersion as saveLocalVersion, restoreVersi
 import { downloadFile } from "@/lib/browser/download-file";
 import { defaultAppearance, fileName, pluginIds } from "@/features/resume/model/model";
 import { templateBaseStyle } from "@/features/templates/config/template-workbench";
-import { applyPublishedTemplateAppearance } from "@/features/templates/config/published-appearance";
+import { applyGeneratedTemplateAppearance, applyPublishedTemplateAppearance } from "@/features/templates/config/published-appearance";
+import type { GeneratedResumeTemplate } from "@/features/templates/config/generation";
 import type { Appearance, Resume, Snapshot } from "@/types/business/resume/model";
 import type { ResumeTemplate } from "@/types/business/templates/catalog";
 import { themes } from "@/features/resume/config/themes";
@@ -149,6 +151,7 @@ type ModalName =
   | "css"
   | "translate"
   | "template"
+  | "generate-template"
   | null;
 
 /** 双栏展开时沿用左栏占比的本地偏好，限制两栏的最小可用宽度。 */
@@ -178,8 +181,8 @@ function getDraggedSplit(
   return Math.min(100 - railPercent, Math.max(railPercent, split));
 }
 
-/** 预设会替换的纸面字段，切回自定义时只还原这些字段。 */
-type CustomTemplateAppearance = Pick<Appearance, "theme" | "layout" | "paperVariant" | "color" | "font" | "css" | "baseCss">;
+/** 基础样式切换时暂存的纸面字段，与外观校验共用类型。 */
+type CustomTemplateAppearance = NonNullable<Appearance["customBaseAppearance"]>;
 
 /** 模板草稿作为受控文档接入工作区，保存与发布由调用方负责。 */
 export type TemplateEditorDocument = {
@@ -195,6 +198,8 @@ export type TemplateEditorDocument = {
   /** 返回当前工作台所属的模板列表。 */
   backHref?: string;
   backLabel?: string;
+  /** 从模板列表进入新稿件时直接打开生成弹窗。 */
+  openGeneration?: boolean;
   actions: ReactNode;
 };
 
@@ -233,7 +238,9 @@ function EditorWorkspace({ id, cloud, local, template }: {
     template || cloud ? "visual" : "source",
   );
   const [tab, setTab] = useState<"theme" | "style" | "plugins">("style");
-  const [modal, setModal] = useState<ModalName>(null);
+  const [modal, setModal] = useState<ModalName>(
+    template?.openGeneration && editable ? "generate-template" : null,
+  );
   const [settings, setSettings] = useState(false);
   const [applyingTemplate, setApplyingTemplate] = useState(false);
   const templateApplication = useRef(false);
@@ -591,10 +598,10 @@ function EditorWorkspace({ id, cloud, local, template }: {
     [cloud, id, template],
   );
   // 等待备份时协作权限和插件仍可能变化，提交时读取当前简历状态。
-  const templateTarget = useRef({ id, editable, plugins: resume?.plugins, persistResume });
+  const templateTarget = useRef({ id, editable, markdown, plugins: resume?.plugins, persistResume });
   useLayoutEffect(() => {
-    templateTarget.current = { id, editable, plugins: resume?.plugins, persistResume };
-  }, [id, editable, resume?.plugins, persistResume]);
+    templateTarget.current = { id, editable, markdown, plugins: resume?.plugins, persistResume };
+  }, [id, editable, markdown, resume?.plugins, persistResume]);
   const restoreEditorVersion = useCallback(
     (snapshot: Snapshot) =>
       cloud
@@ -803,8 +810,8 @@ function EditorWorkspace({ id, cloud, local, template }: {
     setModal(null);
   }
 
-  /** 为普通简历先保存历史版本，再将模板版式应用到原稿。 */
-  async function applyResumeTemplate(selected: ResumeTemplate) {
+  /** 为普通简历备份旧版式，再应用新模板，正文继续使用原稿。 */
+  async function applyResumeTemplate(selected: ResumeTemplate | GeneratedResumeTemplate) {
     if (!editable || template || !resume || templateApplication.current) return;
     templateApplication.current = true;
     setApplyingTemplate(true);
@@ -815,13 +822,18 @@ function EditorWorkspace({ id, cloud, local, template }: {
       }
       const target = templateTarget.current;
       if (target.id !== id || !target.editable || !target.plugins) return;
-      const next = applyPublishedTemplateAppearance(latestAppearance.current, selected);
+      // 等待历史备份期间可能收到协作修改，按最新章节顺序映射生成的纸面。
+      const next = "id" in selected
+        ? applyPublishedTemplateAppearance(latestAppearance.current, selected)
+        : applyGeneratedTemplateAppearance(latestAppearance.current, target.markdown, selected);
       const enableCss = (next.css || next.baseCss) && !target.plugins.includes("css");
       latestAppearance.current = next;
       target.persistResume({
         appearance: next,
         ...(enableCss ? { plugins: [...target.plugins, "css"] } : {}),
       });
+      // 旧纸面的自由布局坐标随备份保留，预览回到新模板的自然排版。
+      setEditingFreeLayout(false);
       setModal(null);
       notice("模板版式已应用");
     } catch (cause) {
@@ -930,6 +942,7 @@ function EditorWorkspace({ id, cloud, local, template }: {
       baseCss: "",
       css: "",
       paperVariant: null,
+      templateSidebar: null,
       color: theme.color,
       font: theme.style === "serif" ? "serif" : appearance.font,
     };
@@ -943,8 +956,8 @@ function EditorWorkspace({ id, cloud, local, template }: {
     }
     if (customBaseStyle) {
       const current = latestAppearance.current;
-      const { theme, layout, paperVariant, color, font, css, baseCss } = current;
-      const customAppearance = { theme, layout, paperVariant, color, font, css, baseCss };
+      const { theme, layout, paperVariant, templateSidebar, color, font, css, baseCss } = current;
+      const customAppearance = { theme, layout, paperVariant, templateSidebar, color, font, css, baseCss };
       if (!template) {
         setAppearance({ ...patch, customBaseAppearance: customAppearance });
         return;
@@ -965,8 +978,8 @@ function EditorWorkspace({ id, cloud, local, template }: {
     const original = template
       ? template.customAppearance ?? template.defaultAppearance
       : current.customBaseAppearance ?? defaultAppearance;
-    const { theme, layout, paperVariant, color, font, css, baseCss } = original;
-    const patch = { theme, layout, paperVariant, color, font, css, baseCss, templateBaseStyle: "custom" as const };
+    const { theme, layout, paperVariant, templateSidebar, color, font, css, baseCss } = original;
+    const patch = { theme, layout, paperVariant, templateSidebar, color, font, css, baseCss, templateBaseStyle: "custom" as const };
     if (template) {
       template.update({ appearance: { ...current, ...patch }, customAppearance: null });
     } else {
@@ -1617,10 +1630,16 @@ function EditorWorkspace({ id, cloud, local, template }: {
             </div>
             <div className="editor-header-tools">
               {editable && (
-                <Button size="sm" variant="ghost" aria-label="选择模板" onPress={() => setModal("template")}>
-                  <LayoutTemplate size={15} />
-                  <span>选择模板</span>
-                </Button>
+                <>
+                  <Button size="sm" variant="ghost" aria-label="选择模板" onPress={() => setModal("template")}>
+                    <LayoutTemplate size={15} />
+                    <span>选择模板</span>
+                  </Button>
+                  <Button size="sm" variant="ghost" aria-label="AI 生成模板" onPress={() => setModal("generate-template")}>
+                    <Sparkles size={15} />
+                    <span>AI 生成模板</span>
+                  </Button>
+                </>
               )}
               <Dropdown>
                 <Button size="sm" variant="ghost" aria-label="文件">
@@ -1662,7 +1681,14 @@ function EditorWorkspace({ id, cloud, local, template }: {
         )}
         <div className="editor-header-actions">
           {template ? (
-            template.actions
+            <>
+              <Button aria-label="AI 生成模板" variant="outline" isDisabled={!editable}
+                onPress={() => setModal("generate-template")}>
+                <Sparkles size={15} />
+                <span>AI 生成模板</span>
+              </Button>
+              {template.actions}
+            </>
           ) : (
             <>
               {(!cloud || cloud.owner) && (
@@ -2399,9 +2425,39 @@ function EditorWorkspace({ id, cloud, local, template }: {
       </Drawer.Backdrop>
       {modal === "template" && !template && (
         <ResumeTemplateDialog
+          appearance={appearance}
           pending={applyingTemplate}
           onClose={() => setModal(null)}
           onApply={(selected) => void applyResumeTemplate(selected)}
+        />
+      )}
+      {modal === "generate-template" && (
+        <TemplateGenerationDialog
+          disabled={!editable || applyingTemplate}
+          applying={applyingTemplate}
+          onClose={() => { if (!applyingTemplate) setModal(null); }}
+          previewForResume={template ? undefined : (draft) => ({
+            ...draft,
+            markdown,
+            appearance: applyGeneratedTemplateAppearance(appearance, markdown, draft),
+          })}
+          onApply={(draft) => {
+            if (!editable) return;
+            if (!template) {
+              void applyResumeTemplate(draft);
+              return;
+            }
+            // 工作台仍以同一个表单保存，点击应用才一次写入全部生成字段。
+            template.update({
+              title: draft.name,
+              markdown: draft.markdown,
+              appearance: draft.appearance,
+              customAppearance: null,
+            });
+            setEditingFreeLayout(false);
+            setModal(null);
+            notice("已应用生成模板，保存草稿后生效");
+          }}
         />
       )}
       <Dialog
@@ -2532,6 +2588,8 @@ function EditorWorkspace({ id, cloud, local, template }: {
                   customBaseAppearance: undefined,
                   baseCss: "",
                   paperVariant: null,
+                  templateSidebar: null,
+                  appliedTemplate: null,
                   photo: appearance.photo,
                 });
               }

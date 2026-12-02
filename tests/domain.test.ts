@@ -248,4 +248,12 @@ describe("纸张设置与导出分页", () => {
     expect(pages.at(-1)?.end).toBe(2500);
     expect(pages).toHaveLength(3);
   });
+  /** 项目末尾的两个短要点优先一起换页，过长组合仍在实际行边界切开。 */
+  it("项目收尾避免单个短要点落到续页", async () => {
+    const { paginate } = await import("../features/resume/rendering/pagination");
+    const pair = paginate(1400, 1123, [], 48, 48, undefined, [[991, 1112]]);
+    expect(pair[0].end).toBe(990);
+    const long = paginate(1800, 1123, [[1060, 1090]], 48, 48, undefined, [[520, 1112]]);
+    expect(long[0].end).toBe(1059);
+  });
 });

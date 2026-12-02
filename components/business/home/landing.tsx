@@ -14,6 +14,7 @@ import { useQuery } from "@tanstack/react-query";
 import {
   ArrowRight,
   ArrowUpRight,
+  Asterisk,
   Check,
   CheckCheck,
   Cloud,
@@ -481,6 +482,7 @@ function StoryDemo() {
   );
 }
 
+/** 渲染品牌首页、简历编辑演示与产品入口。 */
 export function Landing() {
   const reduced = useReducedMotion();
   const { scrollYProgress } = useScroll();
@@ -523,9 +525,7 @@ export function Landing() {
                   写成一张
                   <br />
                   <span>能投的纸。</span>
-                  <span className="b-heading-spark" aria-hidden="true">
-                    ✳
-                  </span>
+                  <Asterisk className="b-heading-spark" aria-hidden="true" />
                 </h1>
               </Reveal>
               <Reveal delay={0.12}>

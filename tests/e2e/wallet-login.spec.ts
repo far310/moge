@@ -10,8 +10,12 @@ type MockWalletState = {
   rejectSignature?: () => void;
 };
 
-/** 注入测试钱包与模拟登录接口，可挂起第一次签名以检查等待和取消状态。 */
-async function setupWallet(page: Page, rejectFirstSignature = false) {
+/** 注入从 Base 开始的测试钱包，支持模拟收款链及挂起第一次签名。 */
+async function setupWallet(
+  page: Page,
+  rejectFirstSignature = false,
+  paymentChainId = 8453,
+) {
   let authenticated = false;
   const verifications: unknown[] = [];
   await page.route("**/api/platform/**", async (route) => {
@@ -20,7 +24,11 @@ async function setupWallet(page: Page, rejectFirstSignature = false) {
     let data: unknown = {};
     if (path === "resumes") data = [];
     if (path === "status")
-      data = { database: true, wallet: true, config: configSchema.parse({}) };
+      data = {
+        database: true,
+        wallet: true,
+        config: configSchema.parse({ payment: { chainId: paymentChainId } }),
+      };
     if (path === "auth/session")
       data = {
         user: authenticated
@@ -51,6 +59,8 @@ async function setupWallet(page: Page, rejectFirstSignature = false) {
       const listeners = new Map<string, Set<(...args: unknown[]) => void>>();
       const mockState: MockWalletState = { signatures: 0 };
       let connected = false;
+      // 模拟扩展钱包在页面刷新后仍保留已切换的网络。
+      let chainId = sessionStorage.getItem("mock-wallet-chain-id") ?? "0x2105";
       Object.assign(window, { mockWalletState: mockState });
       const provider = {
         isMetaMask: true,
@@ -61,8 +71,15 @@ async function setupWallet(page: Page, rejectFirstSignature = false) {
         removeListener(event: string, listener: (...args: unknown[]) => void) {
           listeners.get(event)?.delete(listener);
         },
-        async request({ method }: { method: string }) {
-          if (method === "eth_chainId") return "0x2105";
+        /** 返回当前网络并模拟钱包接受切链请求后的事件。 */
+        async request({
+          method,
+          params,
+        }: {
+          method: string;
+          params?: [{ chainId: string }];
+        }) {
+          if (method === "eth_chainId") return chainId;
           if (method === "eth_accounts") return connected ? [address] : [];
           if (method === "eth_requestAccounts") {
             connected = true;
@@ -86,7 +103,12 @@ async function setupWallet(page: Page, rejectFirstSignature = false) {
             }
             return "0x" + "11".repeat(65);
           }
-          if (method === "wallet_switchEthereumChain") return null;
+          if (method === "wallet_switchEthereumChain" && params) {
+            chainId = params[0].chainId;
+            sessionStorage.setItem("mock-wallet-chain-id", chainId);
+            listeners.get("chainChanged")?.forEach((listener) => listener(chainId));
+            return null;
+          }
           throw new Error("Unexpected test wallet request: " + method);
         },
       };
@@ -116,10 +138,11 @@ async function setupWallet(page: Page, rejectFirstSignature = false) {
   return verifications;
 }
 
-test("连接钱包后自动签名登录，桌面与手机入口清晰可见", async ({
+/** 从 Base 连接到后台指定的 Arbitrum 后，头像和签名均以真实连接网络为准。 */
+test("连接钱包默认使用后台收款链，桌面与手机入口清晰可见", async ({
   page,
 }, testInfo) => {
-  const verifications = await setupWallet(page);
+  const verifications = await setupWallet(page, false, 42161);
   await page.goto("/resumes", { waitUntil: "domcontentloaded" });
   const login = page.locator(".workspace-top").getByRole("button", {
     name: "连接钱包并登录",
@@ -159,7 +182,7 @@ test("连接钱包后自动签名登录，桌面与手机入口清晰可见", as
   await expect(
     account.getByRole("img", { name: "钱包头像", exact: true }),
   ).toBeVisible();
-  await expect(account.getByText("Base", { exact: true })).toHaveText("Base");
+  await expect(account.getByText("Arbitrum One", { exact: true })).toBeVisible();
   const walletBounds = await account.boundingBox();
   expect(walletBounds!.x + walletBounds!.width).toBeLessThanOrEqual(390);
   await page.screenshot({ path: "/private/tmp/moge-account-mobile.png" });
@@ -169,7 +192,10 @@ test("连接钱包后自动签名登录，桌面与手机入口清晰可见", as
     page.getByRole("button", { name: "登录墨格", exact: true }),
   ).toHaveCount(0);
   expect(verifications).toHaveLength(1);
-  expect(verifications[0]).toMatchObject({ id: "browser-test-challenge" });
+  expect(verifications[0]).toMatchObject({
+    id: "browser-test-challenge",
+    message: expect.stringContaining("Chain ID: 42161"),
+  });
   expect(
     await page.evaluate(
       () =>
@@ -177,10 +203,10 @@ test("连接钱包后自动签名登录，桌面与手机入口清晰可见", as
           .mockWalletState.signatures,
     ),
   ).toBe(1);
-  // 硬刷新后，顶栏在钱包重连期间仍显示该地址最近实际连接的 Base。
+  // 硬刷新后，顶栏在钱包重连期间仍显示该地址最近实际连接的收款链。
   await page.reload();
-  await expect(account.getByText("Base", { exact: true })).toBeVisible();
-  await expect(account.locator('img[src="/chains/base.png"]')).toBeVisible();
+  await expect(account.getByText("Arbitrum One", { exact: true })).toBeVisible();
+  await expect(account.locator('img[src="/chains/arbitrum.png"]')).toBeVisible();
 });
 
 test("后台钱包可管理，取消签名后可在手机上直接重试", async ({ page }) => {

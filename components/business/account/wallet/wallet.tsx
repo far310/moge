@@ -27,7 +27,7 @@ export const WalletIdentity = dynamic(() => import("./wallet-identity"), {
 });
 import type { PayOrder } from "@/types/business/account/order";
 
-/** 展示共享钱包入口，后台可指定独立外观。紧凑模式按需加载钱包运行时。 */
+/** 展示共享钱包入口，并用生效的收款配置为新连接提供默认网络。 */
 export function WalletControl({
   order,
   onPaid,
@@ -49,6 +49,7 @@ export function WalletControl({
   const notice = useNotice();
   const adminLogin = appearance === "admin-login";
   const user = session.data?.user;
+  const preferredChainId = status.data?.config?.payment?.chainId;
   const [runtimeRequested, setRuntimeRequested] = useState(
     !compact || Boolean(order),
   );
@@ -117,7 +118,7 @@ export function WalletControl({
                     .catch(() => notice("退出未完成，请重试"));
                 if (key === "wallet")
                   void import("./wallet-runtime")
-                    .then((runtime) => runtime.openWalletAccount())
+                    .then((runtime) => runtime.openWalletAccount({ preferredChainId }))
                     .catch(() => notice("钱包加载失败，请重试"));
               }}
             >
@@ -211,6 +212,7 @@ export function WalletControl({
       {runtimeRequested ? (
         <Runtime
           order={order}
+          preferredChainId={preferredChainId}
           onPaid={onPaid}
           compact={compact}
           autoLogin={autoLogin}

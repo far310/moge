@@ -5,6 +5,7 @@ import { EditorV2Route } from "@/components/business/editor/v2/editor-v2";
 
 export const metadata = { title: "简历编辑器 V2" };
 
+/** 从路由参数读取简历 ID，并挂载对应的编辑器工作区。 */
 export default async function Page({
   params,
 }: {

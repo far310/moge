@@ -80,9 +80,10 @@ function clearSession(refresh: () => Promise<void>) {
   return logoutTask;
 }
 
-/** 钱包运行时参数。appearance 只控制后台登录的展示。 */
+/** 钱包运行时参数。preferredChainId 是后台收款链，付款入口优先使用订单快照。 */
 type WalletRuntimeProps = {
   order?: PayOrder;
+  preferredChainId?: number;
   onPaid?: (hash: string) => void;
   compact?: boolean;
   autoLogin?: boolean;
@@ -94,6 +95,7 @@ type WalletRuntimeProps = {
 /** 使用同一套钱包连接、签名与支付流程，按入口选择对应的界面。 */
 function Controls({
   order,
+  preferredChainId,
   onPaid,
   compact,
   autoLogin,
@@ -144,7 +146,6 @@ function Controls({
   async function login() {
     if (!adapter || !appKit || loginPhase !== "idle") return;
     const config = adapter.wagmiConfig;
-    const modal = appKit;
     const controller = new AbortController();
     attempt.current = controller;
     try {
@@ -159,9 +160,14 @@ function Controls({
           subscribeAccount: (listener) =>
             watchConnection(config, { onChange: listener }),
           subscribeModal: (listener) =>
-            modal.subscribeState((state) => listener(state.open)),
-          open: () => modal.open({ view: "Connect" }),
-          close: () => modal.close(),
+            appKit.subscribeState((state) => listener(state.open)),
+          open: () =>
+            openWalletAccount({
+              view: "Connect",
+              preferredChainId,
+              signal: controller.signal,
+            }),
+          close: () => appKit.close(),
           beforeLogin: async () => {
             await logoutTask;
           },
@@ -268,9 +274,10 @@ function Controls({
             <Button
               variant="outline"
               onPress={() =>
-                void openWalletAccount(address ? "Account" : undefined).catch(
-                  () => notice("暂时无法打开钱包，请重试"),
-                )
+                void openWalletAccount({
+                  view: address ? "Account" : "Connect",
+                  preferredChainId: order.payment.chainId,
+                }).catch(() => notice("暂时无法打开钱包，请重试"))
               }
             >
               {address ? "切换付款钱包" : "连接付款钱包"}
@@ -317,7 +324,7 @@ function Controls({
             className="ml-auto min-h-11 shrink-0 rounded-lg bg-surface px-3"
             isDisabled={pending}
             onPress={() =>
-              void openWalletAccount("Account").catch(() =>
+              void openWalletAccount({ view: "Account" }).catch(() =>
                 notice("暂时无法打开钱包管理，请重试"),
               )
             }
@@ -383,8 +390,30 @@ export default function WalletRuntime(props: WalletRuntimeProps) {
   );
 }
 
-/** 打开钱包弹窗，可指定已连接账号的管理视图，默认由 AppKit 判断视图。 */
-export async function openWalletAccount(view?: "Account") {
-  if (!appKit) throw new Error("钱包服务尚未配置");
+/** 打开钱包弹窗。新连接优先使用指定网络，已连接的钱包保留实际网络。 */
+export async function openWalletAccount({
+  view,
+  preferredChainId,
+  signal,
+}: {
+  view?: "Account" | "Connect";
+  preferredChainId?: number;
+  signal?: AbortSignal;
+} = {}) {
+  if (!appKit || !adapter) throw new Error("钱包服务尚未配置");
+  const network = networks.find(({ id }) => id === preferredChainId);
+  if (view !== "Account" && network) {
+    await appKit.ready();
+    signal?.throwIfAborted();
+    // 等待连接恢复后再预选网络，避免向已经连接的钱包发起切链请求。
+    if (
+      getConnection(adapter.wagmiConfig).status === "disconnected" &&
+      !appKit.getIsConnectedState() &&
+      Number(appKit.getChainId()) !== network.id
+    ) {
+      await appKit.switchNetwork(network);
+    }
+  }
+  signal?.throwIfAborted();
   await appKit.open(view ? { view } : undefined);
 }

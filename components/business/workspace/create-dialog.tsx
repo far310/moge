@@ -84,7 +84,7 @@ export function CreateDialog({ open, onClose }: { open: boolean; onClose: () => 
             },
       );
       void client.invalidateQueries({ queryKey: ["private-cloud", user.id] });
-      router.push("/editor-v2/" + saved.id);
+      router.push("/editor/" + saved.id);
       onClose();
     } catch (cause) {
       notice((cause as Error).message || "云端创建失败，请重试");

@@ -42,7 +42,7 @@ for (const mobile of [false, true]) {
           }),
         );
       }, defaultAppearance);
-      await page.goto("/editor-v2/settings-drawer");
+      await page.goto("/editor/settings-drawer");
       await expect(page.getByTestId("markdown-source")).toBeVisible({
         timeout: 30000,
       });

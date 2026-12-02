@@ -49,7 +49,7 @@ async function openEditor(
       }),
     );
   }, resume);
-  await page.goto(`/editor-v2/${resume.id}`);
+  await page.goto(`/editor/${resume.id}`);
   await expect(page.getByTestId("markdown-source")).toBeVisible({
     timeout: 20000,
   });
@@ -66,7 +66,7 @@ test("页眉姓名和职位可拖放到左右栏，正文可以跨栏", async ({
       localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [document] }));
     }
   }, resume);
-  await page.goto(`/editor-v2/${resume.id}`);
+  await page.goto(`/editor/${resume.id}`);
   const visual = page.getByRole("radio", { name: "可视化", exact: true });
   const paper = page.getByTestId("resume-paper");
   const left = paper.locator('[data-paper-drop="row"][data-drop-side="left"]');

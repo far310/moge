@@ -220,6 +220,12 @@
   grid-template-columns: minmax(0, calc((100% - var(--resume-column-gap)) * var(--resume-left-ratio, 0.5))) minmax(0, 1fr);
   gap: var(--resume-column-gap);
 }
+
+/* 自动侧栏在没有证件照时收起模板为照片预留的上方空白。 */
+.resume-paper:not(:has(> .resume-photo)) > .resume-two-column[data-template-sidebar="left"] > [data-column="left"],
+.resume-paper:not(:has(> .resume-photo)) > .resume-two-column[data-template-sidebar="right"] > [data-column="right"] {
+  padding-top: var(--resume-padding);
+}
 .resume-paper .resume-two-column [data-column="left"] {
   /* 纸面的栏间只保留留白，编辑区的栏位标识有独立样式。 */
   padding-right: 12px;

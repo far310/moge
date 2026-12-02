@@ -28,7 +28,7 @@ async function openEditor(page: Page, mobile = false) {
       }),
     );
   }, defaultAppearance);
-  await page.goto("/editor-v2/photo-editor");
+  await page.goto("/editor/photo-editor");
   await expect(page.getByTestId("markdown-source")).toBeVisible({
     timeout: 30000,
   });

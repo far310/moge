@@ -2,36 +2,8 @@
 
 import { useEffect, useId, useState } from "react";
 import { Button, Input, Link, TextField } from "@heroui/react";
-import { Copy, QrCode, Share2 } from "lucide-react";
+import { Copy, QrCode } from "lucide-react";
 import { useNotice } from "@/components/common/feedback/notice-provider";
-import { Dialog } from "@/components/ui/overlay/dialog";
-
-/** 公开页面的分享入口。path 含标准路径，省略时分享浏览器当前路径。 */
-export function SocialShare({ path, title }: { path?: string; title: string }) {
-  const [url, setUrl] = useState("");
-  return (
-    <>
-      <Button
-        size="sm"
-        variant="outline"
-        onPress={() => {
-          setUrl(
-            new URL(path ?? window.location.pathname, window.location.origin)
-              .href,
-          );
-        }}
-      >
-        <Share2 size={15} aria-hidden="true" />
-        分享此页
-      </Button>
-      {url && (
-        <Dialog open onClose={() => setUrl("")} title="分享此页">
-          <SocialShareActions url={url} title={title} />
-        </Dialog>
-      )}
-    </>
-  );
-}
 
 /** 为已经发布的地址提供社交平台、微信扫码和系统分享入口。 */
 export function SocialShareActions({

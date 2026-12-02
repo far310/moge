@@ -253,7 +253,7 @@ APP_DOMAIN=resume.example.com
 curl -fsS "https://$APP_DOMAIN/api/health"
 curl -fsS "https://$APP_DOMAIN/robots.txt"
 curl -fsS "https://$APP_DOMAIN/sitemap.xml"
-curl -fsSI "https://$APP_DOMAIN/brand/share-card.png"
+curl -fsSI "https://$APP_DOMAIN/brand/moge-resume-card.png"
 ```
 
 按以下顺序做一次真实浏览器验收。

@@ -2,7 +2,6 @@
 import { api } from "@/lib/http/platform-client";
 import { useSession } from "@/features/account/session/queries";
 import { useNotice } from "@/components/common/feedback/notice-provider";
-import { SocialShare } from "@/components/common/layout/social-share";
 import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -21,6 +20,7 @@ import {
   UsersRound,
   RefreshCw,
   FileText,
+  Sparkles,
 } from "lucide-react";
 import { Dialog } from "@/components/ui/overlay/dialog";
 import { WalletControl } from "../account/wallet/wallet";
@@ -141,7 +141,7 @@ export function TemplateLibrary() {
         requestId: requestId.current,
       });
       requestId.current = crypto.randomUUID();
-      router.push("/editor-v2/" + r.id);
+      router.push("/editor/" + r.id);
     } catch (e) {
       notice((e as Error).message);
     } finally {
@@ -158,12 +158,14 @@ export function TemplateLibrary() {
           <div className="template-library-cover-copy">
             <h1>模板中心</h1>
             <p>浏览社区原创与平台精选，找到适合你的简历版式。</p>
-            {/* 目录分享使用固定地址，免登录即可打开。 */}
-            <div className="flex flex-wrap items-center gap-2">
+            {/* AI 入口打开独立草稿，按作者工作台的流程保存和提审。 */}
+            <div className="flex flex-wrap gap-x-2">
+              <Link className="workspace-action-link" href="/my-templates/new?generate=ai">
+                <Sparkles size={16} aria-hidden="true" /> AI 生成模板
+              </Link>
               <Link className="workspace-action-link" href="/my-templates/new">
                 <Plus size={16} aria-hidden="true" /> 发布原创模板
               </Link>
-              <SocialShare path="/templates" title="墨格 MOGE 简历模板" />
             </div>
           </div>
         </header>

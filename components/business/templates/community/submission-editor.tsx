@@ -47,9 +47,11 @@ import type {
 export function SubmissionEditor({
   id,
   openReview,
+  openGeneration,
 }: {
   id?: string;
   openReview?: boolean;
+  openGeneration?: boolean;
 }) {
   const session = useSession();
   const user = session.data?.user;
@@ -72,6 +74,7 @@ export function SubmissionEditor({
         }
         row={record.data}
         openReview={openReview}
+        openGeneration={!id && openGeneration}
       />
     );
   }
@@ -106,11 +109,13 @@ function AuthorWorkbench({
   restriction,
   row,
   openReview,
+  openGeneration,
 }: {
   userId: string;
   restriction?: string;
   row?: AuthorTemplate;
   openReview?: boolean;
+  openGeneration?: boolean;
 }) {
   const router = useRouter();
   const client = useQueryClient();
@@ -192,8 +197,9 @@ function AuthorWorkbench({
     };
   }, [isDirty]);
 
-  /** 可视化、源码和纸面工具写入同一份稿件表单。 */
+  /** 编辑器和生成模板入口共同更新稿件名称、正文及纸面。 */
   const update: TemplateEditorDocument["update"] = ({
+    title,
     markdown,
     appearance,
     plugins,
@@ -201,6 +207,7 @@ function AuthorWorkbench({
   }) => {
     if (plugins) setPlugins(plugins);
     if (readOnly || requestActive.current) return;
+    if (title !== undefined) form.setValue("name", title, { shouldDirty: true });
     if (markdown !== undefined)
       form.setValue("markdown", markdown, { shouldDirty: true });
     if (appearance)
@@ -387,6 +394,7 @@ function AuthorWorkbench({
           readOnly,
           backHref: "/my-templates",
           backLabel: "返回我的模板",
+          openGeneration,
           actions: (
             <TemplateActions
               onSettings={() => openDialog("settings")}

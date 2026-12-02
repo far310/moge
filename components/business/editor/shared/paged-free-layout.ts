@@ -1,5 +1,6 @@
 import type { PaperPage } from "@/features/resume/rendering/pagination";
 import { boundSectionPosition, boundSectionWidth, type FreeLayoutAdjustment, type SectionBoxSize } from "@/features/resume/rendering/section-position";
+import { syncTimelineCurve } from "@/features/resume/rendering/curve-timeline";
 import { bindFreeSectionSelection, clearFreeSectionResize, drawFreeSectionResize, maskCoveredFreeSectionHandles, measureDraggingSection } from "@/components/business/resume/paper-free-section-feedback";
 
 /** 一张可见纸页及其在连续纸面中的裁切范围。 */
@@ -44,6 +45,7 @@ export function bindPagedFreeLayout(
     active?.handle.parentElement?.removeAttribute("data-free-drag-origin");
     active?.original.style.removeProperty("visibility");
     item.slice.style.height = `${item.page.end - item.page.start}px`;
+    if (section.hasAttribute("data-timeline-stop")) syncTimelineCurve(section.closest<HTMLElement>(".resume-paper")!);
     preview = undefined;
   }
 
@@ -64,6 +66,7 @@ export function bindPagedFreeLayout(
     const maxY = Math.max(minY, Math.floor(limit - size.height));
     next.y = Math.min(Math.max(next.y, minY), maxY);
     copy.style.translate = `${next.x * width - drag.sectionX}px ${next.y - drag.sectionY}px`;
+    if (copy.hasAttribute("data-timeline-stop")) syncTimelineCurve(copy.closest<HTMLElement>(".resume-paper")!);
     if (copy !== drag.original) drag.original.style.visibility = "hidden";
     return next;
   }

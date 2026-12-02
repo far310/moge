@@ -35,7 +35,7 @@ async function openEditor(page: Page, markdown = original) {
     },
     { appearance: defaultAppearance, markdown },
   );
-  await page.goto("/editor-v2/section-review");
+  await page.goto("/editor/section-review");
   await expect(page.getByTestId("markdown-source")).toBeVisible({
     timeout: 30000,
   });

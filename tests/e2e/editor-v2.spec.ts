@@ -13,7 +13,7 @@ test("V2 预览的自由布局可拖动和恢复整章", async ({ page }) => {
     if (localStorage.getItem("moge.library.v1")) return;
     localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [value] }));
   }, resume);
-  await page.goto("/editor-v2/" + resume.id);
+  await page.goto("/editor/" + resume.id);
   const toggle = page.getByText("自由布局", { exact: true });
   const paper = page.getByTestId("resume-paper");
   const placed = paper.locator("[data-section-position]");
@@ -157,7 +157,7 @@ test("V2 章节导航和技能进度条", async ({ page }) => {
   await page.addInitScript((value) => {
     localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [value] }));
   }, resume);
-  await page.goto("/editor-v2/" + resume.id);
+  await page.goto("/editor/" + resume.id);
   await page.getByRole("radio", { name: "可视化", exact: true }).click();
 
   const chapter = page.getByRole("navigation", { name: "简历章节导航" })
@@ -369,7 +369,7 @@ test("V2 右侧布局的技能名称默认靠左并可单独对齐", async ({ pa
   await page.addInitScript((value) => {
     localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [value] }));
   }, resume);
-  await page.goto("/editor-v2/" + resume.id);
+  await page.goto("/editor/" + resume.id);
   await page.getByRole("radio", { name: "可视化", exact: true }).click();
 
   const rich = page.getByRole("textbox", { name: "可视化简历编辑区" });
@@ -412,7 +412,7 @@ test("V2 技能和文字可拖到左右两侧并排", async ({ page }) => {
   await page.addInitScript((value) => {
     localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [value] }));
   }, resume);
-  await page.goto("/editor-v2/" + resume.id);
+  await page.goto("/editor/" + resume.id);
   await page.getByRole("radio", { name: "可视化", exact: true }).click();
 
   const rich = page.getByRole("textbox", { name: "可视化简历编辑区" });
@@ -488,7 +488,7 @@ test("V2 并排布局可从选区或空行插入", async ({ page }) => {
   await page.addInitScript((value) => {
     localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [value] }));
   }, resume);
-  await page.goto("/editor-v2/" + resume.id);
+  await page.goto("/editor/" + resume.id);
   await page.getByRole("radio", { name: "可视化", exact: true }).click();
   const rich = page.getByRole("textbox", { name: "可视化简历编辑区" });
   const insert = page.getByRole("toolbar", { name: "可视化格式工具栏" }).getByRole("button", { name: "插入", exact: true });
@@ -615,7 +615,7 @@ test("V2 硬换行连续保留在预览和源码中", async ({ page }) => {
   await page.addInitScript((value) => {
     localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [value] }));
   }, resume);
-  await page.goto("/editor-v2/" + resume.id);
+  await page.goto("/editor/" + resume.id);
   const paper = page.getByTestId("resume-paper");
   const paragraph = paper.locator("p").first();
   await expect(paragraph.locator("br")).toHaveCount(2);
@@ -646,7 +646,7 @@ test("V2 从选区创建双栏并保留原文", async ({ page }) => {
   await page.addInitScript((value) => {
     localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [value] }));
   }, resume);
-  await page.goto("/editor-v2/" + resume.id);
+  await page.goto("/editor/" + resume.id);
   await page.getByRole("radio", { name: "可视化", exact: true }).click();
   const rich = page.getByRole("textbox", { name: "可视化简历编辑区" });
   const firstParagraph = rich.locator("p").first();
@@ -693,7 +693,7 @@ test("V2 选中内容后按章节自动分配双栏", async ({ page }) => {
   await page.addInitScript((value) => {
     localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [value] }));
   }, resume);
-  await page.goto("/editor-v2/" + resume.id);
+  await page.goto("/editor/" + resume.id);
   await page.getByRole("radio", { name: "可视化", exact: true }).click();
   const rich = page.getByRole("textbox", { name: "可视化简历编辑区" });
   const firstHeading = rich.locator(":scope > h2").first();
@@ -743,7 +743,7 @@ test("V2 窄屏空双栏左右栏均可直接输入", async ({ page }) => {
   await page.addInitScript((value) => {
     localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [value] }));
   }, resume);
-  await page.goto("/editor-v2/" + resume.id);
+  await page.goto("/editor/" + resume.id);
   await page.getByRole("radio", { name: "可视化", exact: true }).click();
   const rich = page.getByRole("textbox", { name: "可视化简历编辑区" });
   await rich.focus();
@@ -786,7 +786,7 @@ test("V2 双栏内容可用六点拖动和加号插入", async ({ page }) => {
   await page.addInitScript((value) => {
     localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [value] }));
   }, resume);
-  await page.goto("/editor-v2/" + resume.id);
+  await page.goto("/editor/" + resume.id);
   await page.getByRole("radio", { name: "可视化", exact: true }).click();
   const rich = page.getByRole("textbox", { name: "可视化简历编辑区" });
   const flow = rich.locator(':scope > [data-columns-flow="true"]');
@@ -826,7 +826,7 @@ for (const touch of [false, true]) {
       await page.addInitScript((value) => {
         localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [value] }));
       }, resume);
-      await page.goto("/editor-v2/" + resume.id);
+      await page.goto("/editor/" + resume.id);
       await page.getByRole("radio", { name: "可视化", exact: true }).click();
       const rich = page.getByRole("textbox", { name: "可视化简历编辑区" });
       const right = rich.locator(':scope > [data-columns] > [data-column="right"]');
@@ -877,7 +877,7 @@ test("V2 斜杠双栏直接插入两个空栏", async ({ page }) => {
   await page.addInitScript((value) => {
     localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [value] }));
   }, resume);
-  await page.goto("/editor-v2/" + resume.id);
+  await page.goto("/editor/" + resume.id);
   await page.getByRole("radio", { name: "可视化", exact: true }).click();
   const rich = page.getByRole("textbox", { name: "可视化简历编辑区" });
   await rich.locator(":scope > p").first().click();
@@ -898,7 +898,7 @@ test("左右栏同排，栏内正文工具和整组操作互不覆盖", async ({
     localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [value] }));
   }, resume);
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/editor-v2/" + resume.id);
+  await page.goto("/editor/" + resume.id);
   await page.getByRole("radio", { name: "可视化", exact: true }).click();
   const rich = page.getByRole("textbox", { name: "可视化简历编辑区" });
   const left = rich.locator(':scope > [data-layout="left"]');
@@ -984,7 +984,7 @@ test("外侧六点菜单取消左右布局并保留内容", async ({ page }) => 
   await page.addInitScript((value) => {
     localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [value] }));
   }, resume);
-  await page.goto("/editor-v2/" + resume.id);
+  await page.goto("/editor/" + resume.id);
   await page.getByRole("radio", { name: "可视化", exact: true }).click();
   const rich = page.getByRole("textbox", { name: "可视化简历编辑区" });
   const left = rich.locator(':scope > [data-layout="left"]');
@@ -1015,7 +1015,7 @@ test("外侧六点菜单支持选中文字转换为左右布局和双栏", async
   await page.addInitScript((value) => {
     localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [value] }));
   }, resume);
-  await page.goto("/editor-v2/" + resume.id);
+  await page.goto("/editor/" + resume.id);
   await page.getByRole("radio", { name: "可视化", exact: true }).click();
   const rich = page.getByRole("textbox", { name: "可视化简历编辑区" });
   const paragraph = rich.locator(":scope > p");
@@ -1074,7 +1074,7 @@ test("双栏对齐作用于单栏或整行，并同步到预览", async ({ page 
   await page.addInitScript((value) => {
     localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [value] }));
   }, resume);
-  await page.goto("/editor-v2/" + resume.id);
+  await page.goto("/editor/" + resume.id);
   await page.getByRole("radio", { name: "可视化", exact: true }).click();
   const rich = page.getByRole("textbox", { name: "可视化简历编辑区" });
   const paper = page.getByTestId("resume-paper");
@@ -1142,7 +1142,7 @@ test("V2 选中文字后右击保留选区并打开菜单", async ({ page }) => 
   await page.addInitScript((value) => {
     localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [value] }));
   }, resume);
-  await page.goto("/editor-v2/" + resume.id);
+  await page.goto("/editor/" + resume.id);
   await page.getByRole("radio", { name: "可视化", exact: true }).click();
   const rich = page.getByRole("textbox", { name: "可视化简历编辑区" });
   const paragraph = rich.locator("p").first();
@@ -1245,7 +1245,7 @@ test("V2 斜杠菜单就地续写和问 AI，支持停止", async ({ page }) => 
     });
     return route.fulfill({ json: { text: input.writingMode === "ask" ? "用行动和结果说明贡献。" : "整理测试反馈并跟踪修复进度。" } });
   });
-  await page.goto("/editor-v2/" + resume.id);
+  await page.goto("/editor/" + resume.id);
   await page.getByRole("radio", { name: "可视化", exact: true }).click();
   const rich = page.getByRole("textbox", { name: "可视化简历编辑区" });
   const line = rich.locator(":scope > p").last();
@@ -1327,7 +1327,7 @@ test("V2 斜杠命令可在已有正文后触发", async ({ page }) => {
   await page.addInitScript((value) => {
     localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [value] }));
   }, resume);
-  await page.goto("/editor-v2/" + resume.id);
+  await page.goto("/editor/" + resume.id);
   await page.getByRole("radio", { name: "可视化", exact: true }).click();
   const rich = page.getByRole("textbox", { name: "可视化简历编辑区" });
   const paragraph = rich.locator("p").first();
@@ -1348,7 +1348,7 @@ test("V2 双击正文打开选区工具，局部字体和列表编号进入预�
       localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [value] }));
     }
   }, resume);
-  await page.goto("/editor-v2/" + resume.id);
+  await page.goto("/editor/" + resume.id);
   await page.getByRole("radio", { name: "可视化", exact: true }).click();
   const rich = page.getByRole("textbox", { name: "可视化简历编辑区" });
   const selection = page.getByRole("toolbar", { name: "选区操作工具栏" });
@@ -1421,11 +1421,11 @@ test("V2 双击正文打开选区工具，局部字体和列表编号进入预�
   await expect(highlight).toHaveCount(0);
 });
 
-/** 验证选区润色直接流式生成、浮层避让，以及用户应用前保留正文。 */
+/** 验证全篇上下文、流式生成、浮层避让，以及用户应用前保留正文。 */
 test("V2 选区 AI 支持续改、重试和应用", async ({ page }) => {
   const filler = "### 版式测试\n\n".repeat(12);
   const ordered = '7. <span data-resume-list="A"></span>首项保留\n8. 负责 **产品设计** 的改版';
-  const resume = createResume("AI 选区验收", filler + "**Portfolio**\n\n第一行<br/>第二行\n\n下一段\n\n" + ordered + "\n\n" + filler);
+  const resume = createResume("AI 选区验收", filler + "**Portfolio**\n\n第一行<br/>第二行\n\n下一段\n\n" + ordered + "\n\n" + filler + "跨章节参考信息");
   await page.addInitScript((value) => {
     localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [value] }));
   }, resume);
@@ -1442,7 +1442,9 @@ test("V2 选区 AI 支持续改、重试和应用", async ({ page }) => {
       : requests.length === 5 ? ["首行优化", "第二行优化", "下一节"]
       : requests.length === 6 ? ["首项保留", "负责", "源码已润色", "的改版"] : null;
     const fragments = updates?.map((text, id) => JSON.stringify({ id, text }));
-    const chunks = fragments && ["[" + fragments.slice(0, 2).join(",") + ",", fragments.slice(2).join(",") + "]"];
+    // 扩写按完整句子预览，数组结束前不能写入。
+    const chunks = requests.length === 8 ? ['["整理改版需求。",', '"和测试同事核对交付记录。"]']
+      : fragments && ["[" + fragments.slice(0, 2).join(",") + ",", fragments.slice(2).join(",") + "]"];
     if (chunks) return route.fulfill({
       contentType: "text/event-stream",
       headers: { "x-ai-stream-fixture": "1" },
@@ -1451,10 +1453,12 @@ test("V2 选区 AI 支持续改、重试和应用", async ({ page }) => {
         { type: "done" },
       ].map((event) => `data: ${JSON.stringify(event)}\n\n`).join(""),
     });
+    if (requests.length >= 9) return route.fulfill({ json: { text: JSON.stringify(["维护验收记录。"]) } });
+    if (requests.length === 7) return route.fulfill({ json: { text: "源码已润色" } });
     return route.fulfill({ json: { text: requests.length === 1 ? "作品汇总" : "代表作品" } });
   });
   await page.setViewportSize({ width: 1440, height: 620 });
-  await page.goto("/editor-v2/" + resume.id);
+  await page.goto("/editor/" + resume.id);
   // 源码首行已经在格式栏下方，真实鼠标拖选后仍应显示选区工具。
   const firstSource = page.getByTestId("markdown-source");
   await firstSource.waitFor({ timeout: 15_000 });
@@ -1532,10 +1536,14 @@ test("V2 选区 AI 支持续改、重试和应用", async ({ page }) => {
   await visualActions.getByRole("button", { name: "改进选中文字" }).click();
   await page.getByRole("menuitem", { name: "润色", exact: true }).click();
   const listDialog = page.getByRole("dialog", { name: "润色", exact: true });
-  await expect(listDialog.getByRole("button", { name: "确认生成" })).toHaveCount(0);
+  await expect(listDialog.getByText("发送的简历上下文")).toHaveCount(0);
+  const confirmPolish = listDialog.getByRole("button", { name: "确认生成" });
+  await expect(confirmPolish).toBeEnabled();
+  expect(requests).toHaveLength(3);
+  await confirmPolish.click();
   await expect(listDialog.getByLabel("正在生成的建议")).toContainText("体验设计");
   expect(requests).toHaveLength(4);
-  expect(requests[3]).toMatchObject({ text: "负责 产品设计 的改版", inline: { improvement: "polish" }, consent: true });
+  expect(requests[3]).toMatchObject({ text: "负责 产品设计 的改版", context: expect.stringMatching(/代表作品[\s\S]*首项保留[\s\S]*跨章节参考信息/), inline: { improvement: "polish" }, consent: true });
   await expect(item).toHaveText("负责 产品设计 的改版");
   await expect(listDialog.getByRole("button", { name: "应用到选区" })).toHaveCount(0);
   await expectAIVisibleBelowToolbar(listDialog, toolbar, listDialog.getByRole("button", { name: "停止生成" }));
@@ -1573,6 +1581,7 @@ test("V2 选区 AI 支持续改、重试和应用", async ({ page }) => {
   await improve.click();
   await page.getByRole("menuitem", { name: "润色", exact: true }).click();
   const crossDialog = page.getByRole("dialog", { name: "润色", exact: true });
+  await crossDialog.getByRole("button", { name: "确认生成" }).click();
   await expect(crossDialog.getByLabel("正在生成的建议")).toContainText("首行优化");
   expect(requests[4]).toMatchObject({ selectionBlocks: [[{ id: 0, text: "第一行" }, { id: 1, text: "第二行" }], [{ id: 2, text: "下一段" }]] });
   await expect(firstParagraph.locator("br")).toHaveCount(1);
@@ -1591,7 +1600,11 @@ test("V2 选区 AI 支持续改、重试和应用", async ({ page }) => {
     .getByRole("button", { name: "改进选中文字" }).click();
   await page.getByRole("menuitem", { name: "润色", exact: true }).click();
   const sourceDialog = page.getByRole("dialog", { name: "润色" });
-  await expect(sourceDialog.getByRole("button", { name: "确认生成" })).toHaveCount(0);
+  await expect(sourceDialog.getByText("发送的简历上下文")).toHaveCount(0);
+  const confirmSource = sourceDialog.getByRole("button", { name: "确认生成" });
+  await expect(confirmSource).toBeEnabled();
+  expect(requests).toHaveLength(5);
+  await confirmSource.click();
   await expect.poll(() => requests.length).toBe(6);
   await expect(sourceDialog.getByLabel("正在生成的建议")).toContainText("首项保留");
   await expect.poll(() => sourceValue(source)).toContain("8. 负责 **体验设计** 的改版");
@@ -1605,9 +1618,56 @@ test("V2 选区 AI 支持续改、重试和应用", async ({ page }) => {
   const applySource = sourceDialog.getByRole("button", { name: "应用到选区" });
   await expectAIVisibleBelowToolbar(sourceDialog, page.getByRole("toolbar", { name: "Markdown 格式工具栏" }), applySource);
   await applySource.click();
-  expect(requests[5]).toMatchObject({ selectionBlocks: [[{ id: 0, text: "首项保留" }], [{ id: 1, text: "负责" }, { id: 2, text: "体验设计" }, { id: 3, text: "的改版" }]] });
+  expect(requests[5]).toMatchObject({ context: expect.stringContaining("跨章节参考信息"), selectionBlocks: [[{ id: 0, text: "首项保留" }], [{ id: 1, text: "负责" }, { id: 2, text: "体验设计" }, { id: 3, text: "的改版" }]] });
   await expect.poll(() => sourceValue(source)).toContain("首行优化<br/>第二行优化");
   await expect.poll(() => sourceValue(source)).toContain('7. <span data-resume-list="A"></span>首项保留\n8. 负责 **源码已润色** 的改版');
+
+  // 模型只复述原选区时显示明确状态，禁用写回入口。
+  await selectSource(source, "源码已润色", "selection");
+  await page.getByRole("toolbar", { name: "Markdown 选区操作工具栏" })
+    .getByRole("button", { name: "改进选中文字" }).click();
+  await page.getByRole("menuitem", { name: "润色", exact: true }).click();
+  await confirmSource.click();
+  await expect(sourceDialog.getByRole("status")).toHaveText("这次润色没有修改文字。");
+  await expect(sourceDialog.getByRole("button", { name: "应用到选区" })).toBeDisabled();
+  await sourceDialog.getByRole("button", { name: "舍弃" }).click();
+
+  // 窄屏源码扩写在实际编号下预览和应用新增列表项。
+  await selectSource(source, "源码已润色", "selection");
+  await page.getByRole("toolbar", { name: "Markdown 选区操作工具栏" })
+    .getByRole("button", { name: "改进选中文字" }).click();
+  await page.getByRole("menuitem", { name: "扩写", exact: true }).click();
+  const expansionDialog = page.getByRole("dialog", { name: "扩写", exact: true });
+  await expect(expansionDialog.getByText("发送的简历上下文")).toHaveCount(0);
+  await expansionDialog.getByRole("button", { name: "确认生成" }).click();
+  const applyExpansion = expansionDialog.getByRole("button", { name: "应用到选区" });
+  const expansionPreview = expansionDialog.getByLabel("AI 建议");
+  await expect(expansionDialog.getByLabel("正在生成的建议")).toContainText("9. 整理改版需求。");
+  await expect(applyExpansion).toHaveCount(0);
+  expect(requests[7]).toMatchObject({ text: "源码已润色", context: expect.stringContaining("跨章节参考信息"), inline: { improvement: "expand" } });
+  await page.evaluate(() => window.dispatchEvent(new Event("ai-fixture-finish")));
+  await expect(expansionDialog.getByLabel("原文", { exact: true })).toContainText("源码已润色");
+  await expect(expansionPreview).toContainText("9. 整理改版需求。");
+  await expect(expansionPreview).toContainText("10. 和测试同事核对交付记录。");
+  expect(await sourceValue(source)).not.toContain("整理改版需求。");
+  await applyExpansion.click();
+  await expect.poll(() => sourceValue(source)).toContain("8. 负责 **源码已润色** 的改版\n9. 整理改版需求。\n10. 和测试同事核对交付记录。");
+
+  // 桌面可视化扩写使用同一协议，并以一次编辑事务追加句子。
+  await page.setViewportSize({ width: 1440, height: 750 });
+  await page.getByRole("radio", { name: "可视化", exact: true }).click();
+  const newItem = list.locator("li").nth(2);
+  await newItem.scrollIntoViewIfNeeded();
+  await dragAIText(page, newItem.locator("p"), "整理改版需求");
+  await visualActions.getByRole("button", { name: "改进选中文字" }).click();
+  await page.getByRole("menuitem", { name: "扩写", exact: true }).click();
+  await expansionDialog.getByRole("button", { name: "确认生成" }).click();
+  await expect(expansionPreview.locator("ol")).toHaveAttribute("start", "9");
+  await expect(expansionPreview.locator("ol")).toHaveCSS("list-style-type", "upper-alpha");
+  await expect(expansionPreview.locator("li")).toHaveText(["整理改版需求。", "维护验收记录。"]);
+  await applyExpansion.click();
+  await expect(list.locator("li")).toHaveText(["首项保留", "负责 源码已润色 的改版", "整理改版需求。", "维护验收记录。", "和测试同事核对交付记录。"]);
+  await expect(item.locator("strong")).toHaveText("源码已润色");
 });
 
 /** 用实际鼠标拖选触发编辑器的原生选区事件；DOM Range 只用于读取坐标。 */
@@ -1662,7 +1722,7 @@ test("V2 切换到可视化后可直接输入，切回源码并刷新仍保留�
       JSON.stringify({ version: 1, history: {}, resumes: [value] }),
     );
   }, resume);
-  await page.goto("/editor-v2/" + resume.id);
+  await page.goto("/editor/" + resume.id);
 
   const sourceToolbar = page.getByRole("toolbar", { name: "Markdown 格式工具栏" });
   const sourceItalic = sourceToolbar.getByRole("button", { name: "斜体", exact: true });
@@ -1736,7 +1796,7 @@ test("V2 查找面板只在打开时渲染", async ({ page }) => {
       JSON.stringify({ version: 1, history: {}, resumes: [value] }),
     );
   }, resume);
-  await page.goto("/editor-v2/" + resume.id);
+  await page.goto("/editor/" + resume.id);
   await page.getByRole("radio", { name: "可视化", exact: true }).click();
 
   const rich = page.getByRole("textbox", { name: "可视化简历编辑区" });
@@ -1777,7 +1837,7 @@ test("V2 右侧目录显示章节短线并支持跳转", async ({ page }) => {
       JSON.stringify({ version: 1, history: {}, resumes: [value] }),
     );
   }, resume);
-  await page.goto("/editor-v2/" + resume.id);
+  await page.goto("/editor/" + resume.id);
   const section = page.getByRole("navigation", { name: "简历章节导航" })
     .getByRole("button", { name: "阿斯顿", exact: true });
   await expect(section).toHaveText("阿斯顿");
@@ -1808,7 +1868,7 @@ for (const touch of [false, true]) {
       await page.addInitScript(value => {
         localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [value] }));
       }, resume);
-      await page.goto("/editor-v2/" + resume.id);
+      await page.goto("/editor/" + resume.id);
       await page.getByRole("radio", { name: "可视化", exact: true }).click();
       const rich = page.getByRole("textbox", { name: "可视化简历编辑区" });
       const source = rich.locator("p").filter({ hasText: "有色段落" });
@@ -1855,7 +1915,7 @@ test("双击六点手柄可选中并拖动整章", async ({ page }) => {
   await page.addInitScript((document) => {
     localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [document] }));
   }, resume);
-  await page.goto("/editor-v2/" + resume.id);
+  await page.goto("/editor/" + resume.id);
   await page.getByRole("radio", { name: "可视化", exact: true }).click();
   const rich = page.getByLabel("可视化简历编辑区");
   const handle = page.getByRole("button", { name: "块操作", exact: true });
@@ -1896,7 +1956,7 @@ test("V2 可视化编辑器可将整章拖入双栏", async ({ page }) => {
   await page.addInitScript((value) => {
     localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [value] }));
   }, resume);
-  await page.goto("/editor-v2/" + resume.id);
+  await page.goto("/editor/" + resume.id);
   await page.getByRole("radio", { name: "可视化", exact: true }).click();
 
   const rich = page.getByRole("textbox", { name: "可视化简历编辑区" });
@@ -1932,7 +1992,7 @@ test("V2 双栏内可用菜单和双击选中整章", async ({ page }) => {
   await page.addInitScript((value) => {
     localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [value] }));
   }, resume);
-  await page.goto("/editor-v2/" + resume.id);
+  await page.goto("/editor/" + resume.id);
   await page.getByRole("radio", { name: "可视化", exact: true }).click();
   const rich = page.getByRole("textbox", { name: "可视化简历编辑区" });
   const right = rich.locator('[data-column="right"]');
@@ -2028,7 +2088,7 @@ test("V2 双栏内的左右布局固定换行并可整组拖动", async ({ page 
   await page.addInitScript((value) => {
     localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [value] }));
   }, resume);
-  await page.goto("/editor-v2/" + resume.id);
+  await page.goto("/editor/" + resume.id);
   await page.getByRole("radio", { name: "可视化", exact: true }).click();
   const rich = page.getByRole("textbox", { name: "可视化简历编辑区" });
   const flow = rich.locator(":scope > [data-columns-flow]");
@@ -2207,7 +2267,7 @@ for (const touch of [false, true]) {
       await page.addInitScript((value) => {
         localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [value] }));
       }, resume);
-      await page.goto("/editor-v2/" + resume.id);
+      await page.goto("/editor/" + resume.id);
       await page.getByRole("radio", { name: "可视化", exact: true }).click();
       const rich = page.getByRole("textbox", { name: "可视化简历编辑区" });
       const grip = rich.getByRole("button", { name: "拖动左栏", exact: true });
@@ -2265,7 +2325,7 @@ test("V2 纸面与可视化编辑共用独立双栏", async ({ page }) => {
   await page.addInitScript((value) => {
     localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [value] }));
   }, resume);
-  await page.goto("/editor-v2/" + resume.id);
+  await page.goto("/editor/" + resume.id);
   await page.getByRole("radio", { name: "可视化", exact: true }).click();
   const rich = page.getByRole("textbox", { name: "可视化简历编辑区" });
   const paper = page.getByTestId("resume-paper");
@@ -2308,7 +2368,7 @@ test("V2 纸面整组左右布局高亮并进出双栏", async ({ page }) => {
   await page.addInitScript((value) => {
     localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [value] }));
   }, resume);
-  await page.goto("/editor-v2/" + resume.id);
+  await page.goto("/editor/" + resume.id);
   await page.getByRole("radio", { name: "可视化", exact: true }).click();
   const rich = page.getByRole("textbox", { name: "可视化简历编辑区" });
   const paper = page.getByTestId("resume-paper");
@@ -2354,7 +2414,7 @@ test("V2 纸面姓名和职位可分别拖进和拖出双栏", async ({ page }) 
   await page.addInitScript((value) => {
     localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [value] }));
   }, resume);
-  await page.goto("/editor-v2/" + resume.id);
+  await page.goto("/editor/" + resume.id);
   await page.getByRole("radio", { name: "可视化", exact: true }).click();
   const rich = page.getByRole("textbox", { name: "可视化简历编辑区" });
   const paper = page.getByTestId("resume-paper");
@@ -2408,7 +2468,7 @@ test("V2 从纸面拖章节创建同一组可编辑双栏", async ({ page }) => 
   await page.addInitScript((value) => {
     localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [value] }));
   }, resume);
-  await page.goto("/editor-v2/" + resume.id);
+  await page.goto("/editor/" + resume.id);
   await page.getByRole("radio", { name: "可视化", exact: true }).click();
   const rich = page.getByRole("textbox", { name: "可视化简历编辑区" });
   const paper = page.getByTestId("resume-paper");
@@ -2462,7 +2522,7 @@ test("V2 分割线高亮并可拖动", async ({ page }) => {
   await page.addInitScript(value => {
     localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [value] }));
   }, resume);
-  await page.goto("/editor-v2/" + resume.id);
+  await page.goto("/editor/" + resume.id);
   await page.getByRole("radio", { name: "可视化", exact: true }).click();
   const rich = page.getByRole("textbox", { name: "可视化简历编辑区" });
   const rule = rich.locator(":scope > hr");
@@ -2505,7 +2565,7 @@ test("纸面表格与可视化正文双向高亮并调整结构", async ({ page 
   await page.addInitScript((value) => {
     localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [value] }));
   }, resume);
-  await page.goto("/editor-v2/" + resume.id);
+  await page.goto("/editor/" + resume.id);
   await page.getByRole("radio", { name: "可视化", exact: true }).click();
   const rich = page.getByRole("textbox", { name: "可视化简历编辑区" });
   const paper = page.locator("#editor-paper");
@@ -2583,7 +2643,7 @@ test.describe("触屏表格", () => {
     await page.addInitScript((value) => {
       localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [value] }));
     }, resume);
-    await page.goto("/editor-v2/" + resume.id);
+    await page.goto("/editor/" + resume.id);
     await page.getByRole("radio", { name: "可视化", exact: true }).tap();
     await page.getByRole("radio", { name: "预览", exact: true }).tap();
     const paper = page.locator("#editor-paper");
@@ -2610,7 +2670,7 @@ test("表格输入选框与行列悬停独立，选图时可就地对齐", async
   const image = new URL("/brand/folded-order.png", baseURL).href;
   const resume = createResume("表格与图片", `## 项目经历\n\n| 项目 | 岗位 | 周期 |\n| --- | --- | ---: |\n| 官网改版 | 交互设计 | 6 周 |\n| 会员服务 | 产品设计 | 8 周 |\n\n![项目图](${image} "moge:image:v1:left:200|项目示意图")`);
   await page.addInitScript(value => localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [value] })), resume);
-  await page.goto("/editor-v2/" + resume.id);
+  await page.goto("/editor/" + resume.id);
   await page.getByRole("radio", { name: "可视化", exact: true }).click();
   const rich = page.getByRole("textbox", { name: "可视化简历编辑区" });
   const cell = rich.getByRole("cell", { name: "产品设计" });
@@ -2697,7 +2757,7 @@ test("正文图片可衬于文字上方并旋转翻转", async ({ page, baseURL 
     }
   }, resume);
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/editor-v2/" + resume.id);
+  await page.goto("/editor/" + resume.id);
   await page.getByRole("radio", { name: "可视化", exact: true }).click();
   const rich = page.getByRole("textbox", { name: "可视化简历编辑区" });
   const image = rich.getByAltText("项目图");
@@ -2799,7 +2859,7 @@ test("V2 继承模板分栏并自动分页", async ({ page }) => {
   await page.addInitScript((value) => {
     localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [value] }));
   }, resume);
-  await page.goto("/editor-v2/" + resume.id);
+  await page.goto("/editor/" + resume.id);
   const paper = page.getByTestId("resume-paper");
   const sidebar = paper.locator('[data-resume-column="sidebar"]');
   const main = paper.locator('[data-resume-column="main"]');
@@ -2853,12 +2913,16 @@ test("V2 纸面每组左右栏宽度独立保存", async ({ page }) => {
       "::: right",
       "局部布局二右栏。",
       ":::",
+      "",
+      "## 补充经历",
+      ...Array.from({ length: 45 }, (_, index) => `补充经历 ${index + 1}。\n`),
     ].join("\n"),
   );
   await page.addInitScript((value) => {
     localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [value] }));
   }, resume);
-  await page.goto("/editor-v2/" + resume.id);
+  await page.goto("/editor/" + resume.id);
+  await page.getByRole("button", { name: "连续排版", exact: true }).click();
 
   const separators = page.locator(".resume-column-resizer");
   await expect(separators).toHaveCount(3);
@@ -2900,8 +2964,26 @@ test("V2 纸面每组左右栏宽度独立保存", async ({ page }) => {
   expect(resized.filter((ratio, index) => ratio !== after[index])).toEqual([Number(newRatio)]);
 
   await page.reload();
+  await page.getByRole("button", { name: "连续排版", exact: true }).click();
   const restored = await page.locator(".resume-column-resizer").evaluateAll((items) => items.map((item) => Number(item.getAttribute("aria-valuenow"))));
   expect(restored).toEqual(resized);
+
+  // 分页副本的分隔条也能拖动，切回连续排版后保留新比例。
+  await page.getByRole("button", { name: "分页预览", exact: true }).click();
+  const pagedDivider = page.locator('[data-paged-column-resize="0"]').first();
+  await expect(pagedDivider).toHaveAttribute("aria-valuenow", String(restored[0]));
+  await pagedDivider.hover();
+  const pagedBounds = (await pagedDivider.boundingBox())!;
+  const pagedX = pagedBounds.x + pagedBounds.width / 2;
+  const pagedY = pagedBounds.y + pagedBounds.height / 2;
+  await page.mouse.move(pagedX, pagedY);
+  await page.mouse.down();
+  await page.mouse.move(pagedX - 24, pagedY, { steps: 4 });
+  await page.mouse.up();
+  await expect(pagedDivider).not.toHaveAttribute("aria-valuenow", String(restored[0]));
+  const pagedRatio = await pagedDivider.getAttribute("aria-valuenow");
+  await page.getByRole("button", { name: "连续排版", exact: true }).click();
+  await expect(separators.first()).toHaveAttribute("aria-valuenow", pagedRatio!);
 });
 
 /** 源码先选中被碰到的完整围栏；可视化从栏内跨出时只移动光标。 */
@@ -2915,7 +2997,7 @@ test("V2 删除在排版边界保留结构，显式删除后可撤销", async ({
   await page.addInitScript((value) => {
     localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [value] }));
   }, resume);
-  await page.goto("/editor-v2/" + resume.id);
+  await page.goto("/editor/" + resume.id);
   const source = page.getByTestId("markdown-source");
   await selectSource(source, "::: left");
   await source.press("ArrowLeft");

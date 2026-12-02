@@ -21,6 +21,7 @@
 
   nav a {
   font-size: 13px;
+  white-space: nowrap;
   }
 
   nav .active {
@@ -44,6 +45,7 @@
   border: 0;
   padding: 11px 16px;
   border-radius: 8px;
+  white-space: nowrap;
 }
 
 .mg-mobile-menu, .mg-workspace-menu {
@@ -167,7 +169,8 @@
     padding-inline: 22px;
     }
 
-    nav {
+    // 小屏只保留品牌和菜单按钮，工作台入口随导航一起收进菜单。
+    > nav, .header-cta {
     display: none;
     }
 
@@ -185,17 +188,13 @@
     height: 26px;
     }
 
-    .header-cta {
-    font-size: 11px;
-    padding: 9px 12px;
-    gap: 9px;
-    }
   }
 
   .mg-mobile-menu {
     display: inline-flex !important;
-    width: 30px;
-    min-width: 30px;
+    width: 44px;
+    min-width: 44px;
+    min-height: 44px;
   }
 
   .mg-header-actions {

@@ -8,7 +8,7 @@ import { Button } from "@heroui/react";
 import { AdminCheckbox, AdminField, AdminTextArea } from "./controls";
 import { api } from "@/lib/http/platform-client";
 import { defaultAppearance } from "@/features/resume/model/model";
-import { templateBaseStyle, templatePlugins, templateSampleMarkdown } from "@/features/templates/config/template-workbench";
+import { templateBaseStyle, templatePlugins, templateSampleAppearance, templateSampleMarkdown } from "@/features/templates/config/template-workbench";
 import type { Appearance } from "@/types/business/resume/model";
 import {
   TemplateEditor,
@@ -51,6 +51,7 @@ type Content = {
   active: boolean;
   defaultAppearance?: Appearance;
 };
+/** 手动新建模板展示无证件照的完整示例，既有草稿按保存值恢复。 */
 const defaults: Values = {
   id: "",
   name: "",
@@ -63,7 +64,7 @@ const defaults: Values = {
   premium: false,
   layout: "classic",
   css: "",
-  appearance: defaultAppearance,
+  appearance: templateSampleAppearance,
   customAppearance: null,
 };
 
@@ -100,8 +101,8 @@ export function ContentEditor({ id }: { id: string }) {
     const { style, cover: _cover, ...metadata } = data?.draft ?? {};
     const initialOptions = isNew ? { role: generalTemplateLabel, category: generalTemplateLabel } : {};
     const draft = { ...defaults, ...initialOptions, ...metadata };
-    // 新草稿从 V2 外观还原，旧草稿用既有字段补齐。
-    const appearance = data?.draft.appearance ?? {
+    // 手动新建使用无照片的默认外观，既有模板从保存字段还原。
+    const appearance = data?.draft.appearance ?? (isNew ? templateSampleAppearance : {
       ...defaultAppearance,
       theme: draft.theme,
       layout: draft.layout,
@@ -109,9 +110,9 @@ export function ContentEditor({ id }: { id: string }) {
       css: draft.css,
       sidebarWidth: draft.sidebarWidth,
       fit: style === "一页纸",
-    };
+    });
     setResetAppearance(data?.defaultAppearance ?? (isNew
-      ? defaultAppearance
+      ? templateSampleAppearance
       : { ...appearance, ...draft.customAppearance }));
     form.reset({ ...draft, appearance });
     setLoaded(true);
@@ -168,14 +169,16 @@ export function ContentEditor({ id }: { id: string }) {
     );
   }
 
-  /** 将正文和纸张外观写入草稿，预设切换时同时更新暂存的自定义外观。 */
+  /** 将名称、正文和外观写入草稿，保持已发布快照独立。 */
   const update: TemplateEditorDocument["update"] = ({
+    title,
     markdown,
     appearance,
     plugins,
     customAppearance,
   }) => {
     if (action.busy) return;
+    if (title !== undefined) form.setValue("name", title, { shouldDirty: true });
     if (plugins !== undefined) setPlugins(plugins);
     if (markdown !== undefined) {
       form.clearErrors("markdown");

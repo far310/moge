@@ -35,7 +35,7 @@ async function openEditor(page: Page, markdown = original, appearance = defaultA
     },
     { appearance, markdown },
   );
-  await page.goto("/editor-v2/preview-actions");
+  await page.goto("/editor/preview-actions");
   await expect(page.getByTestId("markdown-source")).toBeVisible({
     timeout: 30000,
   });
@@ -439,7 +439,7 @@ test("翻译失败和原稿变更不会覆盖原文，未登录时无法发送",
   await expect(dialog.getByRole("button", { name: "应用译文" })).toBeVisible();
   const changed = original + "\n新的经历\n";
   const otherTab = await page.context().newPage();
-  await otherTab.goto("/editor-v2/preview-actions");
+  await otherTab.goto("/editor/preview-actions");
   await otherTab.getByTestId("markdown-source").fill(changed);
   await expect(page.getByTestId("markdown-source")).toHaveMarkdown(changed);
   await otherTab.close();

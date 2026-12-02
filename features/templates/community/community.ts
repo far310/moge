@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import { paperAppearanceSchema, defaultAppearance } from '@/features/resume/model/model';
-import { templateCustomAppearanceSchema, templateSampleMarkdown } from '../config/template-workbench';
+import { paperAppearanceSchema } from '@/features/resume/model/model';
+import { templateCustomAppearanceSchema, templateSampleAppearance, templateSampleMarkdown } from '../config/template-workbench';
 import { generalTemplateLabel } from '../config/template-dictionary';
 import type { AuthorTemplate } from "@/types/business/templates/community";
 /** 校验投稿草稿中的简历内容、外观与定价。 */
@@ -17,14 +17,14 @@ export const communityDraftSchema = z.object({
   price: z.number().int().min(0).max(1000000).default(0),
 });
 
-/** 创建空白社区工作台的初始值，也兼容旧版先建空白草稿的入口。 */
+/** 社区工作台展示完整示例，手动新建时不预置证件照。 */
 export const newCommunityDraft = {
   name: "我的原创模板",
   description: "",
   role: generalTemplateLabel,
   category: generalTemplateLabel,
   markdown: templateSampleMarkdown,
-  appearance: defaultAppearance,
+  appearance: templateSampleAppearance,
   price: 0,
 };
 

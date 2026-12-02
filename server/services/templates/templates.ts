@@ -318,7 +318,7 @@ export async function publishTemplate(
   });
   await log(wallet, active ? "template.publish" : "template.unpublish", id);
 }
-/** 使用模板的发布快照创建简历，可指定名称，留空时使用目录名称。 */
+/** 用发布快照创建云端简历，保留模板标识，未指定简历名称时沿用模板名称。 */
 export async function fromTemplate(user: User, id: string, requestId?: string, title?: string) {
   const [row] = await db()
     .select()
@@ -345,7 +345,10 @@ export async function fromTemplate(user: User, id: string, requestId?: string, t
     css: t.css ?? legacy?.css,
     fit: t.style === "一页纸",
   });
-  const resume = createResume(title?.trim() || t.name + " · 我的简历", t.markdown, appearance);
+  const resume = createResume(title?.trim() || t.name + " · 我的简历", t.markdown, {
+    ...appearance,
+    appliedTemplate: { id: t.id, name: t.name },
+  });
   // 继承旧模板自定义样式的简历仍按编辑器的样式开关渲染。
   // 模板带有任一类 CSS 时，创建的简历保留样式入口。
   if (appearance.baseCss || appearance.css) resume.plugins.push("css");

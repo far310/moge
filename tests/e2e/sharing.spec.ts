@@ -90,7 +90,7 @@ async function setup(page: Page, loggedIn = true, available = true) {
     if (path.startsWith("share/")) return route.fulfill({ json: { ok: true } });
     return route.fulfill({ status: 404, json: { message: "Not found" } });
   });
-  await page.goto("/editor-v2/" + resume.id);
+  await page.goto("/editor/" + resume.id);
   await expect(page.getByTestId("markdown-source")).toBeVisible({
     timeout: 30000,
   });
@@ -173,14 +173,8 @@ test("本地编辑器发布、复制、更新、撤销和重新开启分享", as
       .evaluate((image) => image.getBoundingClientRect().width <= 24),
   ).toBe(true);
   await expect(page.getByTestId("resume-paper")).toBeVisible();
-  // 手机阅读页也能打开同一份短链接的分享面板。
-  await page.getByRole("button", { name: "分享此页" }).click();
-  const social = page.getByRole("dialog", { name: "分享此页" });
-  await social.getByRole("button", { name: "微信扫码" }).click();
-  await expect(social.getByRole("textbox", { name: "分享地址" })).toHaveValue(
-    url,
-  );
-  await social.getByRole("button", { name: "关闭", exact: true }).click();
+  // 手机阅读页只提供阅读与下载，发布操作集中在编辑器。
+  await expect(page.getByRole("button", { name: "分享此页" })).toHaveCount(0);
   // 手机仅缩小整张 A5 纸；模板的栏数、字号和边距仍按发布值计算。
   const native = getPaperSize("a5");
   const viewportWidth = await page

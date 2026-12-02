@@ -45,7 +45,7 @@ export const LayoutBlock = Node.create({
   markdownTokenizer: {
     name: "layoutBlock",
     level: "block",
-    start: (src) => src.indexOf(":::"),
+    start: (src) => src.search(/^:::[ \t]*(?:left|right)[ \t]*\r?$/m),
     tokenize(src, _tokens, lexer) {
       // 起始围栏只吃一行，避免把空栏的换行吞掉并匹配到下一栏的结束围栏。
       const m = /^:::[ \t]*(left|right)[ \t]*\r?\n([\s\S]*?)\r?\n:::[ \t]*(?:\r?\n|$)/.exec(
@@ -177,10 +177,18 @@ export const FlowColumnBlock = Node.create({
   },
 });
 
-/** 保留 Tiptap 原有节点与命令，在序列化时附加对齐信息。 */
+/** 保护会被 Markdown 识别为列表、标题、分隔线或简历围栏的段落开头。 */
+function escapeParagraphStart(content: string) {
+  return content.replace(
+    /^ {0,3}(?:\d{1,9}[.)](?=[ \t]|$)|[+-](?=[ \t]|$)|#{1,6}(?=[ \t]|$)|-(?:[ \t]*-){2,}[ \t]*$|=+[ \t]*$|:::(?=[ \t]|$))/,
+    (start) => start.replace(/[.)+#=:\-]/, "\\$&"),
+  );
+}
+
+/** 保留段落语义与对齐属性，供源码切换和协作保存往返。 */
 export const MarkdownParagraph = Paragraph.extend({
   renderMarkdown(node, helpers, context) {
-    const content = this.parent?.(node, helpers, context) ?? "";
+    const content = escapeParagraphStart(this.parent?.(node, helpers, context) ?? "");
     const alignment = node.attrs?.textAlign;
     return isMarkdownAlignment(alignment)
       ? formatAlignedMarkdown(content, alignment)
@@ -227,7 +235,9 @@ export const MarkdownHeading = Heading.extend({
     return this.parent?.(token, helpers) ?? [];
   },
   renderMarkdown(node, helpers, context) {
-    const heading = this.parent?.(node, helpers, context) ?? "";
+    // 章节标题末尾的井号可能是文字（如 C #），不能作为 Markdown 的结束标记。
+    const heading = (this.parent?.(node, helpers, context) ?? "")
+      .replace(/(^#{1,6} |[ \t])(#+)$/, "$1\\$2");
     // 空标题可能处于改名过程中，也需要保留栏位。
     const content = node.attrs?.level === 2 && node.attrs.sidebar
       ? (heading || "## ") + sidebarHeadingMarker
@@ -246,7 +256,7 @@ export const MarkdownTextAlign = Extension.create({
   markdownTokenizer: {
     name: "textAlignBlock",
     level: "block",
-    start: (src) => src.indexOf("::: align="),
+    start: (src) => src.search(/^::: align=/m),
     tokenize(src, _tokens, lexer) {
       const match = markdownAlignmentBlock.exec(src);
       if (!match || match.index !== 0) return undefined;
@@ -344,7 +354,9 @@ export const RawHtml = Node.create({
     const breaks = countMarkdownHardBreaks(raw);
     return breaks
       ? { type: "paragraph", content: Array.from({ length: breaks }, () => ({ type: "hardBreak" })) }
-      : { type: "rawHtml", attrs: { raw } };
+      // Marked 把闭合标签后的分块空行计入 raw；栏位序列化会重新加入段间距。
+      // 只移除标签外的行尾，pre 等标签内部的缩进与换行仍由节点保存。
+      : { type: "rawHtml", attrs: { raw: raw.replace(/>(?:[ \t]*\r?\n)+$/, ">") } };
   },
   renderMarkdown(node) {
     return String(node.attrs?.raw || "");

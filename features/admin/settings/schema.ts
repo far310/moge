@@ -62,7 +62,10 @@ export const configSchema = z.object({
   ai: z
     .object({
       diagnose: aiRouteSchema("diagnose").prefault({}),
-      polish: aiRouteSchema("polish").prefault({}),
+      // 完整模板同时生成履历、样式与图形，使用独立上限并计入原有平台预算。
+      polish: aiRouteSchema("polish").extend({
+        templateOutputLimit: z.number().int().min(1000).max(16000).default(8000),
+      }).prefault({}),
       translate: aiRouteSchema("translate").prefault({}),
     })
     .prefault({}),

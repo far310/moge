@@ -5,7 +5,6 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@heroui/react";
 import { Download, FileText, Link2Off } from "lucide-react";
 import { Brand } from "@/components/common/layout/public-shell";
-import { SocialShare } from "@/components/common/layout/social-share";
 import { ResumePaper } from "../resume/resume-paper";
 import { api } from "@/lib/http/platform-client";
 import { sharedResume } from "@/features/sharing/share-assets";
@@ -220,7 +219,6 @@ export function PublicPreview({ token }: { token: string }) {
           )}
         </div>
         <footer className="mt-6 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs text-stone-600 sm:mt-8">
-          {resume && <SocialShare title="墨格 MOGE · 简历预览" />}
           <Brand className="inline-flex! min-h-8 items-center gap-1.5! [&>img]:h-4! [&>img]:w-5! [&>span]:text-sm! [&>span]:font-semibold [&>span]:tracking-normal! [&_small]:hidden!" />
           <p className="border-l border-stone-300 pl-3">
             用墨格，写好你的下一站。

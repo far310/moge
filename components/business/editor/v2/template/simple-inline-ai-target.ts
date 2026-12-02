@@ -1,3 +1,4 @@
+import { planExpansion } from "@/features/editor/ai/expansion-write";
 import { closeHistory } from "@tiptap/pm/history";
 import { Fragment, type Mark, type Node } from "@tiptap/pm/model";
 import { TextSelection } from "@tiptap/pm/state";
@@ -14,6 +15,11 @@ export function readTextSelection(editor: Pick<Editor, "state">) {
   const { doc, selection } = editor.state;
   if (selection.empty) return null;
   const ranges = selection.ranges.map(({ $from, $to }) => ({ from: $from.pos, to: $to.pos })).sort((left, right) => left.from - right.from);
+  return readTextRanges(doc, ranges);
+}
+
+/** 读取可改写的正文，保留原稿上的区间和样式。 */
+function readTextRanges(doc: Node, ranges: { from: number; to: number }[]) {
   // 单元格框选提供多个独立区间，中间未选中的单元格不参与改写。
   const from = ranges[0].from;
   const to = ranges.at(-1)!.to;
@@ -67,7 +73,7 @@ export function prepareWritingRequest(editor: Editor, mode: "continue" | "ask") 
 }
 
 /** 源码和可视化面板共用的任务数据；原稿与位置由各自的编辑器持有。 */
-export type InlineAIInput = { mode: "selection"; action: SelectionAction; text: string; blocks?: TranslationBlocks }
+export type InlineAIInput = { mode: "selection"; action: SelectionAction; text: string; blocks?: TranslationBlocks; context?: string }
   | { mode: "ask" | "continue"; text: string };
 
 /** 面板始终显示用户选定的命令。 */
@@ -125,15 +131,22 @@ function previewBlocks(node: Node, from: number, to: number, start: number): Fra
   return Fragment.fromArray(children);
 }
 
-/** 原文与建议都使用编辑器的真实结构；流式预览尚未生成的部分继续显示原文。 */
+/** 用原稿结构预览选区和扩写插入后的范围，包含新增的同级列表项。 */
 export function inlineSelectionPreview(
   request: Extract<InlineAIRequest, { mode: "selection" }>,
   values?: readonly (string | undefined)[],
+  additions?: readonly string[],
 ) {
   const tr = new Transform(request.doc);
-  if (values) replaceInlineParts(tr, request, values);
   const first = request.parts[0].from;
-  const last = request.parts[request.parts.length - 1].to;
+  const last = request.parts.at(-1)!.to;
+  if (additions) {
+    const insertion = planExpansion(request.doc.resolve(last), additions);
+    if (!insertion) return null;
+    tr.insert(insertion.pos, insertion.content);
+    return previewBlocks(tr.doc, first, insertion.pos + insertion.content.size, 0);
+  }
+  if (values) replaceInlineParts(tr, request, values);
   return previewBlocks(tr.doc, tr.mapping.map(first, -1), tr.mapping.map(last), 0);
 }
 
@@ -141,14 +154,23 @@ export function inlineSelectionPreview(
 export function applyInlineSuggestion(
   editor: Editor, request: InlineAIRequest, result: ReturnType<typeof readInlineSuggestion> | null,
   values?: readonly (string | undefined)[],
+  additions?: readonly string[],
 ) {
   if (editor.isDestroyed || !editor.isEditable || editor.state.doc !== request.doc) return false;
   const { state, schema, view } = editor;
   const tr = state.tr;
   if (request.mode === "selection") {
-    if (!values || values.length !== request.parts.length || values.some((text) => !text)) return false;
-    replaceInlineParts(tr, request, values);
-    tr.setSelection(TextSelection.near(tr.doc.resolve(tr.mapping.map(request.parts.at(-1)!.to))));
+    const end = request.parts.at(-1)!.to;
+    if ("improvement" in request.action && request.action.improvement === "expand") {
+      const insertion = additions && planExpansion(state.doc.resolve(end), additions);
+      if (!insertion) return false;
+      tr.insert(insertion.pos, insertion.content);
+      tr.setSelection(TextSelection.near(tr.doc.resolve(insertion.pos + insertion.content.size), -1));
+    } else {
+      if (!values || values.length !== request.parts.length || values.some((text) => !text)) return false;
+      replaceInlineParts(tr, request, values);
+      tr.setSelection(TextSelection.near(tr.doc.resolve(tr.mapping.map(end))));
+    }
   } else {
     if (!result) return false;
     const $end = state.doc.resolve(request.to);

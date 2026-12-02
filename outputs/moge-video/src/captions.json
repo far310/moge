@@ -1,0 +1,72 @@
+[
+  {
+    "text": "打开墨格，把你的工作经历写成一份可以投递的简历。",
+    "startMs": 550,
+    "endMs": 4854,
+    "timestampMs": null,
+    "confidence": null
+  },
+  {
+    "text": "在首页点击「开始制作简历」，连接钱包登录工作台。",
+    "startMs": 6250,
+    "endMs": 10732,
+    "timestampMs": null,
+    "confidence": null
+  },
+  {
+    "text": "点击「新建简历」，可以使用平台模板、示例内容，或从空白开始。",
+    "startMs": 11050,
+    "endMs": 16945,
+    "timestampMs": null,
+    "confidence": null
+  },
+  {
+    "text": "填好名称，点击「创建并开始编辑」。",
+    "startMs": 17150,
+    "endMs": 20476,
+    "timestampMs": null,
+    "confidence": null
+  },
+  {
+    "text": "把示例换成你的姓名、求职方向和工作经历。",
+    "startMs": 21150,
+    "endMs": 25055,
+    "timestampMs": null,
+    "confidence": null
+  },
+  {
+    "text": "写清你做了什么，再用数字说明结果。",
+    "startMs": 25100,
+    "endMs": 28357,
+    "timestampMs": null,
+    "confidence": null
+  },
+  {
+    "text": "左边编辑，右边实时预览。还可以切换到可视化编辑。",
+    "startMs": 28700,
+    "endMs": 33738,
+    "timestampMs": null,
+    "confidence": null
+  },
+  {
+    "text": "检查好版面，点击右上角的「导出简历」。",
+    "startMs": 34500,
+    "endMs": 37944,
+    "timestampMs": null,
+    "confidence": null
+  },
+  {
+    "text": "选择 PDF 文档，再点击「导出并下载」。",
+    "startMs": 38650,
+    "endMs": 43243,
+    "timestampMs": null,
+    "confidence": null
+  },
+  {
+    "text": "打开 moge.work，开始制作你的下一份简历。",
+    "startMs": 44500,
+    "endMs": 47979,
+    "timestampMs": null,
+    "confidence": null
+  }
+]

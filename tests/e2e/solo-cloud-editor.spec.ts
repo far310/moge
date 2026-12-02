@@ -3,6 +3,7 @@ import { Server } from "@hocuspocus/server";
 import * as Y from "yjs";
 import { createResume } from "@/features/resume/model/model";
 import { fromResume, project } from "@/features/editor/collaboration/content";
+import { referenceTemplates } from "@/features/templates/config/reference-templates";
 import { expect } from "./helpers/markdown-source";
 
 /** 在内存中模拟云端原稿与增量接口。 */
@@ -138,7 +139,7 @@ test("单人云稿在两种编辑模式保存后刷新仍保留", async ({ page 
   }));
   await page.goto("/resumes");
   await page.getByRole("link", { name: "继续编辑", exact: true }).click();
-  await expect(page).toHaveURL(`/editor-v2/${fixture.resume.id}`);
+  await expect(page).toHaveURL(`/editor/${fixture.resume.id}`);
   const rich = page.getByRole("textbox", { name: "可视化简历编辑区" });
   await expect(rich).toBeVisible();
   await rich.click();
@@ -161,6 +162,31 @@ test("单人云稿在两种编辑模式保存后刷新仍保留", async ({ page 
   expect(fixture.joins).toBe(0);
   expect(fixture.sockets).toBe(0);
   expect(errors).toEqual([]);
+  fixture.doc.destroy();
+});
+
+/** 云端切换模板时同步新模板标识和清除旧坐标，正文仍是原来的协作内容。 */
+test("云端模板标记随文档同步并在刷新后恢复", async ({ page }) => {
+  const template = referenceTemplates.find(({ id }) => id === "reference-ribbon-sidebar")!;
+  const resume = createResume("云端版式验证", "# 林墨\n\n## 工作经历\n\n原来的工作经历。\n\n## 技能\n\nTypeScript。", {
+    sectionPositions: { '["工作经历",0]': { x: 0.1, y: 160 } },
+  });
+  const fixture = await soloFixture(page, false, resume);
+  const original = project(fixture.doc, resume).markdown;
+  await page.route("**/api/templates", (route) => route.fulfill({ json: [template] }));
+  await page.goto("/editor/" + resume.id);
+  const open = page.getByRole("button", { name: "选择模板", exact: true });
+  const picker = page.getByRole("dialog", { name: "选择模板" });
+  await open.click();
+  await picker.getByRole("button", { name: template.name }).click();
+  await picker.getByRole("button", { name: "应用版式" }).click();
+  await expect.poll(() => project(fixture.doc, resume).appearance.appliedTemplate?.id).toBe(template.id);
+  const saved = project(fixture.doc, resume);
+  expect(saved.appearance.sectionPositions).toBeUndefined();
+  expect(saved.markdown).toBe(original);
+  await page.reload();
+  await open.click();
+  await expect(picker.getByRole("button", { name: template.name })).toHaveAttribute("aria-current", "true");
   fixture.doc.destroy();
 });
 
@@ -187,7 +213,7 @@ test("逐块翻译通过云端增量写回", async ({ page }) => {
   await page.route("**/api/platform/ai/translate-document", (route) => route.fulfill({ json: {
     translations: [{ id: 0, text: "林墨" }, { id: 1, text: "Experience" }, { id: 2, text: "Previous work experience." }],
   } }));
-  await page.goto("/editor-v2/" + fixture.resume.id);
+  await page.goto("/editor/" + fixture.resume.id);
   const rich = page.getByRole("textbox", { name: "可视化简历编辑区" });
   await expect(rich).toContainText("原来的工作经历。");
   await page.getByRole("button", { name: "翻译简历", exact: true }).click();
@@ -212,7 +238,7 @@ test("逐块翻译通过云端增量写回", async ({ page }) => {
 
 test("保存失败保留可编辑原稿，重试成功后才显示已保存", async ({ page }) => {
   const fixture = await soloFixture(page);
-  await page.goto("/editor-v2/" + fixture.resume.id);
+  await page.goto("/editor/" + fixture.resume.id);
   const rich = page.getByRole("textbox", { name: "可视化简历编辑区" });
   await expect(rich).toBeVisible();
   const editor = await rich.elementHandle();
@@ -268,7 +294,7 @@ test("公开预览继续单人保存，开启共同编辑前保存改动再切�
   await server.listen();
   fixture.websocketURL = server.webSocketURL;
   try {
-    await page.goto("/editor-v2/" + fixture.resume.id);
+    await page.goto("/editor/" + fixture.resume.id);
     const rich = page.getByRole("textbox", { name: "可视化简历编辑区" });
     await expect(rich).toBeVisible();
     await page.getByRole("button", { name: "分享简历", exact: true }).click();

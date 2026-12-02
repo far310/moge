@@ -72,6 +72,42 @@ export function getPaperPages(element: HTMLElement): PaperPage[] {
   const top = parseFloat(styles.paddingTop) || 0;
   const bottom = parseFloat(styles.paddingBottom) || 0;
   const height = (width * paper.heightMm) / paper.widthMm;
+  const groups: number[][] = [];
+  // 按实际阅读栏分别记录块，跨越装饰或编辑器包装层时也能找回同栏正文。
+  const lanes = new Map<Element | null, Element[]>();
+  for (const block of element.querySelectorAll("h1,h2,h3,h4,h5,h6,p,li,tr,img,blockquote,pre")) {
+    if (block.closest(ignored) || block.parentElement?.closest("li,tr,blockquote,pre")) continue;
+    const lane = block.closest("[data-section-position],[data-column],[data-resume-column]");
+    if (!lanes.has(lane)) lanes.set(lane, []);
+    lanes.get(lane)!.push(block);
+  }
+  /** 将屏幕上的块坐标还原为原稿坐标，保护可同行阅读的标题与短正文。 */
+  function keepTogether(first: Element, last: Element, tail = last.getBoundingClientRect().bottom) {
+    const start = (first.getBoundingClientRect().top - origin.top) / scale;
+    const end = (tail - origin.top) / scale;
+    if (end > start) groups.push([start, end]);
+  }
+  for (const blocks of lanes.values()) {
+    blocks.forEach((block, index) => {
+      const next = blocks[index + 1];
+      if (block.matches("li")) {
+        keepTogether(block, block);
+        // 条目可自然拆页，但尽量让最后两个要点同页，避免孤立的收尾要点。
+        if (next?.matches("li:last-child") && next.parentElement === block.parentElement) keepTogether(block, next);
+      }
+      if (!next || !block.matches("h1,h2,h3,h4,h5,h6")) return;
+      let body = next;
+      const detail = blocks[index + 2];
+      if (next.matches("p") && detail?.matches("li") && (next.textContent ?? "").length <= 100) body = detail;
+      // 相邻章标题与条目标题逐段衔接；长段落只携带开头两行。
+      range.selectNodeContents(body);
+      const rects = Array.from(range.getClientRects()).filter(rect => rect.height && rect.width);
+      const firstLine = rects.find(rect => rect.height <= 2 * parseFloat(getComputedStyle(body).fontSize) * scale);
+      const lineHeight = parseFloat(getComputedStyle(body).lineHeight) || parseFloat(styles.fontSize) * 1.7;
+      const limit = firstLine ? firstLine.bottom + lineHeight * scale : body.getBoundingClientRect().bottom;
+      keepTogether(block, body, Math.min(body.getBoundingClientRect().bottom, limit));
+    });
+  }
   // 可装进续页的图片、表格行和标题本身作为整体换页。
   for (const block of element.querySelectorAll("img, tr, h1, h2, h3, h4, h5, h6")) {
     if (block.closest(ignored)) continue;
@@ -82,11 +118,18 @@ export function getPaperPages(element: HTMLElement): PaperPage[] {
       lines.push([start, end]);
     }
   }
+  // 查找真实双栏之后的首个通栏章，编辑器包装层和缩放不会影响换页锚点。
+  const opening = element.hasAttribute("data-break-after-opening-columns") && element.querySelector(".resume-two-column");
+  const continuation = opening && Array.from(element.querySelectorAll("h2")).find(heading =>
+    !heading.closest(".resume-two-column") && (opening.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING));
+  const sectionBreak = continuation ? (continuation.getBoundingClientRect().top - origin.top) / scale : undefined;
   return paginate(
     element.scrollHeight,
     height,
     lines,
     top,
     bottom,
+    sectionBreak,
+    groups,
   );
 }

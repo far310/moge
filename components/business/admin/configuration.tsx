@@ -335,6 +335,13 @@ function AiSettingsPanels({ field, applyRecommendedPrompt }: {
                           "输出 Token 上限",
                           "integer-field",
                         )}
+                        {/* 模板沿用润色服务，独立额度支持完整履历、SVG 和多页设计。 */}
+                        {task === "polish" && field(
+                          "ai.polish.templateOutputLimit",
+                          "模板生成 Token 上限",
+                          "integer-field",
+                          "完整简历、纸面样式及 SVG 共用此额度，默认 8000。",
+                        )}
                         {field(
                           `ai.${task}.inputRate`,
                           "输入每百万 Token 费率",

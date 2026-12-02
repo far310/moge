@@ -225,7 +225,7 @@ test("工作台继续编辑、搜索与视图切换，手机账号入口可用",
   await page.goto("/resumes");
   await expect(
     page.getByRole("link", { name: "继续编辑", exact: true }),
-  ).toHaveAttribute("href", "/editor-v2/resume-1");
+  ).toHaveAttribute("href", "/editor/resume-1");
   await expect(
     page.locator(".resume-card-preview .resume-paper"),
   ).toContainText("林予");

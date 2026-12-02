@@ -7,28 +7,36 @@ import { Check, RefreshCw } from "lucide-react";
 import { cn } from "cn";
 import { LibrarySearch } from "@/components/ui/forms/library-search";
 import { usePublishedTemplates } from "@/features/templates/config/published-queries";
+import { findAppliedTemplate } from "@/features/templates/config/published-appearance";
+import type { Appearance } from "@/types/business/resume/model";
 import type { ResumeTemplate } from "@/types/business/templates/catalog";
 import { TemplateThumbnail } from "./template-thumbnail";
 
-/** 浏览已发布的平台模板。点击卡片后确认选择，权益状态由当前会话提供。 */
+/** 浏览平台模板，编辑已有简历时同时标记当前已应用和临时选中的模板。 */
 export function TemplatePicker({
   initialId,
+  currentAppearance,
   vip,
   pending = false,
   actionLabel = "使用此模板",
   onChoose,
 }: {
   initialId?: string;
+  currentAppearance?: Appearance;
   vip?: boolean;
   pending?: boolean;
   actionLabel?: string;
   onChoose: (template: ResumeTemplate) => void;
 }) {
   const [search, setSearch] = useState("");
-  const [selectedId, setSelectedId] = useState(initialId);
+  const [pickedId, setPickedId] = useState<string>();
   const [limit, setLimit] = useState(12);
   const catalog = usePublishedTemplates();
   const templates = catalog.data ?? [];
+  const current = currentAppearance ? findAppliedTemplate(currentAppearance, templates) : null;
+  const currentName = templates.find(({ id }) => id === current?.id)?.name ?? current?.name;
+  const firstId = current?.id ?? initialId;
+  const selectedId = pickedId ?? firstId;
   const query = search.trim().toLowerCase();
   const filtered = templates.filter((item) =>
     [item.name, item.role, item.catalogCategory, item.style].some((value) =>
@@ -36,7 +44,7 @@ export function TemplatePicker({
     ),
   );
   // 重开时把已确认的模板放在首屏，浏览时保持其他卡片的目录顺序。
-  const initial = filtered.find(({ id }) => initialId === id);
+  const initial = filtered.find(({ id }) => firstId === id);
   const ordered = initial ? [initial, ...filtered.filter(({ id }) => id !== initial.id)] : filtered;
   const visible = ordered.slice(0, limit);
   // 搜索或分页隐藏卡片时暂停确认，回到该卡片后恢复选中状态。
@@ -54,6 +62,11 @@ export function TemplatePicker({
           setLimit(12);
         }}
       />
+      {currentAppearance && (
+        <p className="text-sm text-muted">
+          当前模板 <strong className="text-foreground">{currentName ?? (catalog.isPending ? "加载中…" : "未识别到平台模板")}</strong>
+        </p>
+      )}
       {catalog.isPending ? (
         <p role="status" className="py-8 text-center text-sm text-muted">正在加载平台模板…</p>
       ) : catalog.isError && !catalog.data ? (
@@ -88,14 +101,16 @@ export function TemplatePicker({
                 </span>
                 <span className="wrap-anywhere text-xs text-muted">
                   {[item.style, item.premium && "永久 VIP"].filter(Boolean).join(" · ")}
+                  {item.id === current?.id && <strong className="block text-accent">当前使用</strong>}
                 </span>
                 <Button
                   variant="ghost"
                   className="absolute inset-0 z-10 h-full w-full rounded-lg p-0 hover:bg-transparent data-[hovered=true]:bg-transparent"
                   aria-label={item.premium ? item.name + " · 永久 VIP" : item.name}
                   aria-pressed={item.id === selectedId}
+                  aria-current={item.id === current?.id ? "true" : undefined}
                   isDisabled={pending}
-                  onPress={() => setSelectedId(item.id)}
+                  onPress={() => setPickedId(item.id)}
                 />
               </div>
             ))}

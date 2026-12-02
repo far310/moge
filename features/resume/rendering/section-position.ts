@@ -1,5 +1,6 @@
 import type { Appearance } from "@/types/business/resume/model";
 import { findColumnBlocks } from "../markdown/columns";
+import { syncTimelineCurve } from "./curve-timeline";
 import { getLayoutItems, getResumeHeaderLayout } from "../markdown/markdown";
 import { getResumeOutline } from "../model/resume-sections";
 
@@ -98,4 +99,28 @@ export function positionFreeSections(paper: HTMLElement) {
     section.style.setProperty("--resume-free-section-top", `${position.y + (bounds.top - parentBounds.top) / scale - parent.clientTop}px`);
     section.style.setProperty("--resume-free-section-max-width", `${paperWidth - x}px`);
   }
+  // 宽度和初始坐标均已生效，在同一屏幕坐标系中测量，适配预览缩放和导出副本。
+  const generated = paper.querySelectorAll<HTMLElement>("[data-avoid-overlap]");
+  if (generated.length) {
+    const obstacles = [...paper.querySelectorAll(
+      ".resume-section:has(h1), .resume-photo, [data-section-position]:not([data-avoid-overlap]), .resume-decoration-photo[data-decoration-layer='front']",
+    )].map(node => node.getBoundingClientRect());
+    const gap = 24 * scale;
+    for (const section of generated) {
+      const rect = section.getBoundingClientRect();
+      let top = rect.top;
+      // 只检查横向相交的占位，按从上到下的顺序越过碰撞，包括一次移动引起的连锁碰撞。
+      for (const box of obstacles.sort((a, b) => a.top - b.top)) {
+        if (box.width && box.height && rect.left < box.right && rect.right > box.left
+          && top < box.bottom + gap && top + rect.height + gap > box.top) top = box.bottom + gap;
+      }
+      if (top > rect.top) {
+        const base = parseFloat(section.style.getPropertyValue("--resume-free-section-top"));
+        section.style.setProperty("--resume-free-section-top", `${base + (top - rect.top) / scale}px`);
+      }
+      obstacles.push(new DOMRect(rect.left, top, rect.width, rect.height));
+    }
+  }
+  // 章节定位完成后才能获得相对纸面的真实标题边缘。
+  syncTimelineCurve(paper);
 }

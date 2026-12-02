@@ -157,7 +157,7 @@ test("图片模板的 CSS 侧栏色块跟随拖动和纸型并延伸到续页", 
     );
     sessionStorage.setItem("image-template-installed", "1");
   }, resume);
-  await page.goto("/editor-v2/" + resume.id);
+  await page.goto("/editor/" + resume.id);
   const paper = page.getByTestId("resume-paper");
   const columns = paper.locator(".resume-two-column");
   const separator = columns.getByRole("separator", { name: "双栏比例" });
@@ -230,7 +230,7 @@ test("原生表格模板在编辑器中保留跨格及纸面样式", async ({ pa
     );
     sessionStorage.setItem("image-template-installed", "1");
   }, resume);
-  await page.goto("/editor-v2/" + resume.id);
+  await page.goto("/editor/" + resume.id);
   const paper = page.getByTestId("resume-paper");
   await expect(paper.getByRole("cell", { name: "林亦宁" })).toBeVisible();
   await expect(paper.getByRole("cell", { name: /示例证件照/ })).toHaveAttribute(

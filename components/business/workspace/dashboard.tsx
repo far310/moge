@@ -144,7 +144,7 @@ export function Dashboard() {
           { requestId: requestId("copy:" + d.id) },
         );
         actionIds.current.delete("copy:" + d.id);
-        router.push("/editor-v2/" + r.id);
+        router.push("/editor/" + r.id);
       }
       if (key === "download") {
         const r = await api<{ resume: Resume }>("resumes/" + d.id);
@@ -334,7 +334,7 @@ export function Dashboard() {
                   </p>
                   <Link
                     className="workspace-focus-action"
-                    href={"/editor-v2/" + latest.id}
+                    href={"/editor/" + latest.id}
                   >
                     继续编辑 <ArrowRight size={16} />
                   </Link>
@@ -483,7 +483,7 @@ export function Dashboard() {
                     title: "简历名称",
                     rowHeader: true,
                     render: (r) => (
-                      <Link className="table-title" href={"/editor-v2/" + r.id}>
+                      <Link className="table-title" href={"/editor/" + r.id}>
                         {r.resume.title}
                       </Link>
                     ),
@@ -520,7 +520,7 @@ export function Dashboard() {
                         />
                       </div>
                       <Link
-                        href={"/editor-v2/" + d.id}
+                        href={"/editor/" + d.id}
                         className="resume-card-preview-link"
                         aria-label={"编辑 " + d.resume.title}
                       >
@@ -531,7 +531,7 @@ export function Dashboard() {
                       </Link>
                     </div>
                     <div className="resume-card-info">
-                      <Link href={"/editor-v2/" + d.id}>
+                      <Link href={"/editor/" + d.id}>
                         <h3>{d.resume.title}</h3>
                         <p>
                           <Cloud size={13} aria-hidden="true" />
@@ -672,7 +672,7 @@ export function Dashboard() {
                 </>
               )}
               {item.cloudId && item.status === "已完成" && (
-                <Link href={"/editor-v2/" + item.cloudId}>打开简历</Link>
+                <Link href={"/editor/" + item.cloudId}>打开简历</Link>
               )}
             </div>
           ))}

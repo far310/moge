@@ -23,7 +23,7 @@ const sectionBoxSize = {
   height: z.number().int().positive().optional(),
 };
 
-/** 校验随纸张外观保存的位图，限制单图大小以兼容现有保存通道。 */
+/** 校验内嵌位图与平台装饰资源，限制单图大小以兼容现有保存通道。 */
 const paperImageSchema = z.string().refine(isPaperImage);
 
 /** 证件照和装饰图使用相同的旋转与翻转格式。 */
@@ -39,6 +39,8 @@ const paperPercent = z.number().min(0).max(100);
 
 /** 简历外观随本地、云端、模板及分享快照保存，旧稿可缺省自由布局和纸张图片。 */
 export const paperAppearanceSchema = z.object({
+  /** 首个独立双栏后的通栏正文另起一页，按渲染后的章节位置换页。 */
+  breakAfterOpeningColumns: z.literal(true).optional(),
   theme: z.string().default("moge"),
   // 两个工作区都记录基础样式选项，旧稿按原有主题与纸面版式推断。
   templateBaseStyle: z.enum(["custom", "preset"]).optional(),
@@ -53,6 +55,8 @@ export const paperAppearanceSchema = z.object({
   paperVariant: z.enum(["gold-studio", "formal-line", "navy-sidebar", "blue-card", "campus-pop", "green-story", "ribbon-sidebar", "ink-ribbon", "consultant"]).nullable().optional(),
   // 旧字段仍表示右栏占比，放宽取值后可让左右任一栏较宽。
   sidebarWidth: z.number().int().min(sidebarWidth.min).max(sidebarWidth.max).optional(),
+  // 整页侧栏可以从原稿章节生成，null 表示恢复普通流排。
+  templateSidebar: z.enum(["left", "right"]).nullable().optional(),
   // 按纸面布局实例保存左栏比例，并保留旧稿左右布局原先继承的比例。
   columnWidths: z
     .record(z.string(), z.number().int().min(100 - sidebarWidth.max).max(100 - sidebarWidth.min))
@@ -64,6 +68,10 @@ export const paperAppearanceSchema = z.object({
       y: z.number().min(0),
       width: z.number().gt(0).max(1).optional(),
       locked: z.boolean().optional(),
+      // 仅时间轴上的自由章节保存节点身份，随章节一起移动或恢复流排。
+      timelineStop: z.literal(true).optional(),
+      // AI 章节以设计坐标作为起点，排版时按实际文字高度避让。
+      avoidOverlap: z.literal(true).optional(),
       ...sectionBoxSize,
     }),
     z.object({ ...sectionBoxSize, x: z.never().optional(), y: z.never().optional() })
@@ -135,15 +143,20 @@ export const customBaseAppearanceSchema = paperAppearanceSchema.pick({
   theme: true,
   layout: true,
   paperVariant: true,
+  templateSidebar: true,
   color: true,
   font: true,
   css: true,
   baseCss: true,
 });
 
-/** 原稿附带可恢复的自定义样式，模板发布校验仅使用纸面外观。 */
+/** 原稿保存可恢复的自定义样式和当前平台模板，模板发布校验仅使用纸面外观。 */
 export const appearanceSchema = paperAppearanceSchema.extend({
   customBaseAppearance: customBaseAppearanceSchema.optional(),
+  appliedTemplate: z.object({
+    id: z.string().min(1),
+    name: z.string().min(1),
+  }).nullable().optional(),
 });
 export const resumeSchema = z.object({
   id: z.string(),

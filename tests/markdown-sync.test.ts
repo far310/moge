@@ -1,3 +1,4 @@
+import { readResumeContext } from "@/features/editor/ai/selection-context";
 import { describe, expect, it } from "vitest";
 import { EditorState, TextSelection, type Transaction } from "@tiptap/pm/state";
 import { CellSelection } from "@tiptap/pm/tables";
@@ -5,7 +6,7 @@ import { EditorState as SourceState } from "@codemirror/state";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { replaceInlineParts, readTextSelection } from "@/components/business/editor/v2/template/simple-inline-ai-target";
 import { readSelectionParts } from "@/features/editor/ai/selection-parts";
-import { markdownSelectionChanges, preservesMarkdownSelectionStructure, readMarkdownSelection } from "@/features/editor/ai/markdown-selection";
+import { markdownExpansionChange, markdownSelectionChanges, preservesMarkdownSelectionStructure, readMarkdownSelection, readMarkdownResumeContext } from "@/features/editor/ai/markdown-selection";
 import { prepareDocumentTranslation } from "@/features/resume/translation/translate-document";
 import { documentSchema, markdownManager } from "../features/editor/collaboration/collaboration-schema";
 import {
@@ -19,6 +20,64 @@ const parse = (markdown: string) =>
   schema.nodeFromJSON(manager.parse(markdown));
 
 describe("Markdown 文档同步", () => {
+  /** 两种模式都读取全篇正文，距离和章节边界不限制参考内容。 */
+  it("从当前简历读取完整正文作为 AI 上下文", () => {
+    const markdownText = "### 设计师\n\n负责视觉设计\n\n"
+      + "项目背景".repeat(400) + "\n\n### 数据分析师 · 仓储项目\n\n"
+      + "负责报表开发\n\n用 **SQL** 汇总库存及出入库数据\n\n"
+      + "### 销售项目\n\n[整理客户名单](https://example.test/private)\n\n![图片](https://example.test/avatar.png)";
+    const context = readResumeContext(parse(markdownText));
+    expect(readMarkdownResumeContext(markdownText)).toBe(context);
+    expect(context).toContain("负责视觉设计");
+    expect(context).toContain("数据分析师 · 仓储项目");
+    expect(context).toContain("负责报表开发");
+    expect(context).toContain("用 SQL 汇总库存及出入库数据");
+    expect(context).toContain("整理客户名单");
+    expect(context).not.toContain("example.test");
+  });
+
+  /** 扩写按原项目格式添加同级列表项，并保留整项共有的文字样式。 */
+  it("在 Markdown 字母列表中保留整项字号并追加同级项目", () => {
+    const source = '7. <span data-resume-list="A"></span>分拣项目\n8. <span data-resume-size="18">负责 **库存报表**</span>\n\n### 其他经历';
+    const state = SourceState.create({ doc: source, extensions: [markdown({ base: markdownLanguage })] });
+    const from = source.indexOf("负责");
+    const request = readMarkdownSelection(state, { from, to: from + 2 })!;
+    const change = markdownExpansionChange(request, ["核对库存及出入库记录。", "整理每周库存报告。"]);
+    const inserted = '\n9. <span data-resume-size="18">核对库存及出入库记录。</span>\n10. <span data-resume-size="18">整理每周库存报告。</span>';
+    expect(change).toEqual({ from: source.indexOf("\n\n"), insert: inserted });
+    expect(state.update({ changes: change! }).newDoc.toString()).toBe(source.replace("\n\n", inserted + "\n\n"));
+  });
+
+  /** 引用里的任务列表继续沿用缩进和标记，新任务项从未勾选开始。 */
+  it("在 Markdown 引用的任务列表中追加未完成项", () => {
+    const source = "> - [x] **库存报表**\n> - [ ] 其他事项";
+    const state = SourceState.create({ doc: source, extensions: [markdown({ base: markdownLanguage })] });
+    const from = source.indexOf("库存");
+    const request = readMarkdownSelection(state, { from, to: from + 2 })!;
+    expect(markdownExpansionChange(request, ["整理库存记录。"])).toEqual({
+      from: source.indexOf("\n"), insert: "\n> - [ ] **整理库存记录。**",
+    });
+  });
+
+  /** 对齐段落整体设置的样式沿用到新文字，已有局部粗体仍限定在原词语。 */
+  it("在对齐段落内追加扩写并保留原有样式边界", () => {
+    const source = '::: align=right\n\n<span data-resume-size="18">负责 **库存报表**</span>\n\n::: endalign';
+    const state = SourceState.create({ doc: source, extensions: [markdown({ base: markdownLanguage })] });
+    const from = source.indexOf("负责");
+    const request = readMarkdownSelection(state, { from, to: from + 2 })!;
+    const change = markdownExpansionChange(request, ["核对库存记录。"]);
+    expect(change).toEqual({ from: source.indexOf("</span>"), insert: "。核对库存记录。" });
+  });
+
+  /** 标题下方紧接正文时，插入段落应保留两段的边界。 */
+  it("在 Markdown 标题下追加独立扩写段落", () => {
+    const source = "### 仓储项目\n负责报表开发";
+    const state = SourceState.create({ doc: source, extensions: [markdown({ base: markdownLanguage })] });
+    const request = readMarkdownSelection(state, { from: 4, to: 8 })!;
+    const change = markdownExpansionChange(request, ["参与周度数据校验。"]);
+    expect(change).toEqual({ from: source.indexOf("\n"), insert: "\n\n参与周度数据校验。\n" });
+  });
+
   /** 任意选区的文字按编号映射到原位置，其间的段落、换行和样式不参与替换。 */
   it("应用跨块 AI 建议时保留换行、列表编号、粗体和内容边界", () => {
     const doc = parse('视觉项目<br/>继续\n\n7. <span data-resume-list="A"></span>负责 **产品设计** 的改版');

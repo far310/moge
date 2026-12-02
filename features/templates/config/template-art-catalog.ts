@@ -1,0 +1,296 @@
+/** 设计分组提供界面名称、生成指引及组内共享的页边标记。 */
+export const templateDesignStyles = {
+  conservative: { label: "保守", description: "以克制的字号、细线和留白组织经历，按时间与职责排版。", edge: "M48 1090H220" },
+  bold: { label: "大胆", description: "形成整块版头、超大姓名、非对称网格和连续页边图形，以成果建立首屏焦点。", edge: "M18 1080l14 14l14-14" },
+  posterArt: { label: "海报设计", description: "以斜轴、舞台拱门、孔版叠印、票根、扇面或唱片为视觉焦点，围绕代表作安排阅读顺序。", edge: "M24 1095h18" },
+  sticker: { label: "贴纸风", description: "将项目、验证和出处分成主贴与小签，用模切轮廓、纸胶带或戳记组织留白。", edge: "M28 1093h64" },
+  brutalist: { label: "新粗野主义", description: "用粗墨框、大字级、直角和错位色块建立层级，让成果占据最有分量的位置。", edge: "M18 1090h112v12H18z" },
+  anime: { label: "动漫风", description: "用动画美术中的远近景、色稿和关键帧编排项目，把角色与交付写进原生章节。", edge: "M18 1100q36-24 72 0" },
+  manga: { label: "漫画风", description: "用框格、留白、网点和速度线调节阅读节奏，按行动和结果组织案例。", edge: "M18 1104l24-17h51" },
+  motto: { label: "人生格言", description: "用一句可编辑的座右铭开篇，随后用项目、选择和行动说明这句话。", edge: "M36 1097h96" },
+  spatial: { label: "空间构图", description: "用阶梯、三联、交织与悬挑组织可移动章节，让案例与证据占据不同位置。", edge: "M16 1099h16v-8h16v-8h16" },
+  experimental: { label: "视觉实验", description: "用光栅、等高线、示波轨迹和透视网格呈现创意技术项目。", edge: "M14 1068v24h24" },
+  minimal: { label: "极简", description: "使用清晰字级和安静的纸面，靠间距和短标题区分章节。", edge: "M374 1094h46" },
+  business: { label: "商务", description: "对齐组织规模、职责、关键决策和量化成果，采用报告式层次。", edge: "M36 1098h58v-5h24" },
+  tech: { label: "科技", description: "以索引、网格和技术标记区分系统、方法及交付指标。", edge: "M20 1070v24h15v-12h18" },
+  journal: { label: "杂志", description: "像编辑专题一样安排导语、主故事、旁栏和图注。", edge: "M22 1082v21h72" },
+  research: { label: "学术", description: "以研究主题、方法、作者身份和发表信息建立引用层级。", edge: "M20 1080v16h8 M40 1080v16h8" },
+  nature: { label: "自然", description: "用有机线条和低饱和纸色呈现观察、行动与影响。", edge: "M16 1096q13-20 30-20q-8 18-30 20" },
+  atelier: { label: "作品集", description: "以项目名、个人贡献、设计过程和结果组成连续展页。", edge: "M16 1060v35h35 M744 1095h34v-35" },
+  heritage: { label: "东方", description: "利用横排宋体、留白、印记与书页比例，让现代简历易于阅读。", edge: "M23 1079h19v19H23z M28 1084h9v9h-9z" },
+  retro: { label: "复古", description: "借用印刷品的票框、字模与分隔线，突出时间和项目出处。", edge: "M16 1080h42 M16 1086h34 M16 1092h26" },
+  architecture: { label: "建筑", description: "沿制图基线安排剖面、标高、项目比例与职责信息。", edge: "M18 1096l14-18l14 18z M12 1097h42" },
+  chronicle: { label: "编年", description: "沿时间轴串起职责变化、项目节点与个人成长。", edge: "M20 64v992 M14 88h12 M14 366h12 M14 632h12 M14 1024h12" },
+  analytics: { label: "数据叙事", description: "让结果、基线与统计口径在同一视野里相互印证。", edge: "M604 1098h146 M612 1094v-6h18v6 M640 1094v-12h18v12 M668 1094v-20h18v20 M696 1094v-28h18v28" },
+  motion: { label: "影像分镜", description: "用镜号、场次和制作手记组织作品与个人贡献。", edge: "M48 1094h210 M48 1080v18 M90 1080v18 M132 1080v18 M174 1080v18 M216 1080v18 M258 1080v18" },
+  critique: { label: "设计评审", description: "让读者沿问题、方案取舍与验证结果读完一个案例。", edge: "M16 68V28h36 M740 1095h38v-40 M20 548h14 M760 548h14" },
+} as const;
+
+/** 请求与风格目录共用的设计分组标识。 */
+export type TemplateDesignStyle = keyof typeof templateDesignStyles;
+
+/** 格言方向的双语样句供样张及模型漏填时共用，用户给出的原句优先。 */
+export function sampleTemplateMotto(english: boolean) {
+  return english ? "Start with a question. Let the work answer it." : "先把问题问清楚，再用行动给出答案。";
+}
+
+/** 新生成模板的艺术方向，提供完整的字体、色彩与图形基线，供 Skill 和编译器共用。 */
+const baseDirections = {
+  editorial: {
+    style: "conservative", label: "书刊编辑式",
+    description: "暖白纸、深墨绿、衬线姓名和编辑页眉，使用比例、细线和成果卡片建立出版物级的层次。适合咨询、管理、研究和人文岗位。",
+    accent: "#24594D", ink: "#202B29", muted: "#63716B", paper: "#FCFBF7", headingFont: 'Georgia, "Songti SC", serif',
+    nameSize: 50, nameWeight: 500, contentTop: 262,
+  },
+  precision: {
+    style: "conservative", label: "精密网格",
+    description: "白纸、深海军蓝、短线版头和严格网格，强化岗位、时间和交付结果的阅读顺序。适合工程、金融和运营岗位。",
+    accent: "#254A73", ink: "#1D2B3A", muted: "#607080", paper: "#FFFFFF", headingFont: '"Helvetica Neue", "PingFang SC", "Microsoft YaHei", sans-serif',
+    nameSize: 50, nameWeight: 700, contentTop: 248,
+  },
+  swiss: {
+    style: "bold", label: "瑞士海报",
+    description: "朱红版头、炭黑几何、超大姓名和带节奏的主辅网格，像一张经过编辑的招聘海报。适合工程、品牌、创意技术与市场岗位。",
+    accent: "#E74B32", ink: "#20211F", muted: "#666861", paper: "#FCFAF5", headingFont: '"Helvetica Neue", "PingFang SC", "Microsoft YaHei", sans-serif',
+    nameSize: 70, nameWeight: 800, contentTop: 306,
+  },
+  gallery: {
+    style: "bold", label: "当代画廊",
+    description: "深墨版头、荧光青柠焦点、黑色章节签和画廊式边轨，给作品集和项目成果留下明确的视觉记忆点。适合产品设计、视觉、建筑与作品集。",
+    accent: "#D9F279", ink: "#222824", muted: "#667168", paper: "#F8F8F0", headingFont: 'Georgia, "Songti SC", serif',
+    nameSize: 68, nameWeight: 600, contentTop: 306,
+  },
+} as const;
+
+/** 同一版头结构可承载不同的章节排版和页边图形。路径均位于页边留白内。 */
+const classicDirections = {
+  ...baseDirections,
+  archive: {
+    ...baseDirections.editorial, family: "editorial", label: "典藏档案",
+    description: "象牙纸配酒红细线，章节以双线分隔，页脚保留档案装订标记。适合文化、法律、出版。",
+    accent: "#76394A", ink: "#322729", paper: "#FFF9F0", nameSize: 48,
+    chapter: "border-block: 3px double currentColor; padding: 5px 0; letter-spacing: 2px;",
+    edge: "M48 1080H746 M48 1085H746 M60 1074v17 M734 1074v17",
+  },
+  ledger: {
+    ...baseDirections.precision, family: "precision", label: "财务账簿",
+    description: "冷灰纸与石油蓝，等宽姓名、带底线的索引签与页脚刻度，适合财务、数据与审计。",
+    accent: "#32645F", paper: "#FAFCFB", headingFont: '"Courier New", "PingFang SC", monospace', nameSize: 46,
+    chapter: "display: table; border-bottom: 2px solid currentColor; padding: 4px 0; letter-spacing: 2px;",
+    edge: "M48 1082H746 M48 1074v16 M188 1078v8 M328 1074v16 M468 1078v8 M608 1074v16 M746 1078v8",
+  },
+  botanical: {
+    ...baseDirections.editorial, family: "editorial", label: "植物手记",
+    description: "苔绿墨与淡米纸，衬线标题、柔和圆角章节签与枝叶线描，适合环境、教育与生命科学。",
+    accent: "#4D6643", paper: "#FAFBF4", nameSize: 52,
+    chapter: "display: table; border: 1px solid currentColor; border-radius: 18px; padding: 3px 13px;",
+    edge: "M620 1096Q680 1094 737 1063 M665 1090q-15-21-32-19q7 19 32 19 M690 1083q8-23 27-27q-3 16-27 27 M698 1080q19 10 38 0",
+  },
+  manuscript: {
+    ...baseDirections.editorial, family: "editorial", label: "学术手稿",
+    description: "藏蓝墨与暖灰纸，居中的衬线章节标题与书页角线，适合研究、教学及政策分析。",
+    accent: "#405072", paper: "#FBFAF7", nameSize: 47,
+    chapter: 'font-family: Georgia, "Songti SC", serif; text-align: center; border-bottom: 1px solid currentColor; padding: 6px 0; letter-spacing: 3px;',
+    edge: "M28 64V28h36 M730 28h36v36 M28 1059v36h36 M730 1095h36v-36",
+  },
+  bauhaus: {
+    ...baseDirections.swiss, family: "swiss", label: "包豪斯构成",
+    description: "金黄版头、粗黑姓名与硬边章节签，页边以圆、三角、方形构成，适合工业设计与品牌。",
+    accent: "#E9AF35", ink: "#282521", paper: "#FFFBF2", nameSize: 66,
+    chapter: "display: table; border: 2px solid currentColor; padding: 4px 12px; letter-spacing: 1px;",
+    edge: "M38 1100h32v-32H38z M80 1100h34l-17-32z M124 1084a16 16 0 1 0 32 0a16 16 0 1 0-32 0",
+  },
+  blueprint: {
+    ...baseDirections.gallery, family: "gallery", label: "工程蓝图",
+    description: "午夜蓝版头、青色等宽姓名、虚线章节和页角定位十字，适合建筑、工程与系统架构。",
+    accent: "#91D8EA", ink: "#17384C", paper: "#F5FAFC", headingFont: '"Courier New", "PingFang SC", monospace', nameSize: 62,
+    chapter: "border-bottom: 2px dashed currentColor; padding: 5px 0; letter-spacing: 2px;",
+    edge: "M10 32h44 M32 10v44 M740 1091h44 M762 1069v44 M48 1091H710",
+  },
+  cinema: {
+    ...baseDirections.gallery, family: "gallery", label: "电影片头",
+    description: "炭黑配琥珀金，宽银幕式版头、衬线大字、上下双横线和胶片分格，适合影视、摄影与导演。",
+    accent: "#F3C575", ink: "#302C31", paper: "#FCF8F1", nameSize: 72,
+    chapter: "text-align: center; border-block: 2px solid currentColor; padding: 6px 0; letter-spacing: 4px;",
+    edge: "M48 1075H746 M48 1099H746 M48 1075v24 M164 1075v24 M280 1075v24 M396 1075v24 M512 1075v24 M628 1075v24 M746 1075v24",
+  },
+  signal: {
+    ...baseDirections.swiss, family: "swiss", label: "数字信号",
+    description: "电紫版头、粗黑无衬线姓名、带竖条的章节和脉冲折线，适合创意开发、音频与交互技术。",
+    accent: "#7353CA", ink: "#221E30", paper: "#FAF8FF", nameSize: 64,
+    chapter: "border-left: 9px solid currentColor; padding: 3px 12px; letter-spacing: 2px;",
+    edge: "M44 1087h120l9-14l10 23l15-32l13 23h66 M600 1087h38l8-12l9 17l14-24l10 19h68",
+  },
+} as const;
+
+/** 复用既有排版的版头、字体及章节规则，叠加该方向的色彩与分组图记。 */
+function edition(style: TemplateDesignStyle, source: keyof typeof classicDirections, label: string, accent: string, description: string) {
+  const base = classicDirections[source];
+  const family = "family" in base ? base.family : source as keyof typeof baseDirections;
+  const edge = [templateDesignStyles[style].edge, "edge" in base ? base.edge : ""].join(" ").trim();
+  return { ...base, style, family, edge, label, accent, description };
+}
+
+/** 工作台、模型和 MCP 使用同一组具体风格。旧方向标识继续有效。 */
+export const templateArtDirections = {
+  ...classicDirections,
+  // 海报方向各自配有版头印纹、自由布局轨道及整页背景；章节标题仍是可编辑文字。
+  stickerSheet: { ...edition("sticker", "bauhaus", "贴纸拼贴", "#F8CE59", "代表作像主贴纸占据宽幅，验证数字贴在右下；胶带章节签与白边模切图形串起案例。"), paper: "#FFFDF7", ink: "#242523", chapter: "display: table; background: #FFE184; border: 2px solid #242523; border-radius: 12px 3px 12px 3px; padding: 3px 13px;" },
+  diagonalPress: edition("posterArt", "swiss", "构成主义斜轴", "#E95D45", "用粗斜杠切开版头，项目题与结果沿对角线递进，以横跨整行的经历收束。"),
+  playbill: edition("posterArt", "cinema", "剧场节目单", "#F9D798", "以幕布拱顶、衬线署名和居中的领衔项目开场；幕次与制作署名排在两翼。"),
+  risoDuotone: edition("posterArt", "editorial", "双色孔版", "#326F91", "蓝版与珊瑚红版错位叠印，左右两张校样并列展示尝试与结果，下方宽栏解释取舍。"),
+  stubPoster: edition("posterArt", "ledger", "展览票根", "#365747", "左侧窄存根记录场次、角色，右侧主票展示项目，底部的入场条码承接下一章。"),
+  steppedDeco: edition("posterArt", "manuscript", "装饰艺术扇面", "#78572C", "扇形金线与阶梯边框围绕署名，中央写主成果，两侧短注列验证与方法，经历沿中轴展开。"),
+  recordSleeve: edition("posterArt", "gallery", "独立唱片封套", "#F7B96A", "唱片纹路围绕偏心圆标展开，主打项目通栏，下面并列制作署名与发行成果。"),
+  // 新分组的不同方向分别选择证据结构、章节样式与印刷底色。
+  stampAlbum: edition("sticker", "archive", "邮票收藏册", "#915348", "双线题签如邮册条目，用日期与地点整理重要交付。"),
+  washiNotes: edition("sticker", "editorial", "和纸胶带", "#51786D", "用短签标出一次研究发现，将对应的判断紧贴案例。"),
+  luggageTags: edition("sticker", "ledger", "行李挂牌", "#325C72", "窄签记录地点和角色，主票写跨团队交付。"),
+  labelMaker: edition("sticker", "blueprint", "标签机打样", "#ABDCC8", "等宽标签逐项记录实验和交付，先列一次具体改动。"),
+  meritBadge: edition("sticker", "botanical", "成就徽章", "#99612B", "圆角签突出成果指标，下面对齐验证口径。"),
+  blockManifest: edition("brutalist", "bauhaus", "街头宣言", "#E1F657", "巨幅方框、硬阴影和大字号姓名，以代表成果开场。"),
+  concreteIndex: edition("brutalist", "ledger", "水泥索引", "#4A5154", "以粗竖轴区分年份和职责，索引指向详细经历。"),
+  hazardGrid: edition("brutalist", "swiss", "施工告示", "#FFB446", "警示黄与切角黑条围出项目约束，将备选方案写进比较矩阵。"),
+  xeroxDispatch: edition("brutalist", "archive", "复印传单", "#833D49", "黑墨双线压住头条，先刊代表作再列制作署名。"),
+  blockReceipt: edition("brutalist", "precision", "仓储清单", "#355678", "用硬边账页对齐规模、耗时和交付数量。"),
+  strikeBoard: edition("brutalist", "gallery", "冲击计分板", "#FED7AF", "深色油墨与超大指标开篇，随后展示数值的统计口径。"),
+  meadowCel: edition("anime", "botanical", "宫崎骏 · 田园远景", "#456E61", "层叠山脊与云影打开画面，以观察、行动和影响讲述实地项目。"),
+  nightCel: edition("anime", "gallery", "夜行列车", "#F7CE91", "暮色远山与车窗横框呼应，用时间节点串起关键经历。"),
+  keyFrames: edition("anime", "precision", "原画关键帧", "#476981", "镜号配动作，分别交代一个项目的起点、转折与验证。"),
+  colorScript: edition("anime", "editorial", "黄昏色稿", "#9B5948", "暖色天空与冷色远景并读，两列对照原稿和定稿。"),
+  celArchive: edition("anime", "manuscript", "设定资料集", "#525E85", "以作品设定作摘要，分章说明约束、方法与最终交付。"),
+  skylineCel: edition("anime", "blueprint", "未来都市", "#A3E5DD", "以城市天际线和工程标注框编排一个系统的约束及实现。"),
+  // 单色原稿使用黑白印版，白色余地留给姓名、岗位和正文。
+  penBurst: { ...edition("manga", "precision", "黑白漫画 · 集中线", "#131313", "每张纸从四边落下粗细错落的集中线，版头印版围出云形留白，主项目交代问题与突破。"), ink: "#131313", muted: "#595959", paper: "#FFFFFF" },
+  screenCloud: { ...edition("manga", "editorial", "黑白漫画 · 网点云", "#171717", "疏密网点与云形墨线形成手绘题签，按观察、方法和验证展开案例。"), ink: "#171717", muted: "#585858", paper: "#FFFFFF" },
+  nibSequence: { ...edition("manga", "precision", "黑白漫画 · 连环速写", "#171717", "倾斜的连环画格里重复纸飞机的动作，把设计演进与实验结果对齐。"), ink: "#171717", muted: "#585858", paper: "#FFFFFF" },
+  // 格言版头分别使用图标气泡、书眉、题记、宣言、时间线和页边批注。
+  mottoStripe: { ...edition("motto", "precision", "线描字标 · 格言气泡", "#181818", "页首先排线描艺术字、英文小字、竖线、提包人物图标和黑底白字格言，姓名与职业资料排在横幅下方。"), ink: "#181818", muted: "#595959", paper: "#FFFFFF" },
+  mottoLetter: edition("motto", "manuscript", "写给未来的信", "#714434", "让一句自勉的话成为信笺题记，按时间叙述学习与任职选择。"),
+  mottoMargin: edition("motto", "archive", "页边箴言", "#68404D", "用短引文和双线批注开启案例，旁栏写下支持这项判断的观察。"),
+  mottoManifest: edition("motto", "gallery", "行动宣言", "#EBDA85", "墨色署名与大字格言相接，让一个关键行动和可验证的结果居于主区。"),
+  mottoJourney: edition("motto", "ledger", "沿途一句话", "#35564F", "以时间线串起职业转折，从座右铭写到第一次实践与后续结果。"),
+  mottoProof: edition("motto", "editorial", "实践与回响", "#425D78", "用居中的题辞引出前后对照，让两组事实检验自己的工作信念。"),
+  jojoPanels: edition("manga", "swiss", "JOJO · 张力分镜", "#DFC0EB", "用偏心聚焦线和倾斜框格强调关键转折，以连续分镜讲出行动和结果。"),
+  inkSpread: edition("manga", "archive", "黑白跨页", "#4B505B", "跨页主格突出代表作，旁格补充角色和发表记录。"),
+  fourPanel: edition("manga", "ledger", "四格日常", "#477580", "将一次交付按起承转合排成时间节点，每格一句行动。"),
+  toneProof: edition("manga", "precision", "网点校样", "#625578", "原稿与改稿左右对照，用网点分隔观察记录。"),
+  speechNote: edition("manga", "botanical", "对白手记", "#665749", "将关键判断放进独立引语框，案例紧接着解释依据。"),
+  splashPage: edition("manga", "cinema", "扉页特写", "#F7CB93", "深墨扉页框住一个代表成果，下方补充个人贡献与经历。"),
+  // 六种实验印刷方向各有独立的几何图形和证据结构。
+  moire: edition("experimental", "gallery", "光栅干涉", "#C9FB69", "荧光细线在墨黑版头交叠，先展示代表作，再展开设计试验。"),
+  contour: edition("experimental", "botanical", "参数地形", "#346C66", "等高线切片与观察短注组织空间研究、采样与结论。"),
+  oscilloscope: edition("experimental", "blueprint", "示波轨迹", "#79F4D6", "用双频波形引出测试基线、信号变化和工程判断。"),
+  vanishing: edition("experimental", "swiss", "透视线框", "#F5A065", "透视扇线收束到页边，图纸式项目记录按约束与方案展开。"),
+  prismPrint: edition("experimental", "bauhaus", "棱镜套印", "#EDACC0", "三版几何套印对应改版前后，以并列证据解释取舍。"),
+  scanFilm: edition("experimental", "cinema", "扫描片场", "#FED774", "时间码刻度与底片分格记录试拍、剪辑和放映验证。"),
+  // 空间方向以独立章节的实际落点决定构图，版头与纸色沿用印刷风格目录。
+  staircase: edition("spatial", "swiss", "阶梯履历", "#EC845F", "三个职业阶段依次向右退进，形成可见的台阶。"),
+  triptych: edition("spatial", "ledger", "三联折页", "#275F68", "首排三折并读问题、行动和验证，下方通栏展开经历。"),
+  frontPage: edition("spatial", "archive", "头条分栏", "#803750", "代表项目横跨整页，下方左右两栏展开决策和过程。"),
+  crossWeave: edition("spatial", "editorial", "交织跨栏", "#27604C", "长案例和短证据在上下两排交换左右位置。"),
+  hourglass: edition("spatial", "manuscript", "沙漏聚焦", "#524C78", "章节向中心逐层收窄，聚焦一个关键数字后再次展开。"),
+  sideCaption: edition("spatial", "gallery", "侧置展签", "#E1D08D", "左上展签引出右侧下沉的主案例，后续经历向中线靠拢。"),
+  fanFold: edition("spatial", "bauhaus", "风琴错落", "#EBC457", "三个项目阶段从左至右逐级下沉，下方宽栏展开关键取舍。"),
+  centralAxis: edition("spatial", "botanical", "中轴双翼", "#497D71", "居中陈列主成果，两侧证据展开后回到中央收束。"),
+  ledgerStrip: edition("spatial", "precision", "横带账页", "#36567D", "双栏指标、通栏记录和三格方法依次横向排开。"),
+  cantilever: edition("spatial", "blueprint", "悬挑展板", "#B6E9EB", "主案例从右上伸出，左下承接决策，短指标落在右下。"),
+  briefing: edition("conservative", "ledger", "执行摘要", "#36516F", "紧凑索引标题突出管理范围与经营结果。"),
+  notary: edition("conservative", "archive", "公证信笺", "#55473F", "双线信纸页首与庄重字级，适合法务及行政。"),
+  marquee: edition("bold", "cinema", "剧场灯箱", "#F1A875", "深色宽幕版头，让节目与活动成果先出现。"),
+  cobalt: edition("bold", "bauhaus", "钴蓝宣言", "#679DEE", "用粗体姓名与方框标题分隔品牌传播案例。"),
+  hairline: edition("minimal", "ledger", "细线留白", "#515860", "短下划线与灰墨对齐日期及履历。"),
+  quietSerif: edition("minimal", "manuscript", "素白铅字", "#514A48", "居中宋体章节适合长篇文字与编辑经历。"),
+  carbon: edition("minimal", "precision", "炭灰索引", "#3E444B", "短线版头与左对齐索引梳理专业经历。"),
+  sandstone: edition("minimal", "editorial", "砂岩纸页", "#82684E", "暖纸和衬线姓名配疏朗段落。"),
+  monoNote: edition("minimal", "archive", "单色便笺", "#403F42", "用双线区分短条目与长段经历。"),
+  softMargin: edition("minimal", "botanical", "柔边页签", "#576C72", "圆角细框把技能与经历分组。"),
+  boardroom: edition("business", "precision", "董事会简报", "#30496C", "强调团队规模、经营责任与决策影响。"),
+  annual: edition("business", "archive", "年度报告", "#803A49", "双线章节按年度梳理业务成果。"),
+  capital: edition("business", "ledger", "资本研究", "#2B6059", "等宽姓名和刻度对应财务指标。"),
+  strategy: edition("business", "editorial", "战略备忘", "#3A535D", "衬线版头下先呈现结论和执行结果。"),
+  clientBook: edition("business", "botanical", "客户提案", "#795B46", "客户行业、方案和成效使用独立栏目。"),
+  executive: edition("business", "gallery", "高管专访", "#DADEB9", "墨色版头突出管理定位，正文以交付成果分栏。"),
+  terminal: edition("tech", "blueprint", "终端日志", "#A0E3AD", "深色等宽版头配虚线，适合系统工程。"),
+  telemetry: edition("tech", "signal", "遥测波形", "#6E84D7", "用脉冲折线组织平台性能与可观测性指标。"),
+  schema: edition("tech", "ledger", "数据字典", "#30677F", "用索引与刻度编排数据口径和分析项目。"),
+  silicon: edition("tech", "precision", "硅片网格", "#3E638A", "规整侧线与蓝色网格对应硬件设计层次。"),
+  spectrum: edition("tech", "gallery", "频谱实验", "#D5AAEF", "深色章节签和明亮频谱色适合音频与算法。"),
+  release: edition("tech", "bauhaus", "版本手册", "#CFAB69", "方框条目按版本整理工程交付。"),
+  feature: edition("journal", "gallery", "封面人物", "#F4CBA0", "深墨大版头强调姓名，近期代表作置顶。"),
+  broadsheet: edition("journal", "archive", "周末大报", "#664640", "双线刊头与短栏呈现报道与采访。"),
+  folio: edition("journal", "manuscript", "文化副刊", "#6A547C", "居中栏目名搭配长文导语与作品出处。"),
+  dispatch: edition("journal", "swiss", "城市通讯", "#D88557", "色块头条突出城市议题和传播成效。"),
+  review: edition("journal", "editorial", "独立书评", "#5E7046", "暖纸目录带出选题、编辑职责及刊物。"),
+  digest: edition("journal", "precision", "商业文摘", "#36667E", "规则栏线和小标题适合快速阅读数据。"),
+  preprint: edition("research", "manuscript", "论文预印本", "#46506C", "居中刊名式章节区分方法、论文和贡献。"),
+  labbook: edition("research", "ledger", "实验记录", "#3E6D66", "等宽索引对齐实验条件、数据与结论。"),
+  atlasStudy: edition("research", "blueprint", "图谱研究", "#AACDE8", "虚线蓝图呈现分析管线与研究发现。"),
+  seminar: edition("research", "archive", "研讨会文集", "#734650", "双线分隔报告题目、会议与时间。"),
+  observatory: edition("research", "gallery", "天文观测", "#CECAEF", "深色版头配浅紫章节标记梳理观测项目。"),
+  fieldwork: edition("research", "botanical", "田野笔记", "#6B7547", "圆角小签区分田野地点、方法和发现。"),
+  fern: edition("nature", "botanical", "蕨类标本", "#476846", "苔绿细签依次标记观察对象与行动。"),
+  tide: edition("nature", "ledger", "海岸潮汐", "#326D82", "蓝绿刻度适合海洋监测与环境数据。"),
+  terracotta: edition("nature", "archive", "陶土工坊", "#965B44", "陶土墨色与双细线梳理材料与工艺。"),
+  alpine: edition("nature", "blueprint", "高山测绘", "#A6D9CE", "等宽版头与坐标线适合地理项目。"),
+  meadow: edition("nature", "editorial", "草甸图志", "#74824F", "草绿栏标配暖纸叙述生态项目。"),
+  dune: edition("nature", "manuscript", "沙丘年鉴", "#8C674C", "沙色墨与居中题签突出时间跨度。"),
+  contactSheet: edition("atelier", "cinema", "摄影接触印样", "#DBD0B4", "宽幕版头和分格边线对应摄影系列。"),
+  exhibit: edition("atelier", "gallery", "展览墙签", "#F4BEAC", "深色展签区分展览主题、媒介和个人职责。"),
+  prototype: edition("atelier", "bauhaus", "原型样本", "#E3B758", "几何色块与方框标出原型迭代证据。"),
+  lookbook: edition("atelier", "archive", "时装样册", "#844C64", "衬线双横线按系列组织作品与职责。"),
+  interaction: edition("atelier", "signal", "交互分镜", "#9374C7", "折线与竖条串联用户路径和验证成果。"),
+  processBook: edition("atelier", "precision", "过程手册", "#406373", "对齐项目约束、里程碑与落地结果。"),
+  inkstone: edition("heritage", "editorial", "水墨信笺", "#404F4C", "墨绿衬线版头和宽松行距搭配印记。"),
+  vermilion: edition("heritage", "archive", "朱砂印谱", "#93463E", "朱砂双栏线分隔专业履历与代表作。"),
+  porcelain: edition("heritage", "botanical", "青花题签", "#44688F", "蓝色细框呼应瓷器题签与工艺项目。"),
+  bamboo: edition("heritage", "ledger", "竹简书目", "#586842", "竖向刻度与短下划线组织目录式条目。"),
+  threadbound: edition("heritage", "manuscript", "线装书页", "#515671", "居中章名与页角适合文史、出版。"),
+  lacquer: edition("heritage", "gallery", "漆器描金", "#D8BF80", "深漆色版头衬金色姓名与展签。"),
+  ticket: edition("retro", "bauhaus", "旅行票根", "#D4AF78", "方框和票边排列路线、时间与项目。"),
+  typewriter: edition("retro", "ledger", "打字机稿", "#6A5D51", "等宽姓名和短线索引还原打字稿层级。"),
+  gazette: edition("retro", "archive", "旧城公报", "#764B41", "旧报双线排布消息、职责与成果。"),
+  vinyl: edition("retro", "gallery", "黑胶唱片", "#E5AA83", "深色标签式版头组织专辑与声音创作。"),
+  letterpress: edition("retro", "editorial", "活字工坊", "#5B6E65", "油墨色衬线题头配错落的章节层次。"),
+  filmroll: edition("retro", "cinema", "柯达片盒", "#E9B44E", "胶片横格与金色大字记录影像项目。"),
+  sectionCut: edition("architecture", "blueprint", "剖面图册", "#A8D3ED", "用定位十字和虚线交代项目尺度与职责。"),
+  concrete: edition("architecture", "precision", "清水混凝土", "#626A71", "灰色网格与直角分隔呈现建造细节。"),
+  planbook: edition("architecture", "ledger", "平面制图", "#436E72", "等宽基线对齐面积、周期和交付阶段。"),
+  modernist: edition("architecture", "swiss", "现代主义", "#CB795C", "非对称色块版头搭配项目参数栏。"),
+  facade: edition("architecture", "bauhaus", "立面构成", "#D7B76F", "方框章节和几何页边呼应建筑立面。"),
+  landscape: edition("architecture", "botanical", "景观总图", "#5D795B", "绿地色轮廓签与页角符号组织场地案例。"),
+  // 编年由责任变化组织故事，数据叙事则从数字与验证口径展开。
+  curveTimeline: edition("chronicle", "ledger", "曲线时间轴", "#126856", "沿 S 形曲线交错展开求学、任职和项目阶段，每个日期连接一段可移动的经历。"),
+  careerAxis: edition("chronicle", "archive", "履历年表", "#814634", "日期作节点，从最早的责任范围写到最近一次独立交付。"),
+  relay: edition("chronicle", "precision", "项目接力", "#335E77", "以交接时遇到的问题与离开时交付的状态作对照。"),
+  turningPoint: edition("chronicle", "editorial", "转折手记", "#63485F", "在一次职责变化旁附短注，交代动机和选择。"),
+  rehearsal: edition("chronicle", "cinema", "成长片段", "#E7CCA2", "截取三个关键时期，每个片段写明当时的判断与后果。"),
+  serviceMap: edition("chronicle", "ledger", "任职索引", "#436054", "岗位、团队与任期对应排列，主栏收录代表交付。"),
+  yearbook: edition("chronicle", "manuscript", "职业年鉴", "#4C5174", "以年度为篇名，用短篇章整理当年的主责与成果。"),
+  metricLead: edition("analytics", "gallery", "指标特写", "#DBF481", "突出一项有口径的指标，紧接着交代基线、周期和个人贡献。"),
+  delta: edition("analytics", "precision", "前后对照", "#315AB2", "横向比较同口径的改进前后数据，在表下说明方法。"),
+  evidenceMap: edition("analytics", "ledger", "证据矩阵", "#2B6768", "行列交叉展示不同业务环节的证据与结论。"),
+  cohort: edition("analytics", "archive", "分期观察", "#774E6B", "按时间排出观察窗口，把变化与当期干预相连。"),
+  auditNotes: edition("analytics", "manuscript", "口径旁注", "#544677", "为关键数字附上指标定义与数据来源，再说明限制条件。"),
+  instrument: edition("analytics", "blueprint", "测量图册", "#B3E5E9", "用参数栏描述量测条件，主区展示验证过程。"),
+  shotList: edition("motion", "cinema", "镜头脚本", "#FFD68B", "给观察、改动和验证逐格配上镜号及一句动作说明。"),
+  callSheet: edition("motion", "precision", "拍摄通告", "#485D63", "用场次索引配主创、分工与交付日期，再展开个人贡献。"),
+  directorsNotes: edition("motion", "editorial", "导演手记", "#80533B", "把关键创作选择放进引文式短注，在下方写出依据。"),
+  cutRoom: edition("motion", "swiss", "剪辑对照", "#DF754E", "前后两个版本并读，突出删改的原因和观看反馈。"),
+  creditsRoll: edition("motion", "gallery", "制作年谱", "#CFD4FE", "沿日期串起项目上线、职责升级与合作规模变化。"),
+  screening: edition("motion", "archive", "展映目录", "#864451", "以代表作开篇，旁栏给出放映场次与署名。"),
+  designProof: edition("critique", "bauhaus", "双页校样", "#DEC3FC", "两栏陈列原稿和改稿，在相邻行标出决策与观察。"),
+  marginReview: edition("critique", "botanical", "页边批注", "#4F6854", "把研究发现从叙述中抽出，贴近被评论的方案细节。"),
+  decisionGrid: edition("critique", "ledger", "决策矩阵", "#355B75", "比较方案对关键约束的满足情况，再交代取舍。"),
+  iteration: edition("critique", "archive", "迭代记录", "#9B5137", "迭代按时间排列，在每个节点给出一次调整和验证。"),
+  journeyFrames: edition("critique", "signal", "任务分镜", "#B39BDD", "把关键任务拆成连续画面，各自对应一次交互改动。"),
+  testResult: edition("critique", "gallery", "验证报告", "#A4E5D3", "先展示主要验证结果，再追溯任务样本与操作条件。"),
+} as const;
+
+/** 艺术方向在编译时转换为可编辑的纸面快照。 */
+export type TemplateArtDirection = keyof typeof templateArtDirections;
+
+/** 按所属分组列出可以选择的方向，顺序沿用目录的编辑顺序。 */
+export function getTemplateDirections(style: TemplateDesignStyle) {
+  return (Object.keys(templateArtDirections) as TemplateArtDirection[]).filter(id => templateArtDirections[id].style === style);
+}

@@ -4,6 +4,7 @@ import { createContext, useContext, useRef, type CSSProperties, type KeyboardEve
 import { Move, Pin, PinOff, RotateCcw } from "lucide-react";
 import { boundSectionPosition, boundSectionWidth, changeSectionBoxSize, type SectionBoxSize, type SectionPosition } from "@/features/resume/rendering/section-position";
 import { clearFreeSectionResize, drawFreeSectionResize, measureDraggingSection } from "./paper-free-section-feedback";
+import { syncTimelineCurve } from "@/features/resume/rendering/curve-timeline";
 
 /** 纸面使用当前原稿定位章节，通过工作区保存或清除章节位置和宽高。 */
 export const PaperFreeSectionContext = createContext<{
@@ -120,14 +121,17 @@ export function PaperFreeSection({ start, title, children }: {
     if (!next) return;
     active.moved = true;
     node.style.translate = `${next.x}px ${next.y}px`;
+    if (placed && position.timelineStop) syncTimelineCurve(active.paper);
   }
 
   /** 去掉拖动过程的样式，保存后由纸面按最终坐标定位。 */
   function clearDrag() {
+    const paper = drag.current?.paper;
     drag.current = null;
     section.current?.removeAttribute("data-section-dragging");
     section.current?.style.removeProperty("translate");
     section.current?.style.removeProperty("--resume-free-section-drag-max-width");
+    if (paper && placed && position.timelineStop) syncTimelineCurve(paper);
   }
 
   /** 只在纸张内松手时保存位置；纸外与取消手势都恢复原位。 */
@@ -285,6 +289,8 @@ export function PaperFreeSection({ start, title, children }: {
       data-free-section-key={onChange ? key : undefined}
       data-free-section-editor-wrapper={onChange && !position ? "" : undefined}
       data-section-position={placed ? "" : undefined}
+      data-avoid-overlap={placed && position.avoidOverlap && !position.locked ? "" : undefined}
+      data-timeline-stop={placed && position.timelineStop ? "" : undefined}
       data-section-x={position?.x} data-section-y={position?.y}
       style={{
         "--resume-free-section-width": position?.widthPx === undefined ? undefined : `${position.widthPx}px`,
@@ -304,7 +310,12 @@ export function PaperFreeSection({ start, title, children }: {
             {placed && (
               <button type="button" data-free-action="pin" aria-label={`${locked ? "解锁" : "固定"}${title}`}
                 title={locked ? "解除固定" : "固定位置和尺寸"} aria-pressed={locked}
-                onClick={() => onChange(key, { ...position, locked: locked ? undefined : true })}>
+                onClick={() => {
+                  // 固定时保存当前避让后的纵坐标，重新打开仍落在用户看到的位置。
+                  const current = position.avoidOverlap && !locked ? geometry() : undefined;
+                  const y = current ? Math.max(0, (current.rect.top - current.bounds.top) / current.scale) : position.y;
+                  onChange(key, { ...position, y, locked: locked ? undefined : true });
+                }}>
                 {locked ? <PinOff size={13} aria-hidden="true" /> : <Pin size={13} aria-hidden="true" />}
               </button>
             )}

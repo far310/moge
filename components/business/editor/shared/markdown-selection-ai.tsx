@@ -10,7 +10,8 @@ import { OverlayContainerContext } from "../v2/template/hooks/use-overlay-contai
 import { SimpleImproveItems } from "../v2/template/simple-improve-menu";
 import { InlineAIPanel } from "../v2/template/simple-inline-ai";
 import type { SelectionAction } from "../v2/template/simple-inline-ai-target";
-import { markdownSelectionChanges, preservesMarkdownSelectionStructure, readMarkdownSelection } from "@/features/editor/ai/markdown-selection";
+import { markdownExpansionChange, markdownSelectionChanges, preservesMarkdownSelectionStructure, readMarkdownSelection, readMarkdownResumeContext } from "@/features/editor/ai/markdown-selection";
+import { usesSelectionContext } from "@/features/editor/ai/selection-context";
 import { Button } from "../v2/template/tiptap-ui-primitive/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "../v2/template/tiptap-ui-primitive/dropdown-menu";
 
@@ -22,7 +23,7 @@ export function MarkdownSelectionAI({ view, state, surface }: {
   const shell = useRef<HTMLDivElement>(null);
   const [dismissed, setDismissed] = useState<EditorState | null>(null);
   const [overlay, setOverlay] = useState<HTMLDivElement | null>(null);
-  const [request, setRequest] = useState<(NonNullable<ReturnType<typeof readMarkdownSelection>> & { action: SelectionAction }) | null>(null);
+  const [request, setRequest] = useState<(NonNullable<ReturnType<typeof readMarkdownSelection>> & { action: SelectionAction; context?: string }) | null>(null);
   const close = useCallback(() => setRequest(null), []);
   const start = request?.from ?? selection?.from;
   const end = request?.to ?? selection?.to;
@@ -74,19 +75,28 @@ export function MarkdownSelectionAI({ view, state, surface }: {
   /** 点击时核对当前选区，避免菜单失焦或外部编辑后误用旧位置。 */
   function startAI(action: SelectionAction) {
     const live = readMarkdownSelection(view.state);
-    if (live && live.doc === selection?.doc && live.from === selection.from && live.to === selection.to) setRequest({ ...live, action });
+    if (live && live.doc === selection?.doc && live.from === selection.from && live.to === selection.to) {
+      // 用选区所在的完整源码快照作为参考，重试与续改沿用同一份原稿。
+      const context = "improvement" in action && usesSelectionContext(action.improvement)
+        ? readMarkdownResumeContext(live.doc.toString()) : undefined;
+      setRequest({ ...live, action, context });
+    }
   }
 
-  /** 原稿节点或标记变化时保留原稿，校验通过后将所有片段写入同一个事务。 */
-  function apply(_suggestion: unknown, values?: readonly (string | undefined)[]) {
-    if (!request?.parts.length || !isCurrent() || !values) return false;
-    const changes = view.state.changes(markdownSelectionChanges(request, values));
+  /** 校验追加和原位替换的 Markdown 结构，将通过校验的变更写入同一个事务。 */
+  function apply(_suggestion: unknown, values?: readonly (string | undefined)[], additions?: readonly string[]) {
+    if (!request?.parts.length || !isCurrent()) return false;
+    const expands = "improvement" in request.action && request.action.improvement === "expand";
+    const expansionChange = expands && additions ? markdownExpansionChange(request, additions) : null;
+    const edits = expands ? expansionChange : values && markdownSelectionChanges(request, values);
+    if (!edits) return false;
+    const changes = view.state.changes(edits);
     if (changes.empty) return true;
     const candidate = changes.apply(request.doc);
-    if (!preservesMarkdownSelectionStructure(request.doc.toString(), candidate.toString())) return false;
+    if (!expands && !preservesMarkdownSelectionStructure(request.doc.toString(), candidate.toString())) return false;
     view.dispatch({
       changes,
-      selection: { anchor: changes.mapPos(request.to) },
+      selection: { anchor: changes.mapPos(expansionChange?.from ?? request.to, 1) },
       annotations: [Transaction.userEvent.of("input.ai"), isolateHistory.of("full")],
     });
     return view.state.doc.eq(candidate);
@@ -98,9 +108,16 @@ export function MarkdownSelectionAI({ view, state, surface }: {
     {request && panelReference ? <InlineAIPanel
       request={{ ...request, mode: "selection" }}
       reference={panelReference} surface={surface} boundary={view.scrollDOM} stale={state.doc !== request.doc}
-      getSourcePreview={(values) => {
+      getSourcePreview={(values, additions) => {
         const from = request.doc.lineAt(request.from).from;
         const to = request.doc.lineAt(request.to).to;
+        if (additions) {
+          // 展示实际写入的 Markdown，范围包括新增列表项或单独的段落。
+          const change = markdownExpansionChange(request, additions);
+          if (!change) return null;
+          const changes = ChangeSet.of(change, request.doc.length);
+          return changes.apply(request.doc).sliceString(changes.mapPos(from, -1), changes.mapPos(Math.max(to, change.from), 1));
+        }
         if (!values) return request.doc.sliceString(from, to);
         const changes = ChangeSet.of(markdownSelectionChanges(request, values), request.doc.length);
         return changes.apply(request.doc).sliceString(changes.mapPos(from, -1), changes.mapPos(to));

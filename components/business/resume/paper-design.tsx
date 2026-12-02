@@ -413,11 +413,14 @@ export function PaperDropColumn({ group, side, virtual = false, children }: {
 }
 
 /** 纸面栏宽换算扣除网格间距，适配预览缩放。 */
-function measurePaperColumns(columns: HTMLElement) {
+export function measurePaperColumns(columns: HTMLElement) {
   const gap = Number.parseFloat(getComputedStyle(columns).columnGap) || 0;
   const layoutWidth = columns.offsetWidth;
   return layoutWidth > 0 ? columns.getBoundingClientRect().width * (1 - gap / layoutWidth) : 0;
 }
+
+/** 将分页副本提交的比例交给连续纸面的原有保存回调。 */
+export const pagedColumnResizeEvent = "moge:paged-column-resize";
 
 /** 纸面和可视化正文共用调宽控件；编辑区可直接提供当前两栏的实际屏幕宽度。 */
 export function PaperColumnResizer({ left, onChange, label = "双栏比例", className = "resume-column-resizer", measureWidth }: {
@@ -427,6 +430,15 @@ export function PaperColumnResizer({ left, onChange, label = "双栏比例", cla
   className?: string;
   measureWidth?: () => number;
 }) {
+  const element = useRef<HTMLDivElement>(null);
+  const savePagedRatio = useEffectEvent((ratio: number) => onChange(clampLeftColumn(ratio)));
+  useLayoutEffect(() => {
+    const handle = element.current;
+    /** 仅在原纸面控件仍挂载时接收分页提交。 */
+    const save = (event: Event) => savePagedRatio((event as CustomEvent<number>).detail);
+    handle?.addEventListener(pagedColumnResizeEvent, save);
+    return () => handle?.removeEventListener(pagedColumnResizeEvent, save);
+  }, []);
   const gesture = useRef<{ pointer: number; x: number; width: number; left: number } | null>(null);
   /** 以起始宽度换算位移，避免重排后分隔条位置反馈到下一次计算。 */
   function resize(event: PointerEvent<HTMLDivElement>) {
@@ -436,6 +448,7 @@ export function PaperColumnResizer({ left, onChange, label = "双栏比例", cla
   }
   return (
     <div
+      ref={element}
       className={cn("paper-resize-handle paper-column-handle", className)}
       data-export-ignore
       role="separator"

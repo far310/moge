@@ -26,7 +26,7 @@ test("Markdown 工具栏格式操作保留光标、滚动和插入位置", async
       JSON.stringify({ version: 1, history: {}, resumes: [resume] }),
     );
   }, resume);
-  await page.goto("/editor-v2/" + resume.id);
+  await page.goto("/editor/" + resume.id);
   const source = page.getByTestId("markdown-source");
   await expect(source).toBeVisible();
   const before = await selectSource(source, "第21项经历", 800);
@@ -77,7 +77,7 @@ test("Markdown 跨段格式、配对删除与静态 HTML", async ({ page }) => {
   await page.addInitScript((value) => {
     localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [value] }));
   }, resume);
-  await page.goto("/editor-v2/" + resume.id);
+  await page.goto("/editor/" + resume.id);
   const source = page.getByTestId("markdown-source");
   const toolbar = page.getByRole("toolbar", { name: "Markdown 格式工具栏" });
   await expect(source).toBeVisible();
@@ -156,7 +156,7 @@ test("Markdown 选中带格式的二级标题时回显标题级别", async ({ pa
   await page.addInitScript((value) => {
     localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [value] }));
   }, resume);
-  await page.goto("/editor-v2/" + resume.id);
+  await page.goto("/editor/" + resume.id);
   const source = page.getByTestId("markdown-source");
   const toolbar = page.getByRole("toolbar", { name: "Markdown 格式工具栏" });
   const heading = toolbar.getByRole("button", { name: "标题", exact: true });
@@ -195,7 +195,7 @@ test("已有章节高亮回显，浮动字号菜单勾号与文字同行", async
   await page.addInitScript((value) => {
     localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [value] }));
   }, resume);
-  await page.goto("/editor-v2/" + resume.id);
+  await page.goto("/editor/" + resume.id);
   const source = page.getByTestId("markdown-source");
   const colors = page.getByRole("toolbar", { name: "Markdown 格式工具栏" })
     .getByRole("button", { name: "文字颜色和高亮", exact: true });
@@ -270,7 +270,7 @@ test("CodeMirror 中文输入、列表续写和 Tab 缩进使用原生编辑事�
       JSON.stringify({ version: 1, history: {}, resumes: [resume] }),
     );
   }, resume);
-  await page.goto("/editor-v2/" + resume.id);
+  await page.goto("/editor/" + resume.id);
   const source = page.getByTestId("markdown-source");
   await expect(source).toBeVisible();
   await source.press("ControlOrMeta+End");
@@ -296,7 +296,7 @@ test("纸面高亮跟随 Markdown 和可视化光标", async ({ page }) => {
   await page.addInitScript((resume) => {
     localStorage.setItem("moge.library.v1", JSON.stringify({ version: 1, history: {}, resumes: [resume] }));
   }, resume);
-  await page.goto("/editor-v2/" + resume.id);
+  await page.goto("/editor/" + resume.id);
   const paper = page.getByTestId("resume-paper");
   const highlight = page.locator(".paper-edit-highlight");
   const right = paper.locator(".resume-two-column").getByText("相同描述", { exact: true }).nth(1).locator("..");
@@ -408,7 +408,7 @@ test("模式切换保留同一可视化实例，不等待云端备份或独占�
   try {
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
-    await page.goto("/editor-v2/" + resume.id);
+    await page.goto("/editor/" + resume.id);
     const rich = page.getByRole("textbox", { name: "可视化简历编辑区" });
     await expect(rich).toBeVisible({ timeout: 30000 });
     const original = await rich.elementHandle();

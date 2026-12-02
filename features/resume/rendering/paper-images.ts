@@ -1,4 +1,5 @@
 import type { Appearance } from "@/types/business/resume/model";
+import { isPaperSvgDataUrl } from "./paper-svg";
 import {
   isResumeImageDataUrl,
   resumeEmbeddedImageLimit,
@@ -7,14 +8,15 @@ import {
 /** 一份简历允许保存的装饰图数量。 */
 export const paperDecorationLimit = 8;
 
-/** 纸张图片仅接受可安全写入 CSS 的内嵌位图。 */
+/** 纸张图片接受内嵌位图、已校验静态 SVG 和平台装饰目录中的同源 PNG。 */
 export function isPaperImage(value: string) {
   return (
-    value.length <= resumeEmbeddedImageLimit && isResumeImageDataUrl(value)
+    value.length <= resumeEmbeddedImageLimit &&
+    (isResumeImageDataUrl(value) || isPaperSvgDataUrl(value) || /^\/templates\/decorations\/[a-z0-9-]+\.png$/.test(value))
   );
 }
 
-/** 将合法位图转成 CSS 背景值，同时供纸面和图片缩略图使用。 */
+/** 将合法纸面图片转成 CSS 背景值，同时供纸面和图片缩略图使用。 */
 export function paperImageUrl(src: string) {
   return isPaperImage(src) ? `url("${src}")` : undefined;
 }

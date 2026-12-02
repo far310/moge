@@ -6,7 +6,6 @@ import { useState, useEffect } from "react";
 import { Button, Modal } from "@heroui/react";
 import { cn } from "cn";
 import { siteLinks } from "@/config/navigation";
-import { SocialShare } from "./social-share";
 /** 渲染指向首页的墨格品牌标识。
  * @param className 追加到品牌链接的样式类，供局部页面调整品牌占比。
  * @returns 可访问的首页品牌链接。
@@ -21,7 +20,7 @@ export function Brand({ className }: { className?: string }) {
     </Link>
   );
 }
-/** 渲染公共站点导航及移动端菜单。 */
+/** 渲染公共站点导航，移动端将各页面和工作台入口集中到菜单。 */
 export function Header() {
   const path = usePathname(),
     [open, setOpen] = useState(false);
@@ -74,11 +73,19 @@ export function Header() {
             <Modal.Body>
               <nav aria-label="移动端主导航">
                 {siteLinks.map(([label, href]) => (
-                  <Link key={href} href={href} onClick={() => setOpen(false)}>
+                  <Link
+                    key={href}
+                    href={href}
+                    aria-current={path === href ? "page" : undefined}
+                    onClick={() => setOpen(false)}
+                  >
                     {label}
                     <ArrowUpRight size={16} />
                   </Link>
                 ))}
+                <Link href="/resumes" onClick={() => setOpen(false)}>
+                  进入工作台 <ArrowUpRight size={16} />
+                </Link>
               </nav>
             </Modal.Body>
           </Modal.Dialog>
@@ -87,10 +94,8 @@ export function Header() {
     </>
   );
 }
-/** 渲染公共站点页脚，并提供当前页面的分享入口。 */
+/** 渲染公共站点页脚的品牌、常用链接和版权信息。 */
 export function Footer() {
-  const path = usePathname();
-  const title = path === "/help" ? "墨格 MOGE 使用指南" : "墨格 MOGE · 在线 Markdown 简历制作";
   return (
     <footer className="site-footer mg-footer">
       <div>
@@ -105,7 +110,6 @@ export function Footer() {
         </Link>
       </nav>
       <div className="mg-footer-meta">
-        <SocialShare path={path} title={title} />
         <span>认真表达，从容出发。</span>
         <small>© {new Date().getFullYear()} 墨格 MOGE</small>
       </div>

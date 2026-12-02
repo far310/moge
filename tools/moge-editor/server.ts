@@ -11,6 +11,11 @@ import {
   inlineTones,
 } from "@/features/editor/ai/inline-actions";
 import { translationLanguages } from "@/features/resume/translation/translation";
+import { compileResumeTemplate } from "@/features/templates/config/compile-template";
+import { templateDesignSchema, templateGenerationRequest } from "@/features/templates/config/generation";
+import { getTemplateComposition } from "@/features/templates/config/template-compositions";
+import { getTemplateDirections, templateArtDirections, templateDesignStyles, type TemplateDesignStyle } from "@/features/templates/config/template-art-catalog";
+import { templateGenerationInstructions } from "@/server/services/editor/skills/template-generation";
 
 const schema = documentSchema();
 const markdown = markdownManager();
@@ -41,6 +46,18 @@ const tools = [
     description:
       "用项目解析器比较两份 Markdown 的节点、属性、行内样式和顺序。忽略普通文本内容，返回首个差异。",
     inputSchema: z.toJSONSchema(comparisonInput),
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  {
+    name: "get_template_generation_capabilities",
+    description: "读取 Moge 模板生成的要求、设计数据格式与纸面能力。",
+    inputSchema: z.toJSONSchema(z.strictObject({})),
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  {
+    name: "compile_resume_template",
+    description: "用 Moge 的模板生成逻辑将结构化设计编译为可编辑 Markdown 和纸面外观，校验往返结果。",
+    inputSchema: z.toJSONSchema(templateDesignSchema),
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
 ];
@@ -101,6 +118,37 @@ function parseDocument(source: string) {
 
 /** 执行只读工具并返回 MCP 文本结果，参数错误按工具错误返回。 */
 function callTool(name: unknown, args: unknown) {
+  if (name === "get_template_generation_capabilities") {
+    if (!z.strictObject({}).safeParse(args).success)
+      return toolResult({ error: "此工具不接受参数。" }, true);
+    return toolResult({
+      requestSchema: z.toJSONSchema(templateGenerationRequest),
+      // 随机模式独立于两级目录，原创方案可以省略具体方向。
+      randomStyle: { id: "random", label: "随机风格", description: "可选任意目录方向，或省略 artDirection 并使用章节布局、baseCss 和静态图形原创。" },
+      designSchema: z.toJSONSchema(templateDesignSchema),
+      // MCP 暴露完整的两级目录，产品生成请求则仅发送用户所选分组。
+      styles: (Object.keys(templateDesignStyles) as TemplateDesignStyle[]).map(id => ({
+        id, label: templateDesignStyles[id].label, description: templateDesignStyles[id].description,
+        directions: getTemplateDirections(id).map(key => ({
+          id: key, label: templateArtDirections[key].label, description: templateArtDirections[key].description,
+          composition: getTemplateComposition(key),
+        })),
+      })),
+      instructions: templateGenerationInstructions,
+    });
+  }
+  if (name === "compile_resume_template") {
+    const input = templateDesignSchema.safeParse(args);
+    if (!input.success) {
+      // 仅报告字段路径与校验类型，避免回显草稿中提交的文本。
+      return toolResult({ issues: input.error.issues.map(({ path, code }) => ({ path, code })) }, true);
+    }
+    try {
+      return toolResult(compileResumeTemplate(input.data));
+    } catch (cause) {
+      return toolResult({ error: cause instanceof Error ? cause.message : "模板编译失败。" }, true);
+    }
+  }
   if (name === "get_editor_capabilities") {
     if (!z.strictObject({}).safeParse(args).success)
       return toolResult({ error: "此工具不接受参数。" }, true);

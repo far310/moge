@@ -1,14 +1,16 @@
 import { translationLanguages } from "@/features/resume/translation/translation";
 import { translationBlocksSchema } from "@/features/resume/translation/document-protocol";
+import { usesSelectionContext } from "@/features/editor/ai/selection-context";
 import {
   inlineImprovements,
   inlineTones,
 } from "@/features/editor/ai/inline-actions";
 import { z } from "zod";
 import { body } from "@/server/http/body";
-import { runAI } from "@/server/services/editor/ai";
+import { getDailyAIQuota, runAI } from "@/server/services/editor/ai";
 import { aiStreamType, type AIStreamEvent } from "@/features/editor/ai/stream";
 import { Problem } from "@/server/http/problem";
+import { templateGenerationRequest } from "@/features/templates/config/generation";
 import { json, str, type PlatformRequest } from "../platform-request";
 import type { User } from "@/server/auth/session";
 
@@ -17,6 +19,21 @@ export async function aiRoute(
   { request, route, method }: PlatformRequest,
   user: User,
 ): Promise<Response | undefined> {
+  // 所有生成入口读取同一账号余额，客户端无法自行计次或重置次数。
+  if (route === "ai/quota" && method === "GET")
+    return json(await getDailyAIQuota(user));
+  if (route === "ai/generate-template" && method === "POST") {
+    const { revision, consent: _consent, ...input } = templateGenerationRequest.extend({
+      consent: z.literal(true),
+      revision: z.string().length(64),
+    }).parse(await body(request));
+    // 生成模板沿用平台润色通道的服务商、额度、超时和用量记录。
+    return json(await runAI(user, "polish", [input.role, input.brief].join("\n"), {
+      expectedRevision: revision,
+      signal: request.signal,
+      templateRequest: input,
+    }));
+  }
   if (route === "ai/translate-document" && method === "POST") {
     const input = z
       .strictObject({
@@ -41,6 +58,8 @@ export async function aiRoute(
       .object({
         task: z.enum(["diagnose", "polish", "translate"]),
         text: str,
+        // 整份简历正文与选区分别传入，仅供润色和扩写参考。
+        context: str.trim().min(1).optional(),
         consent: z.literal(true),
         revision: z.string().length(64),
         targetLanguage: z.enum(translationLanguages).optional(),
@@ -65,6 +84,7 @@ export async function aiRoute(
       })
       .refine(
         (input) =>
+          (!input.context || usesSelectionContext(input.inline?.improvement)) &&
           (!input.refinement || input.task !== "diagnose") &&
           (!input.selectionBlocks || (!input.writingMode && input.task !== "diagnose")) &&
           (!input.writingMode ||
@@ -96,6 +116,7 @@ export async function aiRoute(
           writingMode: b.writingMode,
           selectionBlocks: b.selectionBlocks,
           inline: b.inline,
+          context: b.context,
           signal,
           onChunk,
         },

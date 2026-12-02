@@ -4,12 +4,14 @@ import { autoUpdate, flip, offset, shift, size, useFloating, type VirtualElement
 import { useEditorState, type Editor } from "@tiptap/react";
 import { DOMSerializer, type Fragment } from "@tiptap/pm/model";
 import { ArrowUp, Check, ChevronDown, RotateCcw, Sparkles, Square, X } from "lucide-react";
-import { useDeferredValue, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { cn } from "cn";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { useSession } from "@/features/account/session/queries";
+import { readExpansion } from "@/features/editor/ai/expansion";
 import { inlineTones, type InlineAIOptions, type InlineTone } from "@/features/editor/ai/inline-actions";
+import { readResumeContext, usesSelectionContext } from "@/features/editor/ai/selection-context";
 import { useStatus } from "@/features/platform/availability/queries";
 import { readSelectionParts } from "@/features/editor/ai/selection-parts";
 import { readInlineSuggestion } from "@/features/editor/ai/suggestion";
@@ -18,7 +20,7 @@ import { applyInlineSuggestion, inlineSelectionPreview, inlineRequestLabel, type
 import { Button } from "./tiptap-ui-primitive/button";
 
 /** 同一次请求的参数快照；重试不意外读取尚未发送的输入。 */
-type GenerationInput = { text: string; inline?: InlineAIOptions; refinement?: { suggestion: string; instruction: string } };
+type GenerationInput = { text: string; context?: string; inline?: InlineAIOptions; refinement?: { suggestion: string; instruction: string } };
 
 /** 可视化适配器绑定原稿快照、段落定位和 ProseMirror 的写回事务。 */
 export function SimpleInlineAI({ editor, surface, request, onClose }: {
@@ -41,11 +43,18 @@ export function SimpleInlineAI({ editor, surface, request, onClose }: {
     },
   }), [editor, request]);
 
-  return <InlineAIPanel request={request} reference={reference} surface={surface}
+  // 使用与选区相同的整份简历快照，重试与续改沿用同一份原稿。
+  const input = useMemo<InlineAIInput>(() => {
+    if (request.mode !== "selection" || !("improvement" in request.action)
+      || !usesSelectionContext(request.action.improvement)) return request;
+    return { ...request, context: readResumeContext(request.doc) };
+  }, [request]);
+
+  return <InlineAIPanel request={input} reference={reference} surface={surface}
     boundary={surface.closest<HTMLElement>(".rich-scroll") ?? undefined} stale={stale}
     isCurrent={() => !editor.isDestroyed && editor.isEditable && editor.state.doc === request.doc}
-    getSelectionPreview={request.mode === "selection" ? (values) => inlineSelectionPreview(request, values) : undefined}
-    onApply={(result, values) => applyInlineSuggestion(editor, request, result, values)}
+    getSelectionPreview={request.mode === "selection" ? (values, additions) => inlineSelectionPreview(request, values, additions) : undefined}
+    onApply={(result, values, additions) => applyInlineSuggestion(editor, request, result, values, additions)}
     onRestoreFocus={() => { if (!editor.isDestroyed) editor.view.focus(); }} onClose={onClose} />;
 }
 
@@ -55,9 +64,9 @@ export function InlineAIPanel({
 }: {
   request: InlineAIInput; reference: VirtualElement; surface: HTMLElement; boundary?: HTMLElement;
   stale: boolean; isCurrent: () => boolean;
-  getSelectionPreview?: (values?: readonly (string | undefined)[]) => Fragment | null;
-  getSourcePreview?: (values?: readonly (string | undefined)[]) => string;
-  onApply: (result: ReturnType<typeof readInlineSuggestion> | null, values?: readonly (string | undefined)[]) => boolean;
+  getSelectionPreview?: (values?: readonly (string | undefined)[], additions?: readonly string[]) => Fragment | null;
+  getSourcePreview?: (values?: readonly (string | undefined)[], additions?: readonly string[]) => string | null;
+  onApply: (result: ReturnType<typeof readInlineSuggestion> | null, values?: readonly (string | undefined)[], additions?: readonly string[]) => boolean;
   onRestoreFocus: () => void; onClose: () => void;
 }) {
   const editsSelection = request.mode === "selection";
@@ -65,7 +74,7 @@ export function InlineAIPanel({
   const action = request.mode === "selection" ? request.action : null;
   const language = action && "language" in action ? action.language : undefined;
   const improvement = action && "improvement" in action ? action.improvement : undefined;
-  const autoPolish = editsSelection && improvement === "polish";
+  const expands = improvement === "expand";
   const task = language ? "translate" : "polish";
   const prompt = request.mode === "ask" || improvement === "custom";
   const label = inlineRequestLabel(request);
@@ -90,27 +99,41 @@ export function InlineAIPanel({
   // 优先更新输入与控制按钮，正文预览可在下一帧解析。
   const streamed = useDeferredValue(partial);
   // 结构化响应按编号预览已完成的片段；单一文字片段沿用原有纯文本流。
-  const suggestion = useMemo(() => result && !selectionBlocks ? readInlineSuggestion(result) : null, [result, selectionBlocks]);
-  const preview = useMemo(() => streamed && !selectionBlocks ? readInlineSuggestion(streamed) : null, [streamed, selectionBlocks]);
-  const values = useMemo(() => selectionBlocks && result ? readSelectionParts(selectionBlocks, result)
-    : suggestion?.rewrite ? [suggestion.rewrite] : null, [result, selectionBlocks, suggestion]);
-  const streamedValues = useMemo(() => selectionBlocks && streamed ? readSelectionParts(selectionBlocks, streamed, true)
-    : preview?.rewrite ? [preview.rewrite] : null, [streamed, selectionBlocks, preview]);
-  const replacement = useMemo(() => values && getSelectionPreview?.(values), [getSelectionPreview, values]);
+  const suggestion = useMemo(() => result && !expands && !selectionBlocks ? readInlineSuggestion(result) : null, [result, expands, selectionBlocks]);
+  const preview = useMemo(() => streamed && !expands && !selectionBlocks ? readInlineSuggestion(streamed) : null, [streamed, expands, selectionBlocks]);
+  const values = useMemo(() => !expands && selectionBlocks && result ? readSelectionParts(selectionBlocks, result)
+    : suggestion?.rewrite ? [suggestion.rewrite] : null, [result, expands, selectionBlocks, suggestion]);
+  const streamedValues = useMemo(() => !expands && selectionBlocks && streamed ? readSelectionParts(selectionBlocks, streamed, true)
+    : preview?.rewrite ? [preview.rewrite] : null, [streamed, expands, selectionBlocks, preview]);
+  // 扩写预览用当前编辑器实际写入的列表、样式和 Markdown，只预览已经生成的整句。
+  const additions = useMemo(() => expands && result ? readExpansion(result) : null, [expands, result]);
+  const streamedAdditions = useMemo(() => expands && streamed ? readExpansion(streamed, true) : null, [expands, streamed]);
+  const replacement = useMemo(() => values || additions ? getSelectionPreview?.(values ?? undefined, additions ?? undefined) : null, [getSelectionPreview, values, additions]);
   const originalPreview = useMemo(() => result ? getSelectionPreview?.() : undefined, [getSelectionPreview, result]);
-  const streamedReplacement = useMemo(() => streamedValues && getSelectionPreview?.(streamedValues), [getSelectionPreview, streamedValues]);
-  const canReplace = editsSelection && !!values && (!getSelectionPreview || !!replacement);
+  const streamedReplacement = useMemo(() => streamedValues || streamedAdditions ? getSelectionPreview?.(streamedValues ?? undefined, streamedAdditions ?? undefined) : null, [getSelectionPreview, streamedValues, streamedAdditions]);
+  const originalSource = result ? getSourcePreview?.() : undefined;
+  const replacementSource = useMemo(() => values || additions ? getSourcePreview?.(values ?? undefined, additions ?? undefined) : undefined, [getSourcePreview, values, additions]);
+  const streamedSource = useMemo(() => streamedValues || streamedAdditions ? getSourcePreview?.(streamedValues ?? undefined, streamedAdditions ?? undefined) : undefined, [getSourcePreview, streamedValues, streamedAdditions]);
+  // 比较与写回一致的预览，格式包装或列表前缀被剥除后可能仍是原文。
+  const unchanged = improvement === "polish" && !!values && (
+    replacement && originalPreview ? replacement.eq(originalPreview)
+      : replacementSource != null ? replacementSource === originalSource
+        : values.join("\n") === request.text
+  );
+  const canApplySelection = !!(values || additions) && (!getSelectionPreview || !!replacement) && (!getSourcePreview || replacementSource != null);
   const text = request.mode === "ask" ? question.trim() : request.text;
   const custom = improvement === "custom" ? question.trim() : undefined;
+  // 服务有输入上限。整份正文超限时给出提示，避免只发送部分章节。
+  const context = request.mode === "selection" ? request.context : undefined;
   const unavailable = stale ? "正文已变化，请重新打开 AI。"
     : editsSelection && !request.text ? "选区里没有可改写的文字。"
     : session.isError || status.isError ? "暂时无法连接 AI 服务。"
     : session.isPending || status.isPending ? "正在检查 AI 服务…"
     : !session.data?.user ? "请先登录，再使用 AI。"
     : !route?.enabled ? "该 AI 服务尚未启用。" : null;
-  const initial: GenerationInput = { text, inline: improvement || tone ? { improvement, tone: tone || undefined, instruction: custom } : undefined };
-  const overLimit = !!route && text.length + (custom?.length ?? 0) > route.inputLimit;
-  const limitMessage = "发送内容超出服务长度限制。";
+  const initial: GenerationInput = { text, context: context || undefined, inline: improvement || tone ? { improvement, tone: tone || undefined, instruction: custom } : undefined };
+  const overLimit = !!route && text.length + (context?.length ?? 0) + (custom?.length ?? 0) > route.inputLimit;
+  const limitMessage = context ? "整份简历及本次请求超出 AI 服务的长度限制。" : "发送内容超出服务长度限制。";
   const message = unavailable ?? feedback?.message ?? (!result && overLimit ? limitMessage : "");
   const isErrorMessage = !unavailable && (feedback?.isError ?? (!result && overLimit));
   /** 以当前模式工具栏的实际底边计算避让空间，源码区已经留出的高度不重复计算。 */
@@ -177,11 +200,11 @@ export function InlineAIPanel({
     requestAnimationFrame(onRestoreFocus);
   }
 
-  /** 发送当前明确展示的最小上下文；结果留在面板，不直接修改原稿。 */
+  /** 发送选区与对应的简历快照，生成结果留在面板待审核。 */
   async function submit(input: GenerationInput) {
     if (pending.current || !route || unavailable || !isCurrent()
       || !input.text.trim() || (improvement === "custom" && !input.inline?.instruction)) return;
-    const length = input.text.length + (input.inline?.instruction?.length ?? 0)
+    const length = input.text.length + (input.context?.length ?? 0) + (input.inline?.instruction?.length ?? 0)
       + (input.refinement ? input.refinement.suggestion.length + input.refinement.instruction.length : 0);
     if (length > route.inputLimit) { setFeedback({ message: limitMessage, isError: true }); return; }
     const controller = new AbortController();
@@ -193,7 +216,7 @@ export function InlineAIPanel({
     setFeedback(null);
     try {
       const response = await streamInlineAI({
-        task, text: input.text, revision: route.revision, consent: true, inline: input.inline, refinement: input.refinement,
+        task, text: input.text, context: input.context, revision: route.revision, consent: true, inline: input.inline, refinement: input.refinement,
         ...(selectionBlocks ? { selectionBlocks } : {}),
         ...(language ? { targetLanguage: language } : {}),
         ...(request.mode !== "selection" ? { writingMode: request.mode } : {}),
@@ -201,7 +224,9 @@ export function InlineAIPanel({
         if (pending.current === controller) setPartial(value);
       });
       if (controller.signal.aborted) return;
-      if (selectionBlocks) {
+      if (expands) {
+        if (!readExpansion(response)) throw new Error("AI 未返回完整的扩写内容，请重试。");
+      } else if (selectionBlocks) {
         if (!readSelectionParts(selectionBlocks, response)) throw new Error("AI 返回的文字片段不完整，请重试。");
       } else {
         const candidate = readInlineSuggestion(response);
@@ -218,27 +243,19 @@ export function InlineAIPanel({
 
   /** 将附加要求交给同一命令，失败时保留上一版结果供审核。 */
   function refine() {
-    const previous = selectionBlocks ? result : editsSelection ? suggestion?.rewrite : suggestion?.markdown;
+    const previous = expands ? additions?.join("\n") : selectionBlocks ? result : editsSelection ? suggestion?.rewrite : suggestion?.markdown;
     if (last.current && previous && instruction.trim()) void submit({ ...last.current, refinement: { suggestion: previous, instruction: instruction.trim() } });
   }
 
   /** 发起写入前再次检查原稿和结构，避免覆盖其他位置。 */
   function apply() {
-    if (!pending.current && result && isCurrent() && onApply(suggestion, values ?? undefined)) close();
+    if (unchanged) return;
+    if (!pending.current && result && isCurrent() && onApply(suggestion, values ?? undefined, additions ?? undefined)) close();
     else setFeedback({ message: "无法在当前正文位置应用建议，请重新选择位置。", isError: true });
   }
 
-  const primaryLabel = autoPolish ? "重试" : prompt ? "发送给 AI" : "确认生成";
+  const primaryLabel = prompt ? "发送给 AI" : "确认生成";
   const canSubmit = !!text.trim() && (!prompt || !!question.trim()) && !unavailable && !overLimit;
-  const startPolish = useEffectEvent(() => {
-    if (!last.current) void submit(initial);
-  });
-  useEffect(() => {
-    if (!autoPolish || !canSubmit) return;
-    // 点击润色即确认发送。等菜单关闭后启动，清理重复挂载或已关闭面板的调度。
-    const frame = requestAnimationFrame(() => startPolish());
-    return () => cancelAnimationFrame(frame);
-  }, [autoPolish, canSubmit]);
 
   const anchor = isPositioned && !stale && request.mode !== "selection" ? middlewareData.writingAnchor : undefined;
   return <>
@@ -262,26 +279,29 @@ export function InlineAIPanel({
       <span role="status">AI 正在生成<span className="simple-inline-ai-dots" aria-hidden="true"><i /><i /><i /></span></span>
       <Button ref={phaseFocus} type="button" variant="ghost" aria-label="停止生成" onClick={stop}><Square className="tiptap-button-icon" />停止</Button>
       </div>
-      {(editsSelection ? streamedValues : preview?.text) && <div ref={previewRef} className="simple-inline-ai-result" aria-label="正在生成的建议" onScroll={(event) => {
+      {(editsSelection ? streamedAdditions ?? streamedValues : preview?.text) && <div ref={previewRef} className="simple-inline-ai-result" aria-label="正在生成的建议" onScroll={(event) => {
         const { scrollHeight, scrollTop, clientHeight } = event.currentTarget;
         followStream.current = scrollHeight - scrollTop - clientHeight < 24;
-      }}><SuggestionPreview suggestion={preview ?? undefined} plain={editsSelection ? streamedValues?.filter(Boolean).join("\n") : undefined} replacement={streamedReplacement} source={streamedValues ? getSourcePreview?.(streamedValues) : undefined} /></div>}
+      }}><SuggestionPreview suggestion={preview ?? undefined} additions={streamedAdditions} plain={editsSelection ? streamedValues?.filter(Boolean).join("\n") : undefined} replacement={streamedReplacement} source={streamedSource ?? undefined} /></div>}
     </> : result ? <>
       {editsSelection ? <div className="simple-inline-ai-comparison">
         <section aria-label="原文">
           <h3>原文</h3>
           <div className="simple-inline-ai-result simple-inline-ai-original">
-            <SuggestionPreview plain={request.text} replacement={originalPreview} source={getSourcePreview?.()} />
+            <SuggestionPreview plain={request.text} replacement={originalPreview} source={originalSource ?? undefined} />
           </div>
         </section>
         <section>
           <h3>AI 建议</h3>
           <div className="simple-inline-ai-result" aria-label="AI 建议">
-            <SuggestionPreview plain={values?.join("\n")} replacement={replacement} source={values ? getSourcePreview?.(values) : undefined} />
+            <SuggestionPreview additions={additions} plain={values?.join("\n")} replacement={replacement} source={replacementSource ?? undefined} />
           </div>
         </section>
       </div> : <div className="simple-inline-ai-result" aria-label="AI 建议"><SuggestionPreview suggestion={suggestion ?? undefined} /></div>}
-      {editsSelection && !canReplace && <p className="simple-inline-ai-message text-danger" role="status">这版建议无法对应原选区，请重试生成。</p>}
+      {unchanged && <p className="simple-inline-ai-message" role="status">这次润色没有修改文字。</p>}
+      {editsSelection && !canApplySelection && <p className="simple-inline-ai-message text-danger" role="status">
+        {expands ? "无法在当前选区保留格式后插入，请重新选择正文。" : "这版建议无法对应原选区，请重试生成。"}
+      </p>}
       <details className="simple-inline-ai-source">
         <summary>继续修改</summary>
         <form className="simple-inline-ai-followup" onSubmit={(event) => { event.preventDefault(); refine(); }}>
@@ -290,9 +310,9 @@ export function InlineAIPanel({
         </form>
       </details>
       <div className="simple-inline-ai-actions">
-        <Button type="button" variant="ghost" disabled={!!unavailable} onClick={() => { if (last.current) void submit(last.current); }}><RotateCcw className="tiptap-button-icon" />重试</Button>
+        <Button ref={unchanged ? phaseFocus : undefined} type="button" variant="ghost" disabled={!!unavailable} onClick={() => { if (last.current) void submit(last.current); }}><RotateCcw className="tiptap-button-icon" />重试</Button>
         <Button type="button" variant="ghost" onClick={close}>舍弃</Button>
-        <Button ref={phaseFocus} type="button" variant="ghost" className="simple-inline-ai-primary" disabled={stale || (editsSelection && !canReplace)} onClick={apply}>
+        <Button ref={unchanged ? undefined : phaseFocus} type="button" variant="ghost" className="simple-inline-ai-primary" disabled={stale || unchanged || (editsSelection && !canApplySelection)} onClick={apply}>
           <Check className="tiptap-button-icon" />{editsSelection ? "应用到选区" : "插入正文"}
         </Button>
       </div>
@@ -316,9 +336,9 @@ export function InlineAIPanel({
           </select><ChevronDown aria-hidden="true" />
         </label>}
         <span className="simple-inline-ai-meta">{route?.enabled ? `发送至 ${route.name}` : ""}</span>
-        {(!autoPolish || feedback) && <Button type="submit" variant="ghost" className="simple-inline-ai-primary" aria-label={primaryLabel} disabled={!canSubmit}>
+        <Button type="submit" variant="ghost" className="simple-inline-ai-primary" aria-label={primaryLabel} disabled={!canSubmit}>
           <ArrowUp className="tiptap-button-icon" />{primaryLabel}
-        </Button>}
+        </Button>
       </div>
     </form>}
     {message && <p className={cn("simple-inline-ai-message", { "font-medium text-danger": isErrorMessage })} role={isErrorMessage ? "alert" : "status"}>
@@ -329,7 +349,13 @@ export function InlineAIPanel({
 }
 
 /** 建议预览共用写回前的格式白名单，不渲染模型提供的原始 HTML。 */
-function SuggestionPreview({ suggestion, plain, replacement, source }: { suggestion?: ReturnType<typeof readInlineSuggestion>; plain?: string; replacement?: Fragment | null; source?: string }) {
+function SuggestionPreview({ suggestion, additions, plain, replacement, source }: {
+  suggestion?: ReturnType<typeof readInlineSuggestion>;
+  additions?: readonly string[] | null;
+  plain?: string;
+  replacement?: Fragment | null;
+  source?: string;
+}) {
   const preview = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const element = preview.current;
@@ -343,5 +369,6 @@ function SuggestionPreview({ suggestion, plain, replacement, source }: { suggest
   }, [replacement]);
   if (replacement) return <div ref={preview} className="simple-inline-ai-native" />;
   if (source !== undefined) return <p className="whitespace-pre-wrap font-mono">{source}</p>;
+  if (additions) return additions.map((text) => <p key={text}>{text}</p>);
   return plain !== undefined ? <p>{plain}</p> : <ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml>{suggestion?.markdown}</ReactMarkdown>;
 }
