@@ -4,7 +4,7 @@ import { useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { Appearance } from "@/types/business/resume/model";
 import { getPaperSize } from "@/features/resume/rendering/paper";
-import { getPaperPages } from "@/features/resume/rendering/paper-layout";
+import { getFittedPaperPages } from "@/features/resume/rendering/paper-layout";
 import type { PaperPage } from "@/features/resume/rendering/pagination";
 import { ResumePaper } from "../../resume/resume-paper";
 import { EditorPaperPages } from "./editor-paper-pages";
@@ -34,7 +34,7 @@ export function useTemplateCover() {
           image.decode().catch(() => undefined),
         ),
       ]);
-      const [firstPage] = getPaperPages(source);
+      const [firstPage] = getFittedPaperPages(source, appearance.fontSize, appearance.fit);
       if (!firstPage) throw Error("纸面未就绪");
       flushSync(() => setCapture({ markdown, appearance, pages: [firstPage] }));
       const sheet = captureHost.current?.querySelector<HTMLElement>(

@@ -423,7 +423,7 @@ test("视觉实验支持首页双栏与续页通栏", async ({ page }, testInfo)
     return rect.top > paper.top && rect.bottom < paper.bottom && section.width > paper.width * 0.8;
   })).toBe(true);
   // 用实测位置把教育标题放到可用高度的最后一行，避免测试依赖机器字体或固定字号。
-  const source = page.locator(".template-generation-measure .resume-paper");
+  const source = page.locator("[data-paper-preview-source] .resume-paper");
   await source.evaluate(paper => {
     const heading = Array.from(paper.querySelectorAll("h2")).find(h => h.textContent === "教育背景")!;
     const spacer = document.createElement("div");
@@ -691,17 +691,19 @@ test("社区模板查找与纸面预览", async ({ page }, testInfo) => {
     const rows = filter === "free" ? [] : [card];
     return route.fulfill({ json: { rows, total: rows.length, size: 15 } });
   });
-  await page.route("**/api/platform/community/community-1/paper?*", (route) => {
+  await page.route("**/api/community-paper/community-1?*", (route) => {
     expect(new URL(route.request().url()).searchParams.get("version")).toBe(card.versionId);
-    // 模拟服务端纸面，包含自定义样式及需要保留的 GFM 表格。
+    // 发布纸面包含自定义章节样式、GFM 表格与需要滚动查看的续页。
     const html = `<article class="resume-paper theme-minimal compact" data-paper-size="letter"
       data-resume-style="test-paper" style="--resume-width:816px">
       <h1>林予</h1><h2>项目经历</h2>
       <table><thead><tr><th>阶段</th><th>交付</th></tr></thead>
       <tbody><tr><td>验证</td><td>设计系统</td></tr></tbody></table>
+      ${"<p>项目成果说明</p>".repeat(90)}
+      <h2>最后一节</h2><p>续页内容</p>
       <style>[data-resume-style="test-paper"] h2 { color: rgb(31, 72, 120) }</style>
       </article>`;
-    return route.fulfill({ json: { html, paperSize: "letter" } });
+    return route.fulfill({ json: { html, paperSize: "letter", fontSize: 14, fit: false } });
   });
   await page.route("**/api/platform/community/community-1/cover?*", async (route) =>
     route.fulfill({ contentType: "image/jpeg", body: await readFile("public/templates/sample-portrait.jpg") }),
@@ -770,15 +772,16 @@ test("社区模板查找与纸面预览", async ({ page }, testInfo) => {
   await expect(
     dialog.getByRole("button", { name: "连接钱包并登录" }),
   ).toBeVisible();
-  // 首页沿用审核封面，正文读取同一发布版本并保留实际纸型与表格。
-  await expect(dialog.getByRole("img", { name: card.name + "的纸面首页" })).toBeVisible();
-  await dialog.getByRole("radio", { name: "阅读正文" }).click();
-  await expect(dialog.getByRole("table").getByRole("cell", { name: "设计系统" })).toBeVisible();
-  await expect(dialog.locator(".community-preview")).toHaveCSS("--community-paper-width", "816px");
-  const pageHeading = dialog.locator(".editor-paper-sheet").getByRole("heading", { name: "项目经历" });
-  await expect(pageHeading).toHaveCSS("color", "rgb(31, 72, 120)");
-  const sheet = dialog.locator(".editor-paper-sheet").first();
-  expect(await sheet.evaluate((node) => node.getBoundingClientRect().width)).toBeLessThan(390);
+  // 打开详情即可从首张纸面滚动到续页，样式仍随发布快照生效。
+  const sheets = dialog.locator(".editor-paper-sheet");
+  const firstPage = sheets.first();
+  await expect(firstPage.getByRole("heading", { name: "项目经历" })).toHaveCSS("color", "rgb(31, 72, 120)");
+  await expect(firstPage.getByRole("table").getByRole("cell", { name: "设计系统" })).toBeVisible();
+  await expect.poll(() => sheets.count()).toBeGreaterThan(1);
+  const continuation = sheets.getByRole("heading", { name: "最后一节" });
+  await continuation.scrollIntoViewIfNeeded();
+  await expect(continuation).toBeInViewport();
+  expect(await firstPage.evaluate((node) => node.getBoundingClientRect().width)).toBeLessThan(390);
   await page.screenshot({
     path: testInfo.outputPath("community-preview-mobile.png"),
     animations: "disabled",

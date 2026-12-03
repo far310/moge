@@ -9,7 +9,6 @@ import { hash } from "@/server/security/crypto";
 import { communityTemplates, communityVersions, creditLedger, users, templateUnlocks, communityReports, audit } from '@/server/db/schema';
 import * as community from '@/server/services/templates/community';
 import { rateLimit, adjustCredits } from '@/server/services/account/credits';
-import { renderCommunityPreview } from '@/server/services/templates/community-preview';
 import { getTemplateDictionary } from '@/server/services/templates/template-dictionary';
 import { templateCoverImageSchema } from '@/server/services/templates/template-cover';
 import type { CommunityDraft } from '@/types/business/templates/community';
@@ -21,7 +20,7 @@ const pageParams=(p:URLSearchParams)=>({page:Math.max(1,Math.min(100000,Math.flo
 export async function communityRoute(
   request: Request,
   path: string[],
-  renderPaper: (draft: CommunityDraft) => string = renderCommunityPreview,
+  renderPaper?: (draft: CommunityDraft) => string,
 ): Promise<Response | null> {
   const route=path.join('/'),method=request.method,params=new URL(request.url).searchParams;
   const relevant=path[0]==='community' || ['account/credits','account/profile'].includes(route) ||
@@ -36,7 +35,21 @@ export async function communityRoute(
   }
   if (path[0]==='community' && path.length===3 && path[2]==='preview' && method==='GET') {
     const {v}=await community.templateVersion(uuid.parse(path[1]),await currentUser(request),params.get('version')||undefined);
-    return result({html:renderPaper(v.value),paperSize:v.value.appearance.paperSize});
+    // 通用路由遇到旧的路由清单时返回可重试错误，目录可继续展示发布封面。
+    requireThat(renderPaper,503,'模板纸面暂时无法加载，请重试','PAPER_RENDERER_UNAVAILABLE');
+    return result({
+      html:renderPaper(v.value),
+      paperSize:v.value.appearance.paperSize,
+      fontSize:v.value.appearance.fontSize,
+      fit:v.value.appearance.fit,
+      // 公开照片已经包含在 HTML 中，客户端仅需要几何参数来恢复原始比例。
+      portrait: v.value.appearance.photo ? {
+        position: v.value.appearance.photoPosition,
+        scale: v.value.appearance.photoScale,
+        scaleY: v.value.appearance.photoScaleY,
+        orientation: v.value.appearance.photoTransform,
+      } : undefined,
+    });
   }
   const u=await mustUser(request);
   // 作者仅可读取后台已启用的模板词条，不返回字典的其他分组或属性。

@@ -124,7 +124,7 @@ import {
 } from "@/components/business/resume/resume-icons";
 import type { ResumeIconCategory } from "@/types/business/resume/icons";
 import { getPaperSize, paperSizes, paperColors } from "@/features/resume/rendering/paper";
-import { getOutputPaperPages, getPaperPages } from "@/features/resume/rendering/paper-layout";
+import { getOutputPaperPages, getPaperPages, nextPaperFitScale } from "@/features/resume/rendering/paper-layout";
 import type { PaperPage } from "@/features/resume/rendering/pagination";
 import {
   getResumeOutline,
@@ -1053,7 +1053,7 @@ function EditorWorkspace({ id, cloud, local, template }: {
         // 编辑留白只影响屏幕上的纸页，智能一页按实际输出计算字号。
         const outputHeight = freeLayout ? getOutputPaperPages(paperElement).at(-1)?.end ?? 0 : height;
         if (outputHeight > paper.height + 1)
-          setFitScale((s) => Math.max(0.75, s * ((paper.height - 38) / outputHeight)));
+          setFitScale((s) => nextPaperFitScale(s, outputHeight, paper.height));
       }
     }
     const resize = new ResizeObserver(measure);

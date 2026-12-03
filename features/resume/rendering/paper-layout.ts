@@ -133,3 +133,24 @@ export function getPaperPages(element: HTMLElement): PaperPage[] {
     groups,
   );
 }
+
+/** 智能一页按剩余高度缩小原字号，保留编辑器允许的最小比例。 */
+export function nextPaperFitScale(scale: number, contentHeight: number, paperHeight: number) {
+  return contentHeight > paperHeight + 1 && scale > 0.75
+    ? Math.max(0.75, scale * ((paperHeight - 38) / contentHeight))
+    : scale;
+}
+
+/** 为只读纸面应用智能一页并分页。输入字号是保存值，可在图片或字体加载后重复计算。 */
+export function getFittedPaperPages(element: HTMLElement, fontSize: number, fit: boolean) {
+  if (!fit) return getPaperPages(element);
+  const { height } = getPaperSize(element.dataset.paperSize);
+  let scale = 1;
+  for (;;) {
+    element.style.setProperty("--resume-size", fontSize * scale + "px");
+    const pages = getPaperPages(element);
+    const nextScale = nextPaperFitScale(scale, pages.at(-1)?.end ?? 0, height);
+    if (nextScale === scale) return pages;
+    scale = nextScale;
+  }
+}

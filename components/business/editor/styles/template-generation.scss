@@ -115,20 +115,6 @@
   scrollbar-gutter: stable;
 }
 
-.template-generation-preview-pages {
-  margin-inline: auto;
-  .editor-paper-pages { gap: 24px; }
-}
-
-/* 测量原稿位于弹窗外，避免预览重复占位或被弹窗缩放影响分页。 */
-.template-generation-measure {
-  position: fixed;
-  right: 100%;
-  top: 0;
-  visibility: hidden;
-  pointer-events: none;
-}
-
 .template-generation-apply {
   display: grid;
   gap: 10px;

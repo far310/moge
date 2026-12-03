@@ -14,6 +14,7 @@ import { samplePortraitPath } from '../features/templates/config/sample-portrait
 import { formatParallelLayout } from '../features/resume/markdown/parallel-layout';
 import { formatSkillProgress } from '../features/resume/markdown/skill-progress';
 import { communityRoute } from '../server/http/routes/community';
+import { renderCommunityPreview } from '../pages/api/community-paper/[id]';
 import { configs, users, communityTemplates, templateUnlocks } from '../server/db/schema';
 import { seedThemes } from '../server/services/templates/themes';
 import { getTemplateDictionary } from '../server/services/templates/template-dictionary';
@@ -100,14 +101,16 @@ async function main() {
   assert.deepEqual(await community.publishedCommunityCover(submission.id, version), cover);
   // 通过真实路由匿名读取已发布的并排组件，覆盖曾导致整页 503 的自定义围栏。
   const preview = await communityRoute(
-    new Request(`http://127.0.0.1:3000/api/platform/community/${submission.id}/preview?version=${version}`),
+    new Request(`http://127.0.0.1:3000/api/community-paper/${submission.id}?version=${version}`),
     ['community', submission.id, 'preview'],
+    renderCommunityPreview,
   );
   assert.equal(preview?.status, 200);
   const previewData = await preview!.json();
   assert.equal(previewData.paperSize, 'a5');
   assert.match(previewData.html, /<p>React 18<\/p>/);
-  assert.match(previewData.html, /性能优化 · 精通（92%）/);
+  assert.match(previewData.html, /resume-skill[^"]*"/);
+  assert.match(previewData.html, /性能优化/);
   assert.match(previewData.html, /<td>设计系统<\/td>/);
   const first = await community.acquire(buyer, submission.id, version, 10, crypto.randomUUID());
   assert(first.id);

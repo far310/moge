@@ -6,12 +6,14 @@ import { Button, Dropdown, Label } from "@heroui/react";
 import { Minus, Pin, PinOff, Plus, RotateCw } from "lucide-react";
 import {
   applyImageTransform, defaultImageTransform, imageDragFrame, imageFrameRotation, imageLocalDelta, imagePointerAngle,
-  imageRotationCorners, imageTransformActions, imageTransformStyle, isQuarterTurn, readImageRotation, type ImageTransform,
+  imageRotationCorners, imageTransformActions, isQuarterTurn, readImageRotation, type ImageTransform,
 } from "@/features/resume/rendering/image-transform";
 import {
   clampPhotoPosition,
   clampPhotoScale,
-  initialPhotoScale,
+  getPhotoBaseSize,
+  getPhotoStyles,
+  getPhotoWrapScale,
   photoSize,
   type PhotoPosition,
 } from "@/features/resume/rendering/photo";
@@ -135,37 +137,8 @@ export function ResumePhoto({
     height: orientedBase.height * scale.y,
   };
   // 默认位置为放大的证件照预留绕排空间。拖动过程中沿用已保存的比例，避免正文跟着抖动。
-  const wrapScale = position ? 1 : Math.max(1, Math.min(photoScale, initialPhotoScale));
-  const style: CSSProperties = {
-    width: size.width,
-    height: size.height,
-    ...(placed
-      ? placed.unit === "px"
-        ? { left: placed.x, top: placed.y, right: "auto" }
-        : {
-            left:
-              "calc(" + placed.x * 100 + "% - " + size.width * placed.x + "px)",
-            top:
-              "calc(" +
-              placed.y * 100 +
-              "% - " +
-              size.height * placed.y +
-              "px)",
-            right: "auto",
-          }
-      : {}),
-  };
-  // 以同一中心旋转照片和手柄框，旧稿的侧转尺寸保持兼容。
-  const offset = (size.width - size.height) / 2;
-  const imageStyle: CSSProperties = {
-    ...style,
-    ...imageTransformStyle(shownOrientation),
-    ...(quarterTurn ? {
-      width: size.height,
-      height: size.width,
-      translate: `${placed ? offset : -offset}px ${-offset}px`,
-    } : {}),
-  };
+  const wrapScale = getPhotoWrapScale(photoScale, position);
+  const { frame: style, image: imageStyle } = getPhotoStyles(size, placed, shownOrientation);
 
   // 在提交布局后测量工具条的可用空间，固定前后沿用同一个锚点。
   useLayoutEffect(() => {
@@ -396,14 +369,7 @@ export function ResumePhoto({
         onLoad={(event) => {
           if (decoration?.value.ratio) return;
           const image = event.currentTarget;
-          const scale = Math.min(
-            photoSize.width / image.naturalWidth,
-            photoSize.height / image.naturalHeight,
-          );
-          setBaseSize({
-            width: image.naturalWidth * scale,
-            height: image.naturalHeight * scale,
-          });
+          setBaseSize(getPhotoBaseSize(image.naturalWidth, image.naturalHeight));
         }}
         onDoubleClick={interactive ? onEdit : undefined}
         onPointerDown={
