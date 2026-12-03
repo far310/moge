@@ -2,6 +2,7 @@
   "name": "moge",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "scripts": {
     "dev": "next dev --webpack --hostname 127.0.0.1",
     "dev:turbo": "next dev --turbopack --hostname 127.0.0.1",
@@ -92,6 +93,7 @@
     "lib0": "^0.2.120",
     "lit": "^3.3.3",
     "lucide-react": "^1.72.0",
+    "marked": "17.0.6",
     "motion": "^14.13.0",
     "mppx": "^0.18.1",
     "next": "16",

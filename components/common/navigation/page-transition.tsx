@@ -8,7 +8,8 @@ import { FoldedPaperLoader } from "../loading/folded-paper-loader";
 /** Only public-home journeys use the mask; normal editor navigation stays immediate. */
 export function PageTransition() {
   const router = useRouter();
-  const path = usePathname();
+  // 混用 Pages API 时，Next 导航类型允许路由上下文缺省。
+  const path = usePathname() ?? "";
   const search = useSearchParams();
   const reduced = useReducedMotion();
   const [cover, setCover] = useState(false);

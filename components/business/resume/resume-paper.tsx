@@ -1107,7 +1107,8 @@ export function ResumePaper({
       {/* 同一渲染器用于纸面、导出和模板预览，先加载基础改动，再加载自定义 CSS。 */}
       {(appearance.baseCss || appearance.css) && (
         <style>{[
-          scopePaperBaseCss(appearance.baseCss ?? "", `.resume-paper[data-resume-style="${instance}"]`),
+          // 版头留白随当前证件照调整，涵盖旧稿以及应用模板后保留原照的情况。
+          scopePaperBaseCss(appearance.baseCss ?? "", `.resume-paper[data-resume-style="${instance}"]`, Boolean(appearance.photo)),
           scopeCss(appearance.css, `.resume-paper[data-resume-style="${instance}"]`),
         ].join("\n")}</style>
       )}

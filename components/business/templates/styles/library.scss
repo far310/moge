@@ -561,23 +561,45 @@
 .community-preview {
   container-type: inline-size;
   overflow: hidden;
-  aspect-ratio: 794 / 1123;
+  aspect-ratio: var(--community-paper-ratio, 794 / 1123);
   background: var(--background);
 
   .community-preview-content {
-    width: 794px;
-    zoom: min(1, tan(atan2(100cqw, 794px)));
+    width: var(--community-paper-width, 794px);
+    zoom: min(1, tan(atan2(100cqw, var(--community-paper-width, 794px))));
     margin-inline: auto;
   }
 
   &.is-large {
     aspect-ratio: auto;
-    overflow: visible;
+    overflow: hidden;
+    background: transparent;
   }
-  > p {
-    padding: 12px;
+
+  /* 原稿保留自然宽度用于分页测量和自定义样式，阅读区只展示分页副本。 */
+  .community-paper-measure {
+    position: fixed;
+    inset: 0 auto auto 0;
+    width: var(--community-paper-width);
+    visibility: hidden;
+    pointer-events: none;
+  }
+  .community-preview-error {
+    display: grid;
+    justify-items: center;
+    gap: 8px;
+    padding: 20px 12px;
     color: var(--muted);
   }
+}
+
+/* 保留审核封面完整比例，端侧阅读区单独滚动。 */
+.community-detail-cover {
+  display: block;
+  width: 100%;
+  height: auto;
+  object-fit: contain;
+  margin-inline: auto;
 }
 
 /* 预览标题和使用入口固定在外侧，纸面、源码及资料在中间区域阅读。 */

@@ -1,5 +1,5 @@
 "use client";
-import { useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { Button, TextField, TextArea, Label } from "@heroui/react";
@@ -29,6 +29,10 @@ import type {
 import { useNotice } from "@/components/common/feedback/notice-provider";
 import { downloadFile } from "@/lib/browser/download-file";
 import { getPaperSize } from "@/features/resume/rendering/paper";
+import { getPaperPages } from "@/features/resume/rendering/paper-layout";
+import { quarterTurnFrame } from "@/features/resume/rendering/image-transform";
+import type { PaperPage } from "@/features/resume/rendering/pagination";
+import { EditorPaperPages } from "@/components/business/editor/shared/editor-paper-pages";
 
 /** 在架版本优先显示已审核的第一页封面，历史作品沿用已有纸面预览。 */
 function CommunityThumbnail({ template }: { template: CommunityCard }) {
@@ -38,7 +42,8 @@ function CommunityThumbnail({ template }: { template: CommunityCard }) {
     return (
       <CommunityPreview
         id={template.id}
-        version={!template.active ? template.acquiredVersion : undefined}
+        version={template.active ? template.versionId : template.acquiredVersion || template.versionId}
+        paperSize={template.paperSize}
       />
     );
   }
@@ -54,40 +59,129 @@ function CommunityThumbnail({ template }: { template: CommunityCard }) {
     </div>
   );
 }
-/** 渲染服务端生成的公开纸面，封面模式仅展示内容，详情可滚动。 */
-export function CommunityPreview({
+/** 用审核纸面的静态 HTML 测量，沿用封面生成时的分页与背景图层。 */
+function CommunityPaperPages({ html, paper }: { html: string; paper: ReturnType<typeof getPaperSize> }) {
+  const sourceId = useId();
+  const host = useRef<HTMLDivElement>(null);
+  const [pages, setPages] = useState<PaperPage[]>([]);
+  useLayoutEffect(() => {
+    const source = host.current?.querySelector<HTMLElement>(":scope > .resume-paper");
+    if (!source) return;
+    source.id = sourceId;
+    let disposed = false;
+
+    /** 图片与字体就绪后按原始纸张宽度复测，侧转图片同步恢复自然比例。 */
+    function measure() {
+      if (disposed || !source) return;
+      for (const image of source.querySelectorAll<HTMLImageElement>(".resume-image-quarter-turn > img")) {
+        const figure = image.closest<HTMLElement>(".resume-captioned-image");
+        const frame = quarterTurnFrame(image.naturalWidth, image.naturalHeight, Number(image.getAttribute("width")) || null);
+        figure?.style.setProperty("width", frame.width + "px");
+        figure?.style.setProperty("--image-source-ratio", String(frame.sourceRatio));
+      }
+      setPages(getPaperPages(source));
+    }
+
+    const observer = new ResizeObserver(measure);
+    observer.observe(source);
+    source.addEventListener("load", measure, true);
+    document.fonts.addEventListener("loadingdone", measure);
+    void document.fonts.ready.then(measure);
+    measure();
+    return () => {
+      disposed = true;
+      observer.disconnect();
+      source.removeEventListener("load", measure, true);
+      document.fonts.removeEventListener("loadingdone", measure);
+    };
+  }, [html, sourceId]);
+
+  return (
+    <>
+      <div ref={host} className="community-paper-measure" aria-hidden="true" inert dangerouslySetInnerHTML={{ __html: html }} />
+      <EditorPaperPages paper={paper} pages={pages} sourceId={sourceId} printing={false} designHandles={false} accessible />
+    </>
+  );
+}
+
+/** 按原纸型显示经过过滤的公开正文，加载失败时可重新读取同一版本。 */
+function CommunityPreview({
   id,
   version,
   large = false,
+  paperSize,
 }: {
   id: string;
   version?: string;
   large?: boolean;
+  paperSize?: CommunityCard["paperSize"];
 }) {
+  // 完整纸面与目录旧版缩略图使用独立的结果缓存。
+  const endpoint = large ? "paper" : "preview";
   const preview = useQuery({
-    queryKey: ["community-preview", id, version],
+    queryKey: ["community-preview", endpoint, id, version],
     queryFn: () =>
-      api<{ html: string }>(
-        "community/" + id + "/preview" + (version ? "?version=" + version : ""),
+      api<{ html: string; paperSize?: CommunityCard["paperSize"] }>(
+        "community/" + id + "/" + endpoint + (version ? "?version=" + version : ""),
       ),
     retry: false,
   });
+  const paper = getPaperSize(preview.data?.paperSize ?? paperSize);
   return (
     <div
+      style={{
+        "--community-paper-width": paper.width + "px",
+        "--community-paper-ratio": `${paper.width} / ${paper.height}`,
+      } as CSSProperties}
       className={cn("community-preview", { "is-large": large })}
       inert={!large}
       aria-label="模板渲染预览"
     >
       {preview.error ? (
-        <p>预览暂不可用</p>
+        <div className="community-preview-error" role="status">
+          <p>预览暂不可用</p>
+          {large && <Button size="sm" variant="outline" onPress={() => void preview.refetch()}>重试</Button>}
+        </div>
       ) : !preview.data ? (
         <div className="community-skeleton" />
+      ) : large ? (
+        <div className="community-preview-content">
+          <CommunityPaperPages html={preview.data.html} paper={paper} />
+        </div>
       ) : (
         <div
           className="community-preview-content"
           dangerouslySetInnerHTML={{ __html: preview.data.html }}
         />
       )}
+    </div>
+  );
+}
+/** 有发布封面时按原版查看首页，正文阅读模式和兜底按同一修订请求。 */
+function CommunityPreviewReader({ template, version }: { template: CommunityCard; version: string }) {
+  const cover = version === template.versionId ? template.cover : undefined;
+  const [mode, setMode] = useState<"cover" | "text">("cover");
+  const [failedCover, setFailedCover] = useState(false);
+  const showCover = Boolean(cover) && !failedCover;
+  return (
+    <div className="template-preview-reader">
+      <div className="template-preview-toolbar">
+        {showCover ? (
+          <StudioSegments
+            label="模板预览视图"
+            value={mode}
+            onChange={setMode}
+            options={[{ id: "cover", label: "纸面首页" }, { id: "text", label: "阅读正文" }]}
+          />
+        ) : <><FileText size={16} /> 公开正文预览</>}
+      </div>
+      <div className="template-detail-preview" tabIndex={0} role="region" aria-label="模板预览内容">
+        {showCover && mode === "cover" ? (
+          <img className="community-detail-cover" src={cover} alt={template.name + "的纸面首页"}
+            style={{ maxWidth: getPaperSize(template.paperSize).width, aspectRatio: `${getPaperSize(template.paperSize).width} / ${getPaperSize(template.paperSize).height}` }}
+            onError={() => setFailedCover(true)} />
+        ) : <CommunityPreview id={template.id} version={version} paperSize={version === template.versionId ? template.paperSize : undefined} large />}
+      </div>
     </div>
   );
 }
@@ -373,18 +467,7 @@ export function CommunityMarket() {
       >
         {selected && (
           <div className="template-preview-layout">
-            <div className="template-preview-reader">
-              <div className="template-preview-toolbar">
-                <FileText size={16} /> 公开版式预览
-              </div>
-              <div className="template-detail-preview">
-                <CommunityPreview
-                  id={selected.id}
-                  version={version || undefined}
-                  large
-                />
-              </div>
-            </div>
+            <CommunityPreviewReader key={selected.id + ":" + version} template={selected} version={version || selected.versionId} />
             <aside
               className="template-preview-info"
               aria-label="作者与获取条件"

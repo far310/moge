@@ -194,9 +194,10 @@ function Wallet({ value }: { value: string }) {
 }
 /** 管理列表将搜索、排序与分页写入 URL，详情与录入不改变当前筛选。 */
 export function AdminList({ kind }: { kind: ListKind }) {
-  const params = useSearchParams(),
+  // 混用 Pages API 时，Next 导航类型允许路由上下文缺省。
+  const params = useSearchParams() ?? new URLSearchParams(),
     router = useRouter(),
-    path = usePathname(),
+    path = usePathname() ?? "/admin/" + kind,
     def = definitions[kind],
     action = useAdminAction();
   const isTemplates = kind === "templates";

@@ -120,6 +120,14 @@ test("编辑器选择平台模板后保留原稿与历史版本", async ({ page 
     "## 教育经历\n\n数字媒体艺术",
   ].join("\n\n") + "\n", {
     photo: portrait,
+    // 模拟旧模板留下的深色纸张背景和前景装饰，换版后两层都应清除。
+    paperBackground: "/templates/decorations/print-penburst.png",
+    paperDecorations: [{
+      id: "00000000-0000-4000-8000-000000000001",
+      name: "旧模板装饰",
+      src: "/templates/decorations/print-penburst.png",
+      x: 0, y: 0, width: 100, layer: "front",
+    }],
     sectionPositions: { '["工作经历",0]': { x: 0.04, y: 400 } },
   });
   await page.addInitScript((value) => {
@@ -130,6 +138,8 @@ test("编辑器选择平台模板后保留原稿与历史版本", async ({ page 
   await page.goto("/editor/" + resume.id);
   const paper = page.getByTestId("resume-paper");
   await expect(paper.locator("[data-section-position]")).toHaveCount(1);
+  await expect(paper.locator("[data-paper-images]")).toHaveCount(1);
+  await expect(paper.locator("[data-paper-decorations]")).toHaveCount(1);
   await page.getByRole("button", { name: "选择模板", exact: true }).click();
   const picker = page.getByRole("dialog", { name: "选择模板" });
   const sidebarCard = picker.getByRole("button", { name: sidebar.name });
@@ -141,6 +151,7 @@ test("编辑器选择平台模板后保留原稿与历史版本", async ({ page 
   await expect(columns.locator('[data-column="left"]')).toContainText("专业技能");
   await expect(columns.locator('[data-column="right"]')).toContainText("项目经历");
   await expect(paper.locator("[data-section-position]")).toHaveCount(0);
+  await expect(paper.locator("[data-paper-images], [data-paper-decorations]")).toHaveCount(0);
   await expect(paper.getByRole("img", { name: /^证件照/ })).toHaveAttribute("src", portrait);
   await expect(page.getByTestId("markdown-source")).toHaveMarkdown(resume.markdown);
   await page.getByRole("button", { name: "历史版本", exact: true }).click();

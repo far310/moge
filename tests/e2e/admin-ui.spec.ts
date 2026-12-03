@@ -1939,3 +1939,96 @@ test("纸面可将单个项目放入空章节，并逐项移动联系方式", as
   expect(saved.markdown).toMatch(/::: left\n[^]*?上海 · 5 年工作经验[^]*?mailto:moge@example\.com[^]*?\n:::/);
   expect(saved.markdown).toMatch(/## 工作经历[^]*?### 视觉系统[^]*?项目详情/);
 });
+
+/** 审核纸面默认可读，当前稿和发布稿可切换，决议绑定当前修订。 */
+test("社区模板审核可比较纸面并确认决议", async ({ page }, testInfo) => {
+  await fixture(page);
+  const draft = {
+    name: "社区设计稿", category: "设计创意", price: 10, description: "产品设计师的项目经历。",
+    markdown: "# 当前示例\n\n## 项目经历\n\n负责产品交付。",
+    appearance: { ...defaultAppearance, paperSize: "a5" },
+  };
+  const published = { ...draft, markdown: "# 已发布示例", appearance: { ...draft.appearance, paperSize: "letter" } };
+  let status = "pending";
+  let rejectFirst = true;
+  const decisions: unknown[] = [];
+  await page.route("**/api/platform/admin/community?*", route => route.fulfill({ json: {
+    rows: status === "pending" ? [{ id: "review-id", draft, status, draftRevision: 2, active: true,
+      author: wallet, nickname: "示例作者" }] : [],
+    total: status === "pending" ? 1 : 0, page: 1, size: 15,
+  } }));
+  await page.route("**/api/platform/admin/community/review-id", route => route.fulfill({ json: {
+    id: "review-id", status, draft, published, revision: 2, publishedRevision: 1, active: true,
+  } }));
+  await page.route("**/api/platform/admin/community/review-id/review", route => {
+    const decision = route.request().postDataJSON();
+    decisions.push(decision);
+    if (rejectFirst) {
+      rejectFirst = false;
+      return route.fulfill({ status: 503, json: { message: "审核服务暂不可用" } });
+    }
+    status = decision.approve ? "draft" : "returned";
+    return route.fulfill({ json: { ok: true } });
+  });
+
+  await page.goto("/admin/community");
+  await page.getByRole("button", { name: "查看稿件" }).click();
+  const review = page.getByRole("region", { name: draft.name });
+  await expect(review).toBeFocused();
+  await expect(review.getByText("示例作者")).toBeVisible();
+  // 默认打开当前稿，能以原尺寸阅读并在一处同时看到两个版本。
+  const appearance = review.getByRole("region", { name: "纸面设置" });
+  const currentPaper = review.getByRole("region", { name: "当前稿纸面" });
+  await expect(currentPaper.getByRole("heading", { name: "当前示例" })).toBeVisible();
+  await expect(appearance).toBeHidden();
+  const zoom = review.getByRole("button", { name: "原尺寸" });
+  await zoom.click();
+  await expect(currentPaper.locator(".resume-paper")).toHaveCSS("zoom", "1");
+  await zoom.click();
+  await review.getByRole("radio", { name: "对照版本" }).click();
+  await expect(currentPaper.getByRole("heading", { name: "当前示例" })).toBeVisible();
+  await expect(review.getByRole("region", { name: "已发布版纸面" }).getByRole("heading", { name: "已发布示例" })).toBeVisible();
+  await review.screenshot({ path: testInfo.outputPath("community-review-comparison.png") });
+  await review.getByRole("radio", { name: "模板封面" }).click();
+  await expect(review.getByText("当前稿件未附封面。")).toBeVisible();
+  await review.getByRole("radio", { name: "查看源码" }).click();
+  await expect(review.locator("pre").filter({ hasText: "# 当前示例" })).toBeVisible();
+  await review.getByRole("radio", { name: "当前纸面" }).click();
+  await review.screenshot({ path: testInfo.outputPath("community-review-desktop.png") });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await zoom.click();
+  await expect.poll(() => currentPaper.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
+  await fits(page);
+  await zoom.click();
+  await review.getByText("当前稿的纸面设置", { exact: true }).click();
+  await expect(review.getByRole("region", { name: "稿件概况" }).getByText("A5", { exact: true })).toBeVisible();
+  await expect(appearance.getByText("证件照", { exact: true })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("community-review-details-mobile.png") });
+  await review.getByRole("button", { name: "审核决议" }).click();
+  await expect(review.getByRole("button", { name: "退回修改" })).toBeInViewport();
+  await review.getByRole("button", { name: "退回修改" }).click();
+  await expect(review.getByRole("textbox", { name: "退回原因" })).toBeFocused();
+  await expect(review.getByRole("button", { name: "确认退回" })).toBeDisabled();
+  await review.getByRole("textbox", { name: "退回原因" }).fill("请删除项目中的私人号码");
+  await page.screenshot({ path: testInfo.outputPath("community-review-mobile.png") });
+  await fits(page);
+  await review.getByRole("button", { name: "确认退回" }).click();
+  await expect(review.getByText("审核服务暂不可用")).toBeVisible();
+  await expect(review.getByRole("textbox", { name: "退回原因" })).toHaveValue("请删除项目中的私人号码");
+  await review.getByRole("button", { name: "确认退回" }).click();
+  await expect(review).toBeHidden();
+  await expect(page.getByRole("heading", { name: "社区模板与审核" })).toBeVisible();
+  expect(decisions).toEqual(Array.from({ length: 2 }, () => ({ revision: 2, approve: false, reason: "请删除项目中的私人号码" })));
+
+  // 再次打开待审稿，核对通过只在确认时请求。
+  status = "pending";
+  await page.reload();
+  await page.getByRole("button", { name: "查看稿件" }).click();
+  await review.getByRole("button", { name: "通过并上架", exact: true }).click();
+  expect(decisions).toHaveLength(2);
+  await review.getByRole("button", { name: "确认通过并上架" }).click();
+  await expect(review).toBeHidden();
+  await expect(page.getByRole("heading", { name: "社区模板与审核" })).toBeVisible();
+  expect(decisions[2]).toEqual({ revision: 2, approve: true, reason: "" });
+});

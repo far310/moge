@@ -13,7 +13,8 @@ import {
 
 /** 初始化本地简历库，并展示备份和重试入口；后台页面不读取本地简历。 */
 export function LibraryFeedback() {
-  const pathname = usePathname();
+  // 混用 Pages API 时，Next 导航类型允许路由上下文缺省。
+  const pathname = usePathname() ?? "";
   const isAdmin = pathname === "/admin" || pathname.startsWith("/admin/");
   const { error, saveState } = useLibrary();
   useEffect(() => {

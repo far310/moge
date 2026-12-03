@@ -98,9 +98,10 @@ function AdminServiceStatus() {
 /** 按管理员会话保护后台布局，提供顶栏面包屑、可收起的桌面侧栏和移动导航抽屉。 */
 export function AdminRoot({ children }: { children: ReactNode }) {
   const session = useSession(),
-    path = usePathname(),
+  // 混用 Pages API 时，Next 导航类型允许路由上下文缺省。
+    path = usePathname() ?? "",
     router = useRouter(),
-    params = useSearchParams(),
+    params = useSearchParams() ?? new URLSearchParams(),
     refresh = usePlatformRefresh();
   const [mobile, setMobile] = useState(false),
     [sidebarCollapsed, setSidebarCollapsed] = useState(false),

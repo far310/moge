@@ -4,6 +4,7 @@
 // 标题图标的行内尺寸与纸面入口一起提供，模板卡片和编辑器使用同一表现。
 @use "../icons";
 @use "./base";
+@use "./pages";
 @use "./skill-progress";
 @use "./parallel-layout";
 @use "./resize-handles";

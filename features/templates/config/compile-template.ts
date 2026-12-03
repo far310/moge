@@ -3,14 +3,17 @@ import { themes } from "@/features/resume/config/themes";
 import { formatColumnBlock } from "@/features/resume/markdown/columns";
 import { formatParallelLayout } from "@/features/resume/markdown/parallel-layout";
 import { formatSkillProgress } from "@/features/resume/markdown/skill-progress";
+import { readResumeHtml, type ResumeHtmlElement } from "@/features/resume/markdown/safe-html";
 import { paperAppearanceSchema } from "@/features/resume/model/model";
 import { initialPhotoScale } from "@/features/resume/rendering/photo";
+import { defaultPaperBackgroundStyle } from "@/features/resume/rendering/paper-images";
 import { createPaperBaseCss, recoverGeneratedPaperCss } from "@/features/resume/rendering/paper-styles";
 import { compilePaperSvg } from "@/features/resume/rendering/paper-svg";
 import { getPaperSize } from "@/features/resume/rendering/paper";
 import { getTimelineLane } from "@/features/resume/rendering/curve-timeline";
 import { getSpatialComposition, getSpatialSlots } from "./spatial-compositions";
 import { sampleTemplateMotto } from "./template-art-catalog";
+import { samplePortraitPath } from "./sample-portrait";
 import { getSectionPlacementKeys } from "@/features/resume/rendering/section-position";
 import { templateDesignSchema, type GeneratedResumeTemplate, type TemplateDesign } from "./generation";
 import { createArtDirectionGraphic, createArtDirectionStyles, templateArtDirections } from "./design-directions";
@@ -40,11 +43,32 @@ function escapeText(value: string) {
     .replace(/^(?::{3}|[-=]|\d+[.)]|\$)/, (marker) => marker.replace(/[:\-=.)$]/, "\\$&"));
 }
 
+/** 核对成果卡片只产生一个 HTML 节点，章节、任职条目和表格由结构化字段负责。 */
+function formatHtmlCard(value: string) {
+  const raw = value.trim();
+  const parsed = markdownManager().parse(raw);
+  const nodes = readResumeHtml(raw).filter((node) => typeof node !== "string" || node.trim());
+  const root = nodes[0];
+  /** 卡片内保留局部小标题，章节标题、表格和不受支持的图片不进入卡片。 */
+  function containsUnsupportedContent(node: ResumeHtmlElement | string): boolean {
+    return typeof node !== "string" &&
+      (/^(?:h[1-3]|table)$/.test(node.tag) ||
+        (node.tag === "img" && !/^data:image\/(?:png|jpeg|webp);base64,/i.test(node.attrs.src ?? "")) ||
+        node.children.some(containsUnsupportedContent));
+  }
+  if (parsed.content?.length !== 1 || parsed.content[0].type !== "rawHtml" ||
+    nodes.length !== 1 || typeof root !== "object" || !["article", "div", "aside", "section", "figure"].includes(root.tag) ||
+    containsUnsupportedContent(root)) {
+    throw new TemplateCompilationError("成果卡片需使用一个 HTML 容器，章节和表格请使用原生结构，图片请嵌入 PNG/JPG/WebP。");
+  }
+  return raw;
+}
+
 /** 使用编辑器现有围栏和表格语法，把单个正文组件写成可编辑 Markdown。 */
 function formatBlock(block: TemplateDesign["sections"][number]["blocks"][number]): string {
   switch (block.type) {
     case "html":
-      return block.html.trim();
+      return formatHtmlCard(block.html);
     case "paragraph":
       return escapeText(block.text);
     case "list":
@@ -144,7 +168,13 @@ export function compileResumeTemplate(input: unknown, language?: "zh-CN" | "en")
   // 只有实际双栏方案使用双栏主题，避免默认纸面再次自动分栏。
   const theme = themes.find(({ id }) => id === (themeId === "columns" && !twoColumns ? "moge" : themeId))!;
   const sections = design.sections.map(({ title, blocks, column, position }) => {
-    const text = ["## " + escapeText(title), ...blocks.map(formatBlock)].join("\n\n");
+    let text: string;
+    try {
+      text = ["## " + escapeText(title), ...blocks.map(formatBlock)].join("\n\n");
+    } catch (error) {
+      if (error instanceof TemplateCompilationError) throw new TemplateCompilationError("「" + title + "」：" + error.message);
+      throw error;
+    }
     // 项目条目和表格除了文字还需要标题、行间距和单元格空间。
     const weight = text.length + blocks.filter(({ type }) => type === "entry" || type === "table").length * 240;
     return { column, text, weight, position };
@@ -212,8 +242,11 @@ export function compileResumeTemplate(input: unknown, language?: "zh-CN" | "en")
   // 叠加时仍须满足编辑器校验和保存长度，无法应用的补充样式退回已校验基线。
   const scoped = combined === null ? "" : scopeBaseCss(combined);
   const scopedCss = combined !== null && scoped.length <= 12000 ? scoped : scopeBaseCss(baseline);
-  const backgroundSvg = paperBackgroundSvg ?? (!settings.paperBackground && artDirection
-    ? createArtDirectionGraphic(artDirection, accent, settings.paperSize, settings.pagePadding)
+  // 集中线是该目录款的固定纸边构图，使用内置图形控制深度，防止生成的深色笔锋进入正文。
+  const builtInSpeedLines = artDirection === "penBurst";
+  const backgroundSvg = (builtInSpeedLines ? undefined : paperBackgroundSvg) ?? (
+    artDirection && (builtInSpeedLines || !settings.paperBackground)
+    ? createArtDirectionGraphic(artDirection, accent, settings.paperSize)
     : undefined);
   const appearance = paperAppearanceSchema.parse({
     color: accent,
@@ -221,7 +254,9 @@ export function compileResumeTemplate(input: unknown, language?: "zh-CN" | "en")
     ...(direction && { paperColor: direction.paper, pagePadding: 48, lineHeight: 1.7, fontSize: 12 }),
     ...settings,
     ...(backgroundSvg && { paperBackground: compileGraphic(backgroundSvg) }),
-    photo: design.portrait !== false ? "/templates/sample-portrait.jpg" : "",
+    // 连续长页以纸宽约束背景，靠上定位，分页仍在每页绘制同一张背景。
+    ...(builtInSpeedLines && { paperBackgroundStyle: { ...defaultPaperBackgroundStyle, fit: "contain", y: 0 } }),
+    photo: design.portrait !== false ? samplePortraitPath : "",
     // 新生成照片沿用编辑器新添加照片的比例，并让原图保持宽高比。
     ...(design.portrait !== false && { photoScale: initialPhotoScale }),
     theme: theme.id,
@@ -306,6 +341,16 @@ export function compileResumeTemplate(input: unknown, language?: "zh-CN" | "en")
   const schema = documentSchema();
   const document = schema.nodeFromJSON(parser.parse(source));
   document.check();
+  // 往返一致也可能保留空标题或嵌套标题，生成稿只接收正文和栏内的有效履历标题。
+  document.descendants((node, _offset, parent) => {
+    if (node.type.name !== "heading") return;
+    const level = node.attrs.level;
+    const isDocumentHeading = parent === document;
+    if (!node.textContent.trim() || level < 1 || level > 3 ||
+      (!isDocumentHeading && (level === 1 || parent?.type.name !== "twoColumnLane"))) {
+      throw new TemplateCompilationError("生成稿包含空标题或无效的章节层级，请重试。");
+    }
+  });
   const roundTrip = schema.nodeFromJSON(parser.parse(parser.serialize(document.toJSON())));
   if (!document.eq(roundTrip)) {
     // 报告第一个发生变化的章节，让工作台与 MCP 都能定位到需要调整的内容。

@@ -48,7 +48,7 @@ export function findAppliedTemplate(appearance: Appearance, catalog: readonly Re
   return matches.length === 1 ? { id: matches[0].id, name: matches[0].name } : null;
 }
 
-/** 应用新纸面并保留原稿素材，旧章节的绝对位置随旧版式留在历史版本里。 */
+/** 应用新模板的完整纸面并保留原稿照片，旧纸张图层和章节位置留在历史版本里。 */
 export function applyPublishedTemplateAppearance(current: Appearance, template: ResumeTemplate): Appearance {
   const design = publishedTemplateAppearance(template);
   return applyTemplatePaper(current, {
@@ -73,9 +73,6 @@ export function applyGeneratedTemplateAppearance(current: Appearance, markdown: 
   return {
     ...next,
     sectionPositions: remapGeneratedPositions(markdown, template),
-    paperBackground: design.paperBackground ?? current.paperBackground,
-    paperBackgroundStyle: design.paperBackground ? design.paperBackgroundStyle : current.paperBackgroundStyle,
-    paperDecorations: design.paperDecorations?.length ? design.paperDecorations : current.paperDecorations,
   };
 }
 
@@ -128,8 +125,9 @@ function applyTemplatePaper(current: Appearance, design: Appearance): Appearance
     photoScaleY: design.photoScaleY,
     photoTransform: current.photoTransform,
     photoLocked: current.photoLocked,
-    paperBackground: current.paperBackground ?? design.paperBackground,
-    paperBackgroundStyle: current.paperBackground ? current.paperBackgroundStyle : design.paperBackgroundStyle,
-    paperDecorations: current.paperDecorations?.length ? current.paperDecorations : design.paperDecorations,
+    // 新模板没有图片时也显式清空旧图层，云端与本地都按新模板替换纸面。
+    paperBackground: design.paperBackground ?? null,
+    paperBackgroundStyle: design.paperBackground ? design.paperBackgroundStyle : undefined,
+    paperDecorations: design.paperDecorations ?? [],
   };
 }

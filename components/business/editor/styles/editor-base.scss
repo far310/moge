@@ -283,45 +283,6 @@
   position: relative;
 }
 
-/* 多页简历在独立纸页间保留纸间距。 */
-.editor-paper-pages {
-  display: flex;
-  flex-direction: column;
-  gap: 24px;
-}
-
-.editor-paper-sheet {
-  position: relative;
-  isolation: isolate;
-  width: 100%;
-  height: var(--editor-paper-page-height);
-  overflow: hidden;
-  box-shadow: 0 2px 10px #2533640b;
-}
-
-/* 纸张背景独立绘制，覆盖正文切片之外的留白和打印页。 */
-.editor-paper-background {
-  position: absolute;
-  inset: 0;
-  z-index: -2;
-  print-color-adjust: exact;
-  -webkit-print-color-adjust: exact;
-}
-
-.editor-paper-slice {
-  position: absolute;
-  left: 0;
-  width: 100%;
-  overflow: hidden;
-}
-
-.editor-paper-slice > .resume-paper {
-  position: absolute;
-  left: 0;
-  margin: 0;
-  box-shadow: none;
-}
-
 /* 分页证件照使用原稿坐标和模板样式，透明容器只让图像和手柄接收事件。 */
 .editor-paper-sheet > .editor-paged-photo-layer {
   position: absolute !important;

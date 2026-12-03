@@ -3,7 +3,6 @@ import { readFile } from "node:fs/promises";
 import { createResume } from "@/features/resume/model/model";
 import { configSchema } from "@/features/admin/settings/schema";
 import { compileResumeTemplate } from "@/features/templates/config/compile-template";
-import { renderCommunityPreview } from "@/server/services/templates/community-preview";
 import type {
   AuthorTemplate,
   CommunityCard,
@@ -131,7 +130,10 @@ test("AI 模板从预览应用到社区草稿", async ({ page }, testInfo) => {
         type: "entry", title, bullets: ["搭建设计系统，统一六条产品线的交互规范。", "与研发协作建立评审和发布流程，收集一线使用反馈。"],
       })) },
       { title: "教育背景", column: "left", blocks: [{ type: "paragraph", text: "江城大学 · 数字媒体艺术 · 本科" }] },
-      { title: "设计方法", column: "right", blocks: [{ type: "list", items: ["用户访谈", "竞品分析", "信息架构", "交互原型", "视觉规范", "可用性测试", "无障碍设计"] }] },
+      { title: "设计方法", column: "right", blocks: [
+        { type: "list", items: ["用户访谈", "竞品分析", "信息架构", "交互原型", "视觉规范", "可用性测试", "无障碍设计"] },
+        { type: "table", headers: ["阶段", "周期", "关键交付"], rows: [["组件库", "六个月", "主题定制"]] },
+      ] },
       { title: "跨团队协作", column: "right", blocks: [{ type: "parallel", columns: 3, items: ["产品", "研发", "测试", "数据", "运营", "客户支持"] }] },
     ],
   });
@@ -220,6 +222,11 @@ test("AI 模板从预览应用到社区草稿", async ({ page }, testInfo) => {
   expect((await mainColumn.boundingBox())!.width).toBeGreaterThan((await sideColumn.boundingBox())!.width);
   await expect(dialog.locator("article")).toContainText("无障碍设计");
   await expect(dialog.locator("article")).toContainText("客户支持");
+  // 核对模板预览中的三列交付表仍是一张表，表头和数据共用相同列结构。
+  const deliveryTable = dialog.locator("article table");
+  await expect(deliveryTable).toHaveCount(1);
+  await expect(deliveryTable.locator("th")).toHaveText(["阶段", "周期", "关键交付"]);
+  await expect(deliveryTable.locator("td")).toHaveText(["组件库", "六个月", "主题定制"]);
   // 专业方向也使用完整字级，已编译的规则覆盖主题自带标题装饰。
   await expect(dialog.locator("h1").first()).toHaveCSS("font-size", "50px");
   // 页首与原生双栏共用容器时，版头渐变应在正文之前结束。
@@ -258,6 +265,7 @@ test("AI 模板从预览应用到社区草稿", async ({ page }, testInfo) => {
   await expect(editor).toContainText("许亦宁");
   await expect(editor).toContainText("组件设计");
   await expect(editor).toContainText("无障碍设计");
+  await expect(editor.locator("table td")).toHaveText(["组件库", "六个月", "主题定制"]);
   // 切到纸面预览，确认应用到草稿后的照片仍保留生成尺寸。
   await page.getByRole("radio", { name: "预览", exact: true }).click();
   const appliedPhoto = page.getByTestId("resume-paper").locator(".resume-photo");
@@ -280,7 +288,9 @@ test("黑白漫画和格言气泡在工作台可读", async ({ page }, testInfo)
     sections: ["实践", "成果"].map(title => ({ title, blocks: [{ type: "paragraph", text: "完成两轮访谈与迭代。" }] })) });
   // 用较短的 A5 纸装下完整案例，检查连续纸面切成多页后每页仍绘制四边。
   const manga = compileResumeTemplate({ name: "黑白漫画", heading: "林予", subtitle: "产品设计师",
-    layout: "single", appearance: { theme: "minimal", artDirection: "penBurst", paperSize: "a5" },
+    layout: "single", appearance: { theme: "minimal", artDirection: "penBurst", paperSize: "a5", pagePadding: 24,
+      // 模型返回的深色满版背景由固定集中线替换。
+      paperBackgroundSvg: "<svg viewBox='0 0 794 1123'><rect width='794' height='1123' fill='black'/></svg>" },
     sections: Array.from({ length: 5 }, (_, index) => ({ title: "项目分镜 " + (index + 1),
       blocks: [{ type: "list", items: Array.from({ length: 4 }, () =>
         "跟随设计师重走评审流程，记录交接中断的位置。修订后邀请原测试者完成同一任务，对比处理时间。") }] })) });
@@ -344,8 +354,17 @@ test("黑白漫画和格言气泡在工作台可读", async ({ page }, testInfo)
   await dialog.getByRole("button", { name: /具体风格/ }).click();
   await page.getByRole("option", { name: "黑白漫画 · 集中线" }).click();
   await dialog.getByRole("button", { name: "重新生成", exact: true }).click();
+  // 有证件照的稿件收起纸飞机，释放插图原先占用的姓名区域。
+  const mangaPage = dialog.locator(".editor-paper-sheet").first();
+  await expect(mangaPage.locator(".resume-photo")).toBeVisible();
+  const mangaHeader = mangaPage.locator(".resume-section").filter({ has: page.getByRole("heading", { level: 1, name: "林予" }) });
+  await expect(mangaHeader).toHaveCSS("background-image", "none");
+  await expect(mangaHeader).toHaveCSS("padding-right", "164px");
   const backgrounds = dialog.locator(".editor-paper-sheet .editor-paper-background");
-  await expect(backgrounds.nth(1).locator("[data-paper-images] > div")).toHaveCSS("background-image", /data:image\/svg\+xml/);
+  const continuedBackground = backgrounds.nth(1).locator("[data-paper-images] > div");
+  await expect(continuedBackground).toHaveCSS("background-image", /data:image\/svg\+xml.*%23151515/);
+  await expect(continuedBackground).toHaveCSS("background-size", "contain");
+  await expect(continuedBackground).toHaveCSS("background-position", "50% 0%");
   const pageImages = await backgrounds.evaluateAll(layers => layers.map(layer =>
     [...layer.querySelectorAll("div")].map(node => getComputedStyle(node).backgroundImage).find(image => image.startsWith("url"))));
   expect(pageImages.every(image => image && image === pageImages[0])).toBe(true);
@@ -647,6 +666,7 @@ test("社区模板查找与纸面预览", async ({ page }, testInfo) => {
     description: draft.description,
     category: draft.category,
     price: 12,
+    paperSize: "letter",
     author: { nickname: "林予", avatar: user.wallet },
     versionId: "version-1",
     uses: 20,
@@ -671,9 +691,18 @@ test("社区模板查找与纸面预览", async ({ page }, testInfo) => {
     const rows = filter === "free" ? [] : [card];
     return route.fulfill({ json: { rows, total: rows.length, size: 15 } });
   });
-  await page.route("**/api/platform/community/community-1/preview*", (route) =>
-    route.fulfill({ json: { html: renderCommunityPreview(draft) } }),
-  );
+  await page.route("**/api/platform/community/community-1/paper?*", (route) => {
+    expect(new URL(route.request().url()).searchParams.get("version")).toBe(card.versionId);
+    // 模拟服务端纸面，包含自定义样式及需要保留的 GFM 表格。
+    const html = `<article class="resume-paper theme-minimal compact" data-paper-size="letter"
+      data-resume-style="test-paper" style="--resume-width:816px">
+      <h1>林予</h1><h2>项目经历</h2>
+      <table><thead><tr><th>阶段</th><th>交付</th></tr></thead>
+      <tbody><tr><td>验证</td><td>设计系统</td></tr></tbody></table>
+      <style>[data-resume-style="test-paper"] h2 { color: rgb(31, 72, 120) }</style>
+      </article>`;
+    return route.fulfill({ json: { html, paperSize: "letter" } });
+  });
   await page.route("**/api/platform/community/community-1/cover?*", async (route) =>
     route.fulfill({ contentType: "image/jpeg", body: await readFile("public/templates/sample-portrait.jpg") }),
   );
@@ -741,6 +770,15 @@ test("社区模板查找与纸面预览", async ({ page }, testInfo) => {
   await expect(
     dialog.getByRole("button", { name: "连接钱包并登录" }),
   ).toBeVisible();
+  // 首页沿用审核封面，正文读取同一发布版本并保留实际纸型与表格。
+  await expect(dialog.getByRole("img", { name: card.name + "的纸面首页" })).toBeVisible();
+  await dialog.getByRole("radio", { name: "阅读正文" }).click();
+  await expect(dialog.getByRole("table").getByRole("cell", { name: "设计系统" })).toBeVisible();
+  await expect(dialog.locator(".community-preview")).toHaveCSS("--community-paper-width", "816px");
+  const pageHeading = dialog.locator(".editor-paper-sheet").getByRole("heading", { name: "项目经历" });
+  await expect(pageHeading).toHaveCSS("color", "rgb(31, 72, 120)");
+  const sheet = dialog.locator(".editor-paper-sheet").first();
+  expect(await sheet.evaluate((node) => node.getBoundingClientRect().width)).toBeLessThan(390);
   await page.screenshot({
     path: testInfo.outputPath("community-preview-mobile.png"),
     animations: "disabled",

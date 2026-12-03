@@ -62,7 +62,8 @@ function WorkspaceNavContent({
 }
 /** 为工作台页面提供侧栏、顶部账户入口和移动端导航。 */
 export function WorkspaceShell({ children }: { children: ReactNode }) {
-  const path = usePathname(),
+  // 混用 Pages API 时，Next 导航类型允许路由上下文缺省。
+  const path = usePathname() ?? "",
     [collapsed, setCollapsed] = useState(false),
     [open, setOpen] = useState(false);
   useEffect(() => setOpen(false), [path]);

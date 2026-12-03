@@ -168,6 +168,21 @@ describe("内容解析与纠错", () => {
 });
 
 describe("纸张设置与导出分页", () => {
+  /** 旧稿的独立版头和混排姓名行都按当前照片状态释放印版空间。 */
+  it("仅在有证件照时收起旧稿版头印版", () => {
+    const print = 'url("/templates/decorations/print-penburst.png")';
+    const css = `
+      .resume-section:has(h1):not(:has(.resume-two-column)) { background-image: ${print}; padding: 22px 286px 22px 24px; }
+      .resume-section:has(> .resume-two-column) > h1 { background-image: ${print}; padding: 20px 221px 8px 24px; }
+      .resume-paper { background-image: ${print}; }
+    `;
+    expect(scopePaperBaseCss(css)).toContain("padding:22px 286px");
+    const withPortrait = scopePaperBaseCss(css, ".resume-paper", true);
+    expect(withPortrait).toContain("padding:22px 164px");
+    expect(withPortrait).toContain("padding:20px 164px");
+    expect(withPortrait.split(print)).toHaveLength(2);
+  });
+
   it("旧简历和历史版本默认使用纯白 A4，导入后仍可恢复", () => {
     const resume = createResume("旧版简历", "# 经历");
     const library = addSnapshot(

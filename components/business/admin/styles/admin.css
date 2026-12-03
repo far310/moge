@@ -1336,3 +1336,213 @@
     width: 100%;
   }
 }
+
+/* 审核区沿用后台分组和主题，专用样式负责纸面与决议的布局。 */
+.adm-review-workspace {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.adm-review-workspace:focus,
+.adm-review-queue-focus:focus {
+  outline: none;
+}
+.adm-review-byline {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.adm-review-jump.button {
+  display: none;
+}
+.adm-review-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(246px, 300px);
+  align-items: start;
+  border: 1px solid var(--adm-line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.adm-review-reader,
+.adm-review-meta {
+  min-width: 0;
+}
+.adm-review-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--adm-line);
+}
+.adm-review-stage {
+  padding: clamp(10px, 1.6vw, 24px);
+  border-radius: 0 0 0 7px;
+  background-color: var(--adm-tint);
+}
+.adm-review-comparison {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.adm-review-comparison section {
+  min-width: 0;
+}
+.adm-review-comparison h3 {
+  padding: 6px 9px;
+  background: var(--adm-tint);
+  color: var(--foreground);
+  font-size: 12px;
+  font-weight: 650;
+}
+.adm-review-comparison pre {
+  max-height: 62dvh;
+  overflow: auto;
+  padding: 12px;
+  background: var(--surface);
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.adm-review-cover {
+  display: grid;
+  justify-items: center;
+  max-height: 66dvh;
+  min-height: 180px;
+  overflow: auto;
+}
+.adm-review-cover img {
+  display: block;
+  width: min(100%, 600px);
+  height: auto;
+}
+.adm-review-cover p {
+  align-self: center;
+  color: var(--foreground);
+}
+.adm-review-paper {
+  container-type: inline-size;
+  overflow: auto;
+  max-height: max(480px, calc(100dvh - 320px));
+  scrollbar-color: color-mix(in oklab, var(--foreground) 35%, transparent) transparent;
+}
+.adm-review-paper .resume-paper {
+  margin-inline: auto;
+  box-shadow: 0 2px 12px #0002;
+  zoom: min(1, tan(atan2(100cqw, var(--resume-width, 794px))));
+}
+/* 原尺寸从纸张左上角开始，正文保持原字号，并允许横向滚动。 */
+.adm-review-paper[data-actual-size] .resume-paper {
+  zoom: 1;
+}
+.adm-review-meta {
+  position: sticky;
+  top: var(--adm-top-height);
+  display: grid;
+  gap: 14px;
+  padding: 14px;
+  border-inline-start: 1px solid var(--adm-line);
+  overflow-wrap: anywhere;
+}
+.adm-review-decision {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--adm-line);
+  border-radius: 8px;
+  background: var(--adm-tint);
+  scroll-margin-top: calc(var(--adm-top-height) + 10px);
+}
+.adm-review-decision h2,
+.adm-review-meta-group h3 {
+  font-size: 15px;
+  font-weight: 600;
+}
+.adm-review-actions {
+  display: flex;
+  justify-content: end;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.adm-review-meta-group {
+  display: grid;
+  gap: 8px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--adm-line);
+}
+.adm-review-meta dl {
+  display: grid;
+  gap: 6px;
+}
+.adm-review-meta dl > div {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 12px;
+}
+.adm-review-meta dt,
+.adm-review-meta-group p,
+.adm-review-decision > p {
+  color: var(--muted);
+  font-size: 13px;
+}
+.adm-review-meta dd {
+  font-size: 13px;
+  text-align: end;
+}
+.adm-review-meta .adm-review-reference {
+  padding-top: 10px;
+}
+.adm-review-reference dd {
+  color: var(--muted);
+  text-align: start;
+}
+.adm-review-color {
+  display: inline-flex;
+  align-items: center;
+  justify-self: end;
+  gap: 6px;
+}
+.adm-review-color span {
+  width: 12px;
+  height: 12px;
+  border: 1px solid var(--adm-line);
+  border-radius: 3px;
+}
+@media (max-width: 1060px) {
+  .adm-review-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .adm-review-meta {
+    position: static;
+    border-inline-start: 0;
+    border-top: 1px solid var(--adm-line);
+  }
+  .adm-review-jump.button {
+    display: inline-flex;
+  }
+  .adm-review-stage {
+    border-radius: 0;
+  }
+}
+@media (max-width: 600px) {
+  /* 窄屏保持四个视图同行，纸面缩放和退回表单分别占用自己的空间。 */
+  .adm-review-toolbar .studio-segments {
+    width: 100%;
+    flex-wrap: nowrap;
+  }
+  .adm-review-toolbar .studio-segments > button {
+    flex: 1 1 auto;
+    padding-inline: 4px;
+    font-size: 12px;
+  }
+  .adm-review-comparison {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .adm-review-paper {
+    max-height: 44dvh;
+  }
+}

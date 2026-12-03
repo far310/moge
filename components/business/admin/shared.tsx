@@ -77,7 +77,8 @@ export function Heading({
   description: string;
   action?: ReactNode;
 }) {
-  const section = usePathname().split("/")[2] || "";
+  // 混用 Pages API 时，Next 导航类型允许路由上下文缺省。
+  const section = (usePathname() ?? "").split("/")[2] || "";
   const Icon = adminGroups
     .flatMap(({ items }) => items)
     .find(([key]) => key === section)?.[2];
@@ -407,6 +408,7 @@ export function AdminDialog({
   onClose,
   title,
   children,
+  footer,
   description,
   wide = false,
   dismissible = true,
@@ -416,6 +418,7 @@ export function AdminDialog({
   onClose: () => void;
   title: string;
   children: ReactNode;
+  footer?: ReactNode;
   description?: string;
   wide?: boolean;
   dismissible?: boolean;
@@ -439,6 +442,7 @@ export function AdminDialog({
             <Modal.CloseTrigger aria-label="关闭" isDisabled={!dismissible} />
           </Modal.Header>
           <Modal.Body>{children}</Modal.Body>
+          {footer && <Modal.Footer>{footer}</Modal.Footer>}
         </Modal.Dialog>
       </Modal.Container>
     </Modal.Backdrop>

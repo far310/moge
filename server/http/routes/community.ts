@@ -12,12 +12,17 @@ import { rateLimit, adjustCredits } from '@/server/services/account/credits';
 import { renderCommunityPreview } from '@/server/services/templates/community-preview';
 import { getTemplateDictionary } from '@/server/services/templates/template-dictionary';
 import { templateCoverImageSchema } from '@/server/services/templates/template-cover';
+import type { CommunityDraft } from '@/types/business/templates/community';
 const uuid=z.string().uuid();
 const result=(v:unknown,status=200)=>Response.json(v,{status,headers:{'Cache-Control':'private, no-store'}});
 const reason=z.string().trim().min(3).max(2000);
 const pageParams=(p:URLSearchParams)=>({page:Math.max(1,Math.min(100000,Math.floor(Number(p.get('page')))||1)),size:[15,30,50].includes(Number(p.get('size')))?Number(p.get('size')):15});
 /** 处理社区模板、投稿及关联的账户积分和后台审核请求。 */
-export async function communityRoute(request: Request,path:string[]):Promise<Response|null> {
+export async function communityRoute(
+  request: Request,
+  path: string[],
+  renderPaper: (draft: CommunityDraft) => string = renderCommunityPreview,
+): Promise<Response | null> {
   const route=path.join('/'),method=request.method,params=new URL(request.url).searchParams;
   const relevant=path[0]==='community' || ['account/credits','account/profile'].includes(route) ||
     path[0]==='admin' && (path[1]==='community' || path[1]==='users' && ['credits','restrictions'].includes(path[3]));
@@ -31,7 +36,7 @@ export async function communityRoute(request: Request,path:string[]):Promise<Res
   }
   if (path[0]==='community' && path.length===3 && path[2]==='preview' && method==='GET') {
     const {v}=await community.templateVersion(uuid.parse(path[1]),await currentUser(request),params.get('version')||undefined);
-    return result({html:renderCommunityPreview(v.value)});
+    return result({html:renderPaper(v.value),paperSize:v.value.appearance.paperSize});
   }
   const u=await mustUser(request);
   // 作者仅可读取后台已启用的模板词条，不返回字典的其他分组或属性。
@@ -153,7 +158,7 @@ export async function communityRoute(request: Request,path:string[]):Promise<Res
       if (method==='GET' && path.length===3) {
         const [t]=await db().select().from(communityTemplates).where(eq(communityTemplates.id,id)); requireThat(t,404,'稿件不存在');
         const [v]=t.publishedVersion?await db().select().from(communityVersions).where(eq(communityVersions.id,t.publishedVersion)):[];
-        return result({id:t.id,draft:t.draft,revision:t.draftRevision,status:t.status,active:t.active,reviewReason:t.reviewReason,published:v?.value});
+        return result({id:t.id,draft:t.draft,revision:t.draftRevision,status:t.status,active:t.active,reviewReason:t.reviewReason,publishedRevision:v?.revision,published:v?.value});
       }
       if (path[3]==='review' && method==='POST') {
         const b=z.object({revision:z.number().int(),approve:z.boolean(),reason:z.string().max(2000).default('')}).parse(await body(request));

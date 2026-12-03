@@ -55,7 +55,8 @@ export function TemplateLibrary() {
   const requestId = useRef(crypto.randomUUID());
   const session = useSession(),
     notice = useNotice();
-  const params = useSearchParams();
+  // 混用 Pages API 时，Next 导航类型允许路由上下文缺省。
+  const params = useSearchParams() ?? new URLSearchParams();
   const [selectedCategory, setCategory] = useState(allTemplates);
   const [selectedStyle, setStyle] = useState(allTemplates);
   const [search, setSearch] = useState("");

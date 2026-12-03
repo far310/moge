@@ -131,7 +131,9 @@ describe("AI 模板生成", () => {
     const { template } = await prepareTemplateGenerationAgent({ ...request, layout: "auto" }).run(complete);
     const [opening, continuation] = template.markdown.split("::: end-columns");
     expect(opening).toContain("## 职业简介");
-    expect(opening).toContain("## 技术专长");
+    // 样例将教育独立成章，较短的教育段可以进入首页摘要。
+    expect(opening).toContain("## 教育背景");
+    expect(continuation).toContain("## 技术专长");
     expect(continuation).toContain("## 工作经历");
     expect(continuation).toContain("## 架构与可靠性项目");
     expect(template.appearance.fit).toBe(false);
@@ -394,6 +396,9 @@ describe("AI 模板生成", () => {
     const agent = prepareTemplateGenerationAgent({ role: "品牌设计师", brief: "以展品目录编排", layout: "single", designStyle: "random", length: "multi", language: "zh-CN" });
     const create = (appearance: Record<string, unknown>) => agent.run(async ([system]) => {
       expect(system.content).toContain("原创时省略 appearance.artDirection");
+      // 产品 Agent 使用共享规则，包含按岗位区分的章节示例。
+      expect(system.content).toContain("资深全栈工程师 · 工业视觉与物联网");
+      expect(system.content).toContain("校招数据分析师 · 无全职经历");
       return { output: JSON.stringify({ ...templateGenerationExample, layout: "two", appearance }), finishReason: "stop" };
     });
     const custom = await create({ theme: "minimal", color: "#596A37", baseCss: "h2 { border-left: 7px solid #596A37; }", paperBackgroundSvg: "<svg viewBox='0 0 794 1123'><circle cx='12' cy='12' r='8'/></svg>" });
@@ -440,6 +445,46 @@ describe("AI 模板生成", () => {
     const saved = parser.serialize(doc.toJSON());
     expect(schema.nodeFromJSON(parser.parse(saved)).eq(doc)).toBe(true);
     expect(parser.serialize(parser.parse(saved))).toBe(saved);
+  });
+
+  /** 复现「陆亦舟」稿件的章节和三列表格，核对原生编辑后所有单元格仍在同一张表。 */
+  it("陆亦舟稿件保留任职、独立项目和三列交付表", () => {
+    const rows = [
+      ["架构拆分与微前端化", "2024.03 — 2024.08", "模块边界定义、基座应用改造"],
+      ["组件库与设计体系", "2024.06 — 2024.12", "120+ 组件、主题定制、文档站"],
+      ["性能专项优化", "2025.01 — 2025.09", "渲染调度器、性能预算、监控面板"],
+    ];
+    const headers = ["阶段", "周期", "关键交付"];
+    const draft = compileResumeTemplate({ ...design, heading: "陆亦舟", layout: "single",
+      sections: [
+        { title: "工作经历", blocks: [{ type: "entry", title: "星图互动 · 前端工程师", bullets: ["参与前端监控体系搭建。"] }] },
+        { title: "项目经历", blocks: [{ type: "entry", title: "低代码搭建系统性能重构", bullets: ["重构渲染调度器。"] }] },
+        { title: "项目交付", blocks: [{ type: "table", headers, rows }] },
+      ],
+    });
+    const parser = markdownManager();
+    const schema = documentSchema();
+    const doc = schema.nodeFromJSON(parser.parse(draft.markdown));
+    const saved = schema.nodeFromJSON(parser.parse(parser.serialize(doc.toJSON())));
+    expect(saved.eq(doc)).toBe(true);
+    expect(saved.children.filter(node => node.type.name === "heading").map(node => [node.attrs.level, node.textContent])).toEqual([
+      [1, "陆亦舟"], [2, "工作经历"], [3, "星图互动 · 前端工程师"],
+      [2, "项目经历"], [3, "低代码搭建系统性能重构"], [2, "项目交付"],
+    ]);
+    const tables = saved.children.filter(node => node.type.name === "table");
+    expect(tables).toHaveLength(1);
+    expect(tables[0].children.map(row => row.children.map(cell => cell.textContent))).toEqual([headers, ...rows]);
+  });
+
+  /** 模型把章节或表格塞进 HTML 时应报告具体章节，避免生成无法按原生结构编辑的草稿。 */
+  it("拒绝通过成果卡片写入章节和表格", () => {
+    for (const html of ["- 完成监控\n  ##", "<article><h2></h2></article>",
+      "<article><table><tr><td>交付</td></tr></table></article>",
+      '<article><img src="https://example.com/portrait.jpg"></article>']) {
+      expect(() => compileResumeTemplate({ ...design, sections: [design.sections[0], {
+        title: "项目交付", blocks: [{ type: "html", html }],
+      }] })).toThrow(/「项目交付」/);
+    }
   });
 
   /** 普通段落中的行首符号不会在正文切换时变成列表或分隔线。 */
@@ -503,7 +548,9 @@ describe("AI 模板生成", () => {
     const agent = prepareTemplateGenerationAgent({
       role: "后端工程师", brief: "第五章用表格", layout: "single", language: "zh-CN",
     });
-    const last = example.sections[4];
+    // 该复现按用户要求把项目对照表放在第五章，默认样例把它放在所属项目内。
+    const table = templateGenerationExample.sections[2].blocks[1];
+    const last = { title: "指标对照", blocks: [table] };
     const raw = {
       ...example,
       sections: [
@@ -517,9 +564,9 @@ describe("AI 模板生成", () => {
     const { template } = await agent.run(async () => ({ output: JSON.stringify(raw), finishReason: "stop" }));
     const document = documentSchema().nodeFromJSON(markdownManager().parse(template.markdown));
     const chapters = document.children.filter(({ type, attrs }) => type.name === "heading" && attrs.level === 2);
-    expect(chapters.map(({ textContent }) => textContent)).toEqual(example.sections.map(({ title }) => title));
+    expect(chapters.map(({ textContent }) => textContent)).toEqual(raw.sections.map(({ title }) => title));
     expect(document.lastChild?.type.name).toBe("table");
-    expect(document.lastChild?.textContent).toContain("480ms → 160ms");
+    expect(document.lastChild?.lastChild?.children.map(cell => cell.textContent)).toEqual(["平均故障定位时间", "40 分钟", "12 分钟"]);
 
     // 表头缺失时拒绝写回，并指出对应章节和正文块。
     const invalid = { ...example, sections: [

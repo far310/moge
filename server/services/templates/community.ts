@@ -7,6 +7,7 @@ import { hash } from "@/server/security/crypto";
 import { bytesOf } from "@/server/services/resume/byte-size";
 import { getConfig } from '../settings/config';
 import { communityDraftSchema, newCommunityDraft } from "@/features/templates/community/community";
+import { samplePortraitPath } from "@/features/templates/config/sample-portrait";
 import type { CommunityDraft, StoredCommunityDraft } from "@/types/business/templates/community";
 import { templateCoverImageSchema } from "./template-cover";
 import { createResume } from "@/features/resume/model/model";
@@ -33,10 +34,13 @@ export async function freezeAssets<T extends Resume | CommunityDraft>(user: User
   requireThat(!raw.includes('moge-photo:'),400,'照片未还原，请先完成旧数据迁移');
   return JSON.parse(raw) as T;
 }
+/** 校验投稿的当前纸面及正文素材，兼容生成稿引用的固定公开示例照。 */
 function validateMaterials({ coverImage: _coverImage, ...draft }: StoredCommunityDraft) {
   const images = [...draft.markdown.matchAll(/!\[[^\]]*\]\(([^\s)]+)(?:\s+[^)]*)?\)/g)].map(m=>m[1]);
   if (draft.appearance.photo) images.push(draft.appearance.photo);
   for (const src of images) {
+    // 仅放行随应用部署的示例照，已有稿件也可直接重新提审。
+    if (src === samplePortraitPath) continue;
     requireThat(/^data:image\/(?:png|jpeg|webp);base64,[a-z0-9+/=]+$/i.test(src),400,'模板图片需嵌入 PNG/JPG/WebP，请上传或移除外链图片');
     requireThat(Buffer.byteLength(src) <= 1500000,400,'每张模板图片最多 1MB');
   }

@@ -10,6 +10,10 @@ import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts';
 import { db, closeDatabase } from '../server/db';
 import { configSchema } from '../features/admin/settings/schema';
 import { createResume } from '../features/resume/model/model';
+import { samplePortraitPath } from '../features/templates/config/sample-portrait';
+import { formatParallelLayout } from '../features/resume/markdown/parallel-layout';
+import { formatSkillProgress } from '../features/resume/markdown/skill-progress';
+import { communityRoute } from '../server/http/routes/community';
 import { configs, users, communityTemplates, templateUnlocks } from '../server/db/schema';
 import { seedThemes } from '../server/services/templates/themes';
 import { getTemplateDictionary } from '../server/services/templates/template-dictionary';
@@ -45,11 +49,20 @@ async function main() {
   const [author] = await db().insert(users).values({ wallet: authorWallet.address.toLowerCase(), nickname: '作者', credits: 0, creditGranted: true }).returning();
   const [buyer] = await db().insert(users).values({ wallet: buyerWallet.address.toLowerCase(), credits: 20, creditGranted: true }).returning();
   const [vip] = await db().insert(users).values({ wallet: vipWallet.address.toLowerCase(), vip: true, credits: 0, creditGranted: true }).returning();
-  const appearance = createResume('', '').appearance;
+  // 生成稿的系统示例照随首次保存、修订、提审和公开版本完整保留。
+  const appearance = { ...createResume('', '').appearance, photo: samplePortraitPath };
   const draft = { name: '清晰表达', description: '社区原创模板', category: '产品', markdown: '# 示例姓名\n\n## 个人简介\n请替换为你的经历。', appearance, price: 10 };
   // 工作台首次保存即包含正文和设计，使用相同请求标识重试保持同一个稿件。
   const initial = { ...draft, appearance: { ...appearance, paperSize: 'a5', templateBaseStyle: 'preset' },
+    markdown: [
+      draft.markdown,
+      formatParallelLayout(['React 18', formatSkillProgress({ label: '性能优化', level: '', value: 92 })]),
+      '| 阶段 | 交付 |\n| --- | --- |\n| 验证 | 设计系统 |',
+    ].join('\n\n'),
     customAppearance: { ...appearance, css: 'h2 { letter-spacing: 1px; }' } };
+  await assert.rejects(community.newSubmission(author, undefined, {
+    ...initial, appearance: { ...initial.appearance, photo: 'https://example.com/portrait.jpg' },
+  }), /模板图片需嵌入/);
   const requestId = crypto.randomUUID();
   const submission = await community.newSubmission(author, undefined, initial, requestId);
   assert.deepEqual(await community.newSubmission(author, undefined, initial, requestId), submission);
@@ -59,7 +72,7 @@ async function main() {
   assert.equal(created.draft.customAppearance?.css, initial.customAppearance.css);
   await assert.rejects(community.authorSubmission(buyer, submission.id), /投稿不存在/);
   // 用仓库里的 JPEG 夹具验证封面随审核修订发布，待审时公众读不到。
-  const cover = await readFile('public/templates/sample-portrait.jpg');
+  const cover = await readFile('public' + samplePortraitPath);
   // 即使保存请求额外带了 ID，稿件的唯一标识也保持首次创建时的值。
   const saved = await community.saveSubmission(author, submission.id, {
     ...initial, id: crypto.randomUUID(),
@@ -85,6 +98,17 @@ async function main() {
   assert(published.publishedVersion);
   const version = published.publishedVersion;
   assert.deepEqual(await community.publishedCommunityCover(submission.id, version), cover);
+  // 通过真实路由匿名读取已发布的并排组件，覆盖曾导致整页 503 的自定义围栏。
+  const preview = await communityRoute(
+    new Request(`http://127.0.0.1:3000/api/platform/community/${submission.id}/preview?version=${version}`),
+    ['community', submission.id, 'preview'],
+  );
+  assert.equal(preview?.status, 200);
+  const previewData = await preview!.json();
+  assert.equal(previewData.paperSize, 'a5');
+  assert.match(previewData.html, /<p>React 18<\/p>/);
+  assert.match(previewData.html, /性能优化 · 精通（92%）/);
+  assert.match(previewData.html, /<td>设计系统<\/td>/);
   const first = await community.acquire(buyer, submission.id, version, 10, crypto.randomUUID());
   assert(first.id);
   const [afterBuyer] = await db().select().from(users).where(eq(users.id, buyer.id));
@@ -108,6 +132,7 @@ async function main() {
   assert.equal(source.v.id, version);
   assert.equal(source.v.value.customAppearance, undefined);
   assert.equal(source.v.value.appearance.paperSize, 'a5');
+  assert.equal(source.v.value.appearance.photo, samplePortraitPath);
   // 更新稿件可重新提交，待审期间社区仍使用之前通过的版本。
   const update = await community.saveSubmission(author, submission.id, {
     ...draft, name: '清晰表达 · 更新版',

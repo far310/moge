@@ -1,9 +1,12 @@
 "use client";
 import Link from "next/link";
-import { useState } from "react";
+import { ArrowLeft, ArrowRight, Check, CornerUpLeft, ScanLine } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Accordion, Button, buttonVariants } from "@heroui/react";
 import { api } from "@/lib/http/platform-client";
+import { resumeFontOptions } from "@/features/editor/config/appearance";
+import { getPaperSize } from "@/features/resume/rendering/paper";
 import { DataGrid, type GridColumn } from "@/components/ui/table/data-grid";
 import { StudioSegments } from "@/components/ui/selection/studio-segments";
 import {
@@ -11,6 +14,7 @@ import {
   AdminAlert,
   AdminDialog,
   ListTools,
+  Panel,
   QueryState,
   useAdminAction,
   Badge,
@@ -19,7 +23,7 @@ import {
 } from "./shared";
 import { AdminTextArea } from "./controls";
 import { ResumePaper } from "../resume/resume-paper";
-import type { CommunityDraft } from "@/types/business/templates/community";
+import type { CommunityDraft, StoredCommunityDraft } from "@/types/business/templates/community";
 import type { Paginated } from "@/types/common/pagination";
 type Row = Record<string, unknown> & { id: string };
 
@@ -73,6 +77,43 @@ function validateUserId(value: string) {
     : "请输入完整的账号 ID（UUID），不是钱包地址。";
 }
 
+/** 展示当前预览版本的纸型、配色和图片设置，缺少可选素材时显示实际状态。 */
+function ReviewAppearance({ appearance }: Pick<StoredCommunityDraft, "appearance">) {
+  const font = resumeFontOptions.find(({ id }) => id === appearance.font);
+  return (
+    <section className="adm-review-meta-group" aria-label="纸面设置">
+      <h3>纸面设置</h3>
+      <dl>
+        <div><dt>正文</dt><dd>{font?.label ?? "默认字体"} · {appearance.fontSize} px</dd></div>
+        <div>
+          <dt>主题色</dt>
+          <dd className="adm-review-color">
+            <span aria-hidden="true" style={{ backgroundColor: appearance.color }} />
+            <code>{appearance.color}</code>
+          </dd>
+        </div>
+        <div><dt>证件照</dt><dd>{appearance.photo ? "已设置" : "未设置"}</dd></div>
+        <div><dt>纸面背景图</dt><dd>{appearance.paperBackground ? "已设置" : "未设置"}</dd></div>
+        <div><dt>纸面装饰图</dt><dd>{appearance.paperDecorations?.length ?? 0} 张</dd></div>
+      </dl>
+    </section>
+  );
+}
+
+/** 同一纸面支持适宽浏览和原尺寸检查，放大时可用键盘滚动。 */
+function ReviewPaper({ draft, label, actualSize }: {
+  draft: StoredCommunityDraft;
+  label: string;
+  actualSize: boolean;
+}) {
+  return (
+    <div className="adm-review-paper" data-actual-size={actualSize ? "" : undefined}
+      tabIndex={0} aria-label={label} role="region">
+      <ResumePaper markdown={draft.markdown} appearance={draft.appearance} compact />
+    </div>
+  );
+}
+
 /** 集中处理社区投稿、使用核查与模板反馈，并提供返回平台模板管理的入口。 */
 export function CommunityAdmin() {
   const [tab, setTab] = useState<keyof typeof views>("queue"),
@@ -83,6 +124,23 @@ export function CommunityAdmin() {
     [reason, setReason] = useState(""),
     [selected, setSelected] = useState<Row | null>(null),
     [reviewId, setReviewId] = useState<string | null>(null);
+  const [reviewView, setReviewView] = useState<"draft" | "compare" | "cover" | "source">("draft");
+  const [actualSize, setActualSize] = useState(false);
+  const [decision, setDecision] = useState<{ kind: "approve" | "return"; revision: number } | null>(null);
+  const reviewInFlight = useRef(false);
+  const reviewHeading = useRef<HTMLElement>(null);
+  const queueHeading = useRef<HTMLDivElement>(null);
+  const shouldRestoreQueueFocus = useRef(false);
+  // 列表和审稿视图在同一入口切换，返回时保留列表筛选与页码。
+  useEffect(() => {
+    if (reviewId) {
+      shouldRestoreQueueFocus.current = true;
+      reviewHeading.current?.focus();
+    } else if (shouldRestoreQueueFocus.current) {
+      shouldRestoreQueueFocus.current = false;
+      queueHeading.current?.focus();
+    }
+  }, [reviewId]);
   const view = views[tab];
   const action = useAdminAction();
   const path =
@@ -107,8 +165,10 @@ export function CommunityAdmin() {
     queryFn: () =>
       api<{
         id: string;
-        draft: CommunityDraft & { coverImage?: string };
-        published?: CommunityDraft;
+        draft: StoredCommunityDraft;
+        published?: StoredCommunityDraft;
+        publishedRevision?: number;
+        reviewReason?: string;
         revision: number;
         status: string;
         active: boolean;
@@ -124,6 +184,25 @@ export function CommunityAdmin() {
       setSelected(null);
       setReviewId(null);
       setReason("");
+    }
+  }
+  const review = detail.error ? undefined : detail.data;
+  const pendingReview = review?.status === "pending";
+  const reviewChanged = Boolean(decision && decision.revision !== review?.revision);
+  /** 提交正在查看的修订，网络失败时保留决定与意见以便重试。 */
+  async function submitReview() {
+    if (!reviewId || !review || !pendingReview || !decision || reviewChanged || reviewInFlight.current) return;
+    const approve = decision?.kind === "approve";
+    if (!approve && reason.trim().length < 3) return;
+    reviewInFlight.current = true;
+    try {
+      await perform(() => api("admin/community/" + reviewId + "/review", "POST", {
+        revision: decision.revision,
+        approve,
+        reason: approve ? "" : reason.trim(),
+      }));
+    } finally {
+      reviewInFlight.current = false;
     }
   }
   const columns: GridColumn<Row>[] =
@@ -178,8 +257,13 @@ export function CommunityAdmin() {
                   size="sm"
                   variant="outline"
                   onPress={() => {
-                    setReviewId(r.id);
+                    // 每次从当前稿的纸面开始，意见和错误与打开的稿件绑定。
+                    action.clearError();
+                    setReviewView("draft");
+                    setActualSize(false);
+                    setDecision(null);
                     setReason("");
+                    setReviewId(r.id);
                   }}
                 >
                   查看稿件
@@ -301,20 +385,204 @@ export function CommunityAdmin() {
                 ),
             },
           ];
+  // 审稿占用正文页面，保留后台导航并把决议放在纸面旁。
+  if (reviewId) {
+    const author = list.data?.rows.find((row) => row.id === reviewId);
+    return (
+      <section className="adm-review-workspace" ref={reviewHeading} tabIndex={-1} aria-label={review?.draft.name || "投稿审核"}>
+        <Heading
+          title={review?.draft.name || "投稿审核"}
+          description="社区模板投稿审核"
+          action={
+            <div className="adm-inline-actions">
+              <Button size="sm" variant="outline" isDisabled={action.busy} onPress={() => {
+                action.clearError();
+                setReviewId(null);
+              }}>
+                <ArrowLeft size={16} /> 返回投稿列表
+              </Button>
+              {pendingReview && (
+                <Button className="adm-review-jump" size="sm" variant="ghost" onPress={() => {
+                  // 让窄屏审核员用键盘跳到决议，并保持浏览器历史不变。
+                  const target = document.getElementById("community-review-decision");
+                  target?.focus({ preventScroll: true });
+                  target?.scrollIntoView({ block: "start" });
+                }}>
+                  审核决议 <ArrowRight size={14} />
+                </Button>
+              )}
+            </div>
+          }
+        />
+        {review && (
+          <div className="adm-review-byline">
+            <Badge value={review.status} label={pendingReview ? "待审核" : review.status === "returned" ? "已退回" : "草稿"} />
+            <span>第 {review.revision} 稿</span>
+            {author && <span>{String(author.nickname || short(String(author.author)))}</span>}
+            {author?.updatedAt ? <time dateTime={String(author.updatedAt)}>更新于 {date(String(author.updatedAt))}</time> : null}
+          </div>
+        )}
+        <QueryState pending={detail.isPending} error={detail.error} retry={detail.refetch} />
+        {review && (
+          <div className="adm-review-layout">
+            <section className="adm-review-reader" aria-label="审核材料">
+              <div className="adm-review-toolbar">
+                <StudioSegments
+                  label="审核材料视图"
+                  value={reviewView}
+                  onChange={setReviewView}
+                  options={[
+                    { id: "draft", label: "当前纸面" },
+                    ...(review.published ? [{ id: "compare" as const, label: "对照版本" }] : []),
+                    { id: "cover", label: "模板封面" },
+                    { id: "source", label: "查看源码" },
+                  ]}
+                />
+                {(reviewView === "draft" || reviewView === "compare") && (
+                  <Button size="sm" variant="outline" aria-pressed={actualSize}
+                    onPress={() => setActualSize(!actualSize)}>
+                    <ScanLine size={15} /> 原尺寸
+                  </Button>
+                )}
+              </div>
+              <div className="adm-review-stage">
+                {reviewView === "source" ? (
+                  <div className="adm-review-comparison">
+                    <section><h3>当前稿件</h3><pre tabIndex={0}>{review.draft.markdown}</pre></section>
+                    {review.published && <section><h3>已发布版本</h3><pre tabIndex={0}>{review.published.markdown}</pre></section>}
+                  </div>
+                ) : reviewView === "cover" ? (
+                  <div className="adm-review-cover">
+                    {review.draft.coverImage ? (
+                      <img src={`data:image/jpeg;base64,${review.draft.coverImage}`}
+                        alt="投稿封面，模板中心展示的首页" />
+                    ) : <p>当前稿件未附封面。</p>}
+                  </div>
+                ) : reviewView === "compare" && review.published ? (
+                  <div className="adm-review-comparison">
+                    <section>
+                      <h3>当前稿件 · 第 {review.revision} 稿</h3>
+                      <ReviewPaper draft={review.draft} label="当前稿纸面" actualSize={actualSize} />
+                    </section>
+                    <section>
+                      <h3>已发布版本{review.publishedRevision ? ` · 第 ${review.publishedRevision} 稿` : ""}</h3>
+                      <ReviewPaper draft={review.published} label="已发布版纸面" actualSize={actualSize} />
+                    </section>
+                  </div>
+                ) : (
+                  <ReviewPaper draft={review.draft} label="当前稿纸面" actualSize={actualSize} />
+                )}
+              </div>
+            </section>
+            <aside className="adm-review-meta" aria-label="投稿信息与审核决议">
+              {pendingReview && (
+                <section className="adm-review-decision" id="community-review-decision" tabIndex={-1} aria-labelledby="community-review-decision-title">
+                  <h2 id="community-review-decision-title">审核决议</h2>
+                  {action.error && <AdminAlert>{action.error}</AdminAlert>}
+                  {reviewChanged && <AdminAlert>稿件已更新，请重新核对本次修订。</AdminAlert>}
+                  {decision?.kind === "return" && (
+                    <AdminTextArea
+                      label="退回原因"
+                      note={`将发给作者 · 第 ${review.revision} 稿`}
+                      placeholder="例如：项目经历的表格超出右边距，请缩短交付说明。"
+                      value={reason}
+                      onChange={(event) => setReason(event.target.value)}
+                      readOnly={action.busy}
+                      maxLength={2000}
+                      rows={3}
+                      autoFocus
+                    />
+                  )}
+                  {decision?.kind === "approve" && (
+                    <p role="status">第 {review.revision} 稿将在模板中心上架{review.active ? "，并替换当前在架版本" : ""}。</p>
+                  )}
+                  <div className="adm-review-actions">
+                    {decision ? (
+                      <>
+                        <Button size="sm" variant="ghost" isDisabled={action.busy} onPress={() => { action.clearError(); setDecision(null); }}>
+                          取消
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant={decision.kind === "return" ? "danger" : "primary"}
+                          isPending={action.busy}
+                          isDisabled={reviewChanged || (decision.kind === "return" && reason.trim().length < 3)}
+                          onPress={() => void submitReview()}
+                        >
+                          {decision.kind === "return" ? "确认退回" : "确认通过并上架"}
+                        </Button>
+                      </>
+                    ) : (
+                      <>
+                        <Button size="sm" variant="outline" onPress={() => setDecision({ kind: "return", revision: review.revision })}><CornerUpLeft size={15} /> 退回修改</Button>
+                        <Button size="sm" onPress={() => setDecision({ kind: "approve", revision: review.revision })}><Check size={16} /> 通过并上架</Button>
+                      </>
+                    )}
+                  </div>
+                </section>
+              )}
+              <section aria-label="稿件概况">
+                <Panel title="投稿信息">
+                {review.draft.description && <p className="mb-3 text-sm text-muted">{review.draft.description}</p>}
+                <dl>
+                  {review.draft.role && <div><dt>适用岗位</dt><dd>{review.draft.role}</dd></div>}
+                  <div><dt>分类</dt><dd>{review.draft.category}</dd></div>
+                  <div><dt>定价</dt><dd>{review.draft.price ? `${review.draft.price} 积分` : "免费"}</dd></div>
+                  <div><dt>纸型</dt><dd>{getPaperSize(review.draft.appearance.paperSize).label}</dd></div>
+                  <div>
+                    <dt>上架状态</dt>
+                    <dd>{review.active ? "在架" : "未上架"}{review.active && review.publishedRevision ? ` · 第 ${review.publishedRevision} 稿` : ""}</dd>
+                  </div>
+                </dl>
+                </Panel>
+              </section>
+              {review.reviewReason && (
+                <Panel title="审核意见">
+                  <p className="whitespace-pre-wrap text-sm text-muted">{review.reviewReason}</p>
+                </Panel>
+              )}
+              <Accordion className="adm-config-advanced">
+                <Accordion.Item id="paper-settings">
+                  <Accordion.Heading>
+                    <Accordion.Trigger>
+                      当前稿的纸面设置
+                      <Accordion.Indicator />
+                    </Accordion.Trigger>
+                  </Accordion.Heading>
+                  <Accordion.Panel>
+                    <Accordion.Body>
+                      <ReviewAppearance appearance={review.draft.appearance} />
+                      <dl className="adm-review-reference">
+                        <dt>稿件 ID</dt>
+                        <dd><code>{review.id}</code></dd>
+                      </dl>
+                    </Accordion.Body>
+                  </Accordion.Panel>
+                </Accordion.Item>
+              </Accordion>
+            </aside>
+          </div>
+        )}
+      </section>
+    );
+  }
+
   return (
     <>
-      <Heading
-        title="社区模板与审核"
-        description="审核投稿材料、核查模板使用与处理反馈。私人来源简历不在审核范围内。"
-        action={
-          <Link
-            className={buttonVariants({ variant: "outline" })}
-            href="/admin/templates"
-          >
-            模板管理
-          </Link>
-        }
-      />
+      <div className="adm-review-queue-focus" ref={queueHeading} tabIndex={-1}>
+        <Heading
+          title="社区模板与审核"
+          description="审核投稿材料、核查模板使用与处理反馈。私人来源简历不在审核范围内。"
+          action={
+            <Link
+              className={buttonVariants({ variant: "outline" })}
+              href="/admin/templates"
+            >
+              模板管理
+            </Link>
+          }
+        />
+      </div>
       <StudioSegments
         label="社区管理模块"
         value={tab}
@@ -374,135 +642,6 @@ export function CommunityAdmin() {
           />
         }
       />
-      <AdminDialog
-        open={!!reviewId}
-        onClose={() => {
-          action.clearError();
-          setReviewId(null);
-        }}
-        dismissible={!action.busy}
-        title="投稿材料审核"
-        description="决议绑定当前提交版本；通过后冻结正文、外观与素材。"
-        wide
-      >
-        <QueryState
-          pending={detail.isPending}
-          error={detail.error}
-          retry={detail.refetch}
-        />
-        {detail.data && !detail.error && (
-          <div className="form-stack">
-            <div className="adm-callout">
-              {detail.data.draft.name} · {detail.data.draft.price} 积分 · 第{" "}
-              {detail.data.revision} 稿
-            </div>
-            {/* 作者端无需填写或查看的系统标识，可在审核详情中复制。 */}
-            <p className="break-all text-sm text-muted">
-              唯一标识 <code>{detail.data.id}</code>
-            </p>
-            <div className="compare-grid">
-              <div>
-                <h3>当前稿件</h3>
-                <pre>{detail.data.draft.markdown}</pre>
-              </div>
-              <div>
-                <h3>当前发布版本</h3>
-                <pre>{detail.data.published?.markdown || "尚未发布"}</pre>
-              </div>
-            </div>
-            {/* 正文始终可比较；完整纸张预览与样式不占用默认审核视图。 */}
-            <Accordion>
-              <Accordion.Item>
-                <Accordion.Heading>
-                  <Accordion.Trigger>
-                    稿件预览 <Accordion.Indicator />
-                  </Accordion.Trigger>
-                </Accordion.Heading>
-                <Accordion.Panel>
-                  <Accordion.Body>
-                    {/* 同时审核将出现在模板中心的第一页封面。 */}
-                    {detail.data.draft.coverImage && (
-                      <img
-                        className="mb-3 w-32 rounded-md border border-separator"
-                        src={`data:image/jpeg;base64,${detail.data.draft.coverImage}`}
-                        alt="提交的模板封面"
-                      />
-                    )}
-                    <div className="community-author-preview">
-                      <ResumePaper
-                        markdown={detail.data.draft.markdown}
-                        appearance={detail.data.draft.appearance}
-                      />
-                    </div>
-                  </Accordion.Body>
-                </Accordion.Panel>
-              </Accordion.Item>
-              <Accordion.Item>
-                <Accordion.Heading>
-                  <Accordion.Trigger>
-                    外观与素材数据 <Accordion.Indicator />
-                  </Accordion.Trigger>
-                </Accordion.Heading>
-                <Accordion.Panel>
-                  <Accordion.Body>
-                    <pre>
-                      {JSON.stringify(detail.data.draft.appearance, null, 2)}
-                    </pre>
-                  </Accordion.Body>
-                </Accordion.Panel>
-              </Accordion.Item>
-            </Accordion>
-            {action.error && <AdminAlert>{action.error}</AdminAlert>}
-            {detail.data.status === "pending" && (
-              <>
-                <AdminTextArea
-                  label="审核意见（退回必填）"
-                  value={reason}
-                  onChange={(e) => setReason(e.target.value)}
-                  readOnly={action.busy}
-                  rows={3}
-                />
-                <div className="dialog-actions">
-                  <Button
-                    variant="outline"
-                    isDisabled={
-                      detail.data.status !== "pending" ||
-                      reason.trim().length < 3 ||
-                      action.busy
-                    }
-                    onPress={() =>
-                      void perform(() =>
-                        api("admin/community/" + reviewId + "/review", "POST", {
-                          revision: detail.data!.revision,
-                          approve: false,
-                          reason,
-                        }),
-                      )
-                    }
-                  >
-                    退回修改
-                  </Button>
-                  <Button
-                    isDisabled={detail.data.status !== "pending" || action.busy}
-                    isPending={action.busy}
-                    onPress={() =>
-                      void perform(() =>
-                        api("admin/community/" + reviewId + "/review", "POST", {
-                          revision: detail.data!.revision,
-                          approve: true,
-                          reason,
-                        }),
-                      )
-                    }
-                  >
-                    审核通过并上架
-                  </Button>
-                </div>
-              </>
-            )}
-          </div>
-        )}
-      </AdminDialog>
       <AdminDialog
         open={!!selected}
         onClose={() => {

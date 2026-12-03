@@ -232,9 +232,20 @@ export function recoverGeneratedPaperCss(source: string, includeSelector?: (sele
   return formatRules(rules);
 }
 
-/** 给基础改动加纸面作用域，包含纸张根节点，禁止组合选择器命中纸外内容。 */
-export function scopePaperBaseCss(css: string, scope = ".resume-paper") {
+/** 给基础改动加纸面作用域。有证件照时收起内置版头插图，兼容已保存的外观。 */
+export function scopePaperBaseCss(css: string, scope = ".resume-paper", hasPortrait = false) {
   return Array.from(readRules(css) ?? [], ([selector, declarations]) => {
+    // 编译器只在独立版头和混排姓名行使用内置印版。正文、纸边和自定义图片沿用原样。
+    const headerPrint = hasPortrait &&
+      (selector.includes(".resume-section:has(h1):not(:has(.resume-two-column))") ||
+        selector.includes(".resume-section:has(> .resume-two-column) > h1")) &&
+      /^url\(["']?\/templates\/decorations\/print-[a-z]+\.png["']?\)$/.test(declarations.get("background-image") ?? "");
+    if (headerPrint) {
+      declarations.delete("background-image");
+      // 221px 与 286px 分别是旧版无照和有照时的插图预留宽度。
+      const padding = declarations.get("padding");
+      if (padding) declarations.set("padding", padding.replace(/^(\d+px\s+)(?:221|286)px(?=\s)/, (_, top) => top + "164px"));
+    }
     const safe = [...declarations].flatMap(([property, value]) => {
       if (!isEditablePaperBaseDeclaration(property, value)) return [];
       // 纸张参数来自行内变量，根节点上的同名变量需要覆盖其默认值。

@@ -100,7 +100,7 @@ export function createArtDirectionStyles(id: TemplateArtDirection, accent: strin
     ` : ""}
   ` : "";
   const headerBackground = texture ? `linear-gradient(90deg, ${headerPaper} 0 41%, transparent 70%), ${texture}` : mastheads.fill;
-  // 印版在署名与照片之间独占画幅；双栏混排的短版头只在姓名行绘制一次。
+  // 版头保存可单独使用的印版规则，纸面渲染时根据实际照片状态确定是否使用。
   const illustrated = !!getIllustratedPrint(id);
   const printWidth = hasPortrait ? 118 : 195;
   const printRight = hasPortrait ? 154 : 12;
@@ -211,9 +211,10 @@ export function createArtDirectionStyles(id: TemplateArtDirection, accent: strin
   `;
 }
 
-/** 从四边向两个偏心焦点绘制笔锋，所有终点均在页边距以内。 */
-function createPaperSpeedLines(width: number, height: number, padding: number) {
-  const depth = Math.min(37, padding - 5);
+/** 从四边向偏心焦点绘制笔锋，按纸宽限制深度，适配切换纸型后的最小页边距。 */
+function createPaperSpeedLines(width: number, height: number) {
+  // 背景按 contain 显示，笔锋深度最多随纸宽放大到约 16px，给 24px 页边距留出空隙。
+  const depth = width * .02;
   const edges = [
     { length: width, from: (n: number) => [n, 0], inward: [0, 1], tangent: [1, 0], focus: width * .73, distance: height * .37 },
     { length: height, from: (n: number) => [width, n], inward: [-1, 0], tangent: [0, 1], focus: height * .30, distance: width * .65 },
@@ -239,10 +240,10 @@ function createPaperSpeedLines(width: number, height: number, padding: number) {
 }
 
 /** 为预览、工作台和导出绘制同一张纸的背景，按实际纸型重复到各页。 */
-export function createArtDirectionGraphic(id: TemplateArtDirection, accent: string, paperSize?: string, padding = 48) {
+export function createArtDirectionGraphic(id: TemplateArtDirection, accent: string, paperSize?: string) {
   const direction = templateArtDirections[id];
   const { width, height } = getPaperSize(paperSize);
-  if (id === "penBurst") return createPaperSpeedLines(width, height, padding);
+  if (id === "penBurst") return createPaperSpeedLines(width, height);
   const artwork = createPaperArtwork(id, accent, direction.ink, width, height);
   if (artwork) return artwork;
   if ("edge" in direction) {

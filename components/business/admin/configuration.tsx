@@ -803,7 +803,8 @@ type ConfigSection = "ai" | "billing";
 
 /** 页内切换配置分区，使用查询参数保留当前标签及直达链接。 */
 export function SystemConfigPage() {
-  const search = useSearchParams();
+  // 混用 Pages API 时，Next 导航类型允许路由上下文缺省。
+  const search = useSearchParams() ?? new URLSearchParams();
   const section: ConfigSection =
     search.get("tab") === "billing" ? "billing" : "ai";
   const { dirty } = useContext(DirtyContext);

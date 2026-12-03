@@ -18,12 +18,14 @@ import { paymentsRoute } from "./routes/payments";
 import { aiRoute } from "./routes/ai";
 import { adminRoute } from "./routes/admin";
 import { json, uuid } from "./platform-request";
+import type { CommunityDraft } from "@/types/business/templates/community";
 
 type Context = { params: Promise<{ path: string[] }> };
 /** 按公开状态、会话、业务和后台的既有顺序分发请求，并统一处理错误。 */
 export async function handlePlatformRequest(
   request: Request,
   context: Context,
+  renderCommunityPaper?: (draft: CommunityDraft) => string,
 ) {
   try {
     const { path } = await context.params,
@@ -49,7 +51,7 @@ export async function handlePlatformRequest(
     if (sharingRouteResponse) return sharingRouteResponse;
     if (path[0] === "assets" && path[1] && method === "GET")
       return readAsset(uuid.parse(path[1]), await currentUser(request), share);
-    const communityResponse = await communityRoute(request, path);
+    const communityResponse = await communityRoute(request, path, renderCommunityPaper);
     if (communityResponse) return communityResponse;
     const u = await mustUser(request);
     const accountRouteResponse = await accountRoute(ctx, u);
